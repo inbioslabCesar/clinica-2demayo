@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { agendaMedicoDia, generarConsultaSeguimiento } from "../../api/seguimientoClinicoApi";
-import { getLimaDate } from "../../utils/dateTime";
+import { fetchConfigSingleton, getCachedAgendaProgramacionModo } from "../../config/config";
+import { getLimaDate, getLimaTime, normalizeAgendaProgramacionModo } from "../../utils/dateTime";
 import { MODOS, MOTIVO_MIN, cuerpoGeneracion, mensajeResultado, nuevoIdSolicitud, validarGeneracion } from "../../utils/generarConsultaSeguimiento";
 
 function Opcion({ valor, actual, onElegir, titulo, descripcion }) {
@@ -16,21 +17,40 @@ function Opcion({ valor, actual, onElegir, titulo, descripcion }) {
   );
 }
 
-/** Genera una consulta de seguimiento del propio médico: con cobro (queda pendiente en recepción) o sin cobro (exonerada, con motivo). */
+/** Genera una consulta de seguimiento del propio médico: con cobro (queda pendiente en recepción) o sin cobro (exonerada, con motivo).
+ *  La hora se elige entre las libres de su agenda; si ese día no tiene ninguna se escribe a mano (salvo que la clínica use el modo de agenda estricto). */
 export default function GenerarConsulta({ paciente, medicoId, onGenerada }) {
   const hoy = getLimaDate();
   const [fecha, setFecha] = useState(hoy);
   const [hora, setHora] = useState("");
+  const [horaManual, setHoraManual] = useState("");
   const [modo, setModo] = useState("");
   const [motivo, setMotivo] = useState("");
+  const [agendaModo, setAgendaModo] = useState(() => normalizeAgendaProgramacionModo(getCachedAgendaProgramacionModo()));
   const [libres, setLibres] = useState({ cargando: true, horas: [], error: "" });
   const [envio, setEnvio] = useState({ enviando: false, error: "", resultado: null });
   const solicitud = useRef(null);
 
+  // Modo de programación de agenda de la clínica (estricto = solo horas libres; mixto/libre = permite hora manual).
+  useEffect(() => {
+    let cancelado = false;
+    fetchConfigSingleton().then((r) => {
+      const valor = r?.data?.agenda_programacion_modo;
+      if (!cancelado && valor) setAgendaModo(normalizeAgendaProgramacionModo(valor));
+    });
+    return () => {
+      cancelado = true;
+    };
+  }, []);
+
+  const sinHorasLibres = !libres.cargando && libres.horas.length === 0;
+  const usaManual = sinHorasLibres && agendaModo !== "strict";
+  const horaEfectiva = usaManual ? horaManual : hora;
+
   // Cualquier cambio del formulario es una solicitud nueva; un doble clic o reintento reutiliza el mismo identificador.
   useEffect(() => {
     solicitud.current = null;
-  }, [paciente.id, fecha, hora, modo, motivo]);
+  }, [paciente.id, fecha, horaEfectiva, usaManual, modo, motivo]);
 
   useEffect(() => {
     let cancelado = false;
@@ -44,17 +64,18 @@ export default function GenerarConsulta({ paciente, medicoId, onGenerada }) {
     };
   }, [medicoId, fecha]);
 
-  const errorFormulario = validarGeneracion({ fecha, hora, modo, motivo }, hoy);
+  const errorFormulario = validarGeneracion({ fecha, hora: horaEfectiva, modo, motivo, horaManual: usaManual }, hoy);
 
   const enviar = async () => {
     if (errorFormulario || envio.enviando) return;
     if (!solicitud.current) solicitud.current = nuevoIdSolicitud();
     setEnvio({ enviando: true, error: "", resultado: null });
     try {
-      const r = await generarConsultaSeguimiento(cuerpoGeneracion({ pacienteId: paciente.id, fecha, hora, modo, motivo }, solicitud.current));
+      const r = await generarConsultaSeguimiento(cuerpoGeneracion({ pacienteId: paciente.id, fecha, hora: horaEfectiva, modo, motivo, horaManual: usaManual }, solicitud.current));
       setEnvio({ enviando: false, error: "", resultado: r });
       solicitud.current = null;
       setHora("");
+      setHoraManual("");
       setMotivo("");
       setModo("");
       onGenerada?.(r);
@@ -72,14 +93,31 @@ export default function GenerarConsulta({ paciente, medicoId, onGenerada }) {
           <label htmlFor="gen-fecha" className="mb-1 block text-xs font-semibold text-slate-600">Fecha</label>
           <input id="gen-fecha" type="date" min={hoy} value={fecha} onChange={(e) => e.target.value && setFecha(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
         </div>
-        <div>
-          <label htmlFor="gen-hora" className="mb-1 block text-xs font-semibold text-slate-600">Hora libre de tu agenda</label>
-          <select id="gen-hora" value={hora} onChange={(e) => setHora(e.target.value)} disabled={libres.cargando || libres.horas.length === 0} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm disabled:bg-slate-100">
-            <option value="">{libres.cargando ? "Cargando..." : libres.horas.length === 0 ? "Sin horas libres ese día" : "Elige una hora"}</option>
-            {libres.horas.map((h) => <option key={h} value={String(h).slice(0, 5)}>{String(h).slice(0, 5)}</option>)}
-          </select>
-          {libres.error && <p className="mt-1 text-xs text-red-600" role="alert">{libres.error}</p>}
-        </div>
+        {usaManual ? (
+          <div>
+            <label htmlFor="gen-hora-manual" className="mb-1 block text-xs font-semibold text-slate-600">Hora de la consulta (manual)</label>
+            <input
+              id="gen-hora-manual"
+              type="time"
+              value={horaManual}
+              min={fecha === hoy ? getLimaTime() : undefined}
+              onChange={(e) => setHoraManual(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
+            />
+            <p className="mt-1 text-[11px] text-slate-500">No tienes horas libres ese día; escribe la hora. No se puede repetir una hora que ya tengas ocupada.</p>
+            {libres.error && <p className="mt-1 text-xs text-red-600" role="alert">{libres.error}</p>}
+          </div>
+        ) : (
+          <div>
+            <label htmlFor="gen-hora" className="mb-1 block text-xs font-semibold text-slate-600">Hora libre de tu agenda</label>
+            <select id="gen-hora" value={hora} onChange={(e) => setHora(e.target.value)} disabled={libres.cargando || libres.horas.length === 0} className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm disabled:bg-slate-100">
+              <option value="">{libres.cargando ? "Cargando..." : libres.horas.length === 0 ? "Sin horas libres ese día" : "Elige una hora"}</option>
+              {libres.horas.map((h) => <option key={h} value={String(h).slice(0, 5)}>{String(h).slice(0, 5)}</option>)}
+            </select>
+            {sinHorasLibres && agendaModo === "strict" && <p className="mt-1 text-[11px] text-slate-500">La clínica solo permite horas libres de tu agenda regular.</p>}
+            {libres.error && <p className="mt-1 text-xs text-red-600" role="alert">{libres.error}</p>}
+          </div>
+        )}
       </div>
 
       <fieldset className="mt-3">
@@ -102,7 +140,7 @@ export default function GenerarConsulta({ paciente, medicoId, onGenerada }) {
       {envio.resultado && <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800" role="status">{mensajeResultado(envio.resultado)}</p>}
 
       <div className="mt-3 flex items-center justify-between gap-3">
-        <p className="text-xs text-slate-500">{errorFormulario && (hora || modo) ? errorFormulario : ""}</p>
+        <p className="text-xs text-slate-500">{errorFormulario && (horaEfectiva || modo) ? errorFormulario : ""}</p>
         <button
           type="button"
           onClick={enviar}

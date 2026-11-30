@@ -369,6 +369,9 @@ prueba('seguimiento clínico: la solicitud de generar consulta se valida de form
     $r = SeguimientoClinico::validarSolicitud($base, $ahora);
     iguales(true, $r['ok']);
     iguales(['09:20:00', null], [$r['datos']['hora'], $r['datos']['motivo']], 'normaliza la hora y no pide motivo con cobro');
+    iguales(false, $r['datos']['hora_manual'], 'sin la marca, la hora no es manual');
+    iguales(true, SeguimientoClinico::validarSolicitud(['hora_manual' => true] + $base, $ahora)['datos']['hora_manual'], 'hora manual declarada');
+    iguales(false, SeguimientoClinico::validarSolicitud(['hora_manual' => 'no'] + $base, $ahora)['datos']['hora_manual'], 'valor no booleano = false');
 
     $falla = function (array $cambios, string $esperado) use ($base, $ahora) {
         $r = SeguimientoClinico::validarSolicitud($cambios + $base, $ahora);
@@ -450,6 +453,39 @@ prueba('seguimiento clínico (BD): genera consulta con cobro o sin cobro en una 
         $r4 = SeguimientoClinico::generarConsulta($mysqli, $actor, $datos(['hora' => '15:00', 'client_request_id' => 'seg-fuera-0001']), '127.0.0.1');
         iguales(409, $r4['http']);
         verdadero(stripos($r4['payload']['error'], 'disponibilidad') !== false, $r4['payload']['error']);
+
+        // Hora manual (el médico no tiene horas libres ese día): con modo estricto se rechaza; con mixto/libre se acepta,
+        // pero el choque exacto con otra consulta sigue bloqueado.
+        $modoOriginal = $mysqli->query('SELECT id, agenda_programacion_modo AS modo FROM configuracion_clinica ORDER BY id DESC LIMIT 1')->fetch_assoc();
+        if ($modoOriginal) {
+            $cfgId = (int)$modoOriginal['id'];
+            $poner = fn(string $m) => $mysqli->query("UPDATE configuracion_clinica SET agenda_programacion_modo = '$m' WHERE id = $cfgId");
+            try {
+                $poner('strict');
+                iguales('strict', SeguimientoClinico::modoProgramacionAgenda($mysqli));
+                $rs = SeguimientoClinico::generarConsulta($mysqli, $actor, $datos(['hora' => '15:00', 'hora_manual' => true, 'client_request_id' => 'seg-manual-estricto']), '127.0.0.1');
+                iguales([409, false], [$rs['http'], $rs['payload']['success']]);
+                verdadero(stripos($rs['payload']['error'], 'horario regular') !== false, $rs['payload']['error']);
+                iguales(0, (int)$mysqli->query("SELECT COUNT(*) n FROM consultas WHERE medico_id = $medicoId AND hora = '15:00:00'")->fetch_assoc()['n'], 'estricto no crea la consulta');
+
+                $poner('mixed');
+                $rm = SeguimientoClinico::generarConsulta($mysqli, $actor, $datos(['hora' => '15:00', 'hora_manual' => true, 'client_request_id' => 'seg-manual-mixto1']), '127.0.0.1');
+                iguales(201, $rm['http'], json_encode($rm['payload']));
+                iguales('15:00:00', $rm['payload']['hora']);
+                $rc = SeguimientoClinico::generarConsulta($mysqli, $actor, $datos(['hora' => '15:00', 'hora_manual' => true, 'client_request_id' => 'seg-manual-mixto2']), '127.0.0.1');
+                iguales(409, $rc['http'], 'la misma hora manual dos veces choca');
+                verdadero(stripos($rc['payload']['error'], 'consulta pendiente') !== false, $rc['payload']['error']);
+                // Sin la marca de hora manual, seguir fuera de la disponibilidad se rechaza aunque el modo sea mixto.
+                $rn = SeguimientoClinico::generarConsulta($mysqli, $actor, $datos(['hora' => '16:00', 'client_request_id' => 'seg-sin-marca-01']), '127.0.0.1');
+                iguales(409, $rn['http']);
+
+                $poner('free');
+                $rf = SeguimientoClinico::generarConsulta($mysqli, $actor, $datos(['hora' => '16:00', 'hora_manual' => true, 'client_request_id' => 'seg-manual-libre1']), '127.0.0.1');
+                iguales(201, $rf['http'], json_encode($rf['payload']));
+            } finally {
+                $mysqli->query("UPDATE configuracion_clinica SET agenda_programacion_modo = '" . $mysqli->real_escape_string((string)$modoOriginal['modo']) . "' WHERE id = $cfgId");
+            }
+        }
 
         // Sin cobro: cotización EXONERADA de 0 con motivo; ni cobro ni honorario.
         $r5 = SeguimientoClinico::generarConsulta($mysqli, $actor, $datos(['hora' => '08:20', 'modo' => 'sin_cobro', 'motivo' => 'Control posquirúrgico sin costo', 'client_request_id' => 'seg-sin-cobro-1']), '127.0.0.1');
