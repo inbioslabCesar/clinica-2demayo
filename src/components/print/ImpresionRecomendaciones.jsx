@@ -19,18 +19,18 @@ function formatearHora(fecha) {
   return fecha.toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
 }
 
-const SANGRIA_EM = 1.4;
+const UNIDAD_EM = 1.6;
 
 function LineaRecomendacion({ linea }) {
   if (linea.tipo === "vacia") return <div style={{ height: "0.7em" }} aria-hidden="true" />;
 
-  const sangria = `${linea.nivel * SANGRIA_EM}em`;
+  const sangria = `${linea.nivel * UNIDAD_EM}em`;
   const estiloTexto = { whiteSpace: "pre-wrap", overflowWrap: "anywhere", minWidth: 0 };
 
   if (linea.tipo === "item") {
     return (
       <div className="flex items-start" style={{ marginLeft: sangria, breakInside: "avoid", pageBreakInside: "avoid", marginBottom: "0.15em" }}>
-        <span style={{ width: "1.6em", flexShrink: 0 }}>{linea.marcador}</span>
+        <span style={{ minWidth: `${(linea.hueco || 1) * UNIDAD_EM}em`, paddingRight: "0.3em", flexShrink: 0 }}>{linea.marcador}</span>
         <span style={estiloTexto}>{linea.texto}</span>
       </div>
     );

@@ -18,6 +18,7 @@ import TriageForm from "../components/enfermero/TriageForm";
 import { usePrintHistoriaClinica, usePrintLaboratorio, usePrintServicios, usePrintInformeProcedimiento, usePrintReceta, usePrintRecomendaciones } from "../hooks/usePrint";
 import useAtencionInicio from "../hooks/useAtencionInicio";
 import { textoAtencionInicio } from "../utils/atencionInicio";
+import { textoProtocoloTalCual } from "../utils/aplicarProtocoloRecomendaciones";
 import { formatColegiatura, formatProfesionalName } from "../utils/profesionalDisplay";
 import ReevaluacionHcCard from "../components/reevaluacion/ReevaluacionHcCard";
 import { DEFAULT_REEVALUACION, buildReevaluacionForm, formatReevaluacionCuando } from "../utils/reevaluacion";
@@ -209,7 +210,7 @@ function normalizeHistoriaData(rawDatos) {
   return {
     ...source,
     receta: recetaNormalizada,
-    recomendaciones: String(source.recomendaciones || "").trim(),
+    recomendaciones: textoProtocoloTalCual(source.recomendaciones),
     proxima_cita: {
       ...DEFAULT_PROXIMA_CITA,
       ...(rawProxima && typeof rawProxima === "object" ? rawProxima : {}),

@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
+import Swal from "sweetalert2";
 import { authFetch } from "../../utils/apiClient";
 import { ALCANCES } from "../../utils/protocolosReceta";
+import { anexarTalCual, textoProtocoloTalCual } from "../../utils/aplicarProtocoloRecomendaciones";
+
+const ESTILO_TAL_CUAL = "tal_cual";
 
 const MODAL_CERRADO = { abierto: false, modo: "nuevo", nombre: "", scope: "medico", protocolo: null };
 
@@ -114,7 +118,7 @@ export default function SelectorRecomendacionesProtocolos({ recomendaciones, set
   const [loadingProtocolos, setLoadingProtocolos] = useState(false);
   const [deletingProtocoloId, setDeletingProtocoloId] = useState(0);
   const [filtro, setFiltro] = useState("");
-  const [estiloLista, setEstiloLista] = useState("auto");
+  const [estiloLista, setEstiloLista] = useState(ESTILO_TAL_CUAL);
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE);
   const [contextoMedicoId, setContextoMedicoId] = useState(0);
   const [favoritosMap, setFavoritosMap] = useState({});
@@ -251,29 +255,50 @@ export default function SelectorRecomendacionesProtocolos({ recomendaciones, set
     setUsoMap({});
   };
 
-  const aplicarProtocolo = (protocolo) => {
+  const aplicarProtocolo = async (protocolo) => {
     const actualLines = parseNonEmptyLines(recomendaciones || "");
     const contenidoLines = parseNonEmptyLines(protocolo?.contenido || "");
     if (contenidoLines.length === 0) return;
 
-    if (actualLines.length === 0) {
-      const styleInicial = resolveStyle([], estiloLista);
-      const contenidoPlanoInicial = contenidoLines.map(stripListPrefix).filter(Boolean);
-      const formateadasInicial = formatLinesByStyle(contenidoPlanoInicial, styleInicial);
-      setRecomendaciones(formateadasInicial.join("\n"));
+    if (actualLines.length > 0) {
+      const decision = await Swal.fire({
+        icon: "question",
+        title: "Ya hay recomendaciones escritas",
+        text: "¿Quieres reemplazarlas con este protocolo o agregarlo al final?",
+        showDenyButton: true,
+        showCancelButton: true,
+        confirmButtonText: "Reemplazar",
+        denyButtonText: "Agregar al final",
+        cancelButtonText: "Cancelar",
+      });
+      if (decision.isDismissed) return;
+      if (decision.isDenied) {
+        anexarProtocolo(protocolo);
+        return;
+      }
+    }
+
+    if (estiloLista === ESTILO_TAL_CUAL) {
+      setRecomendaciones(textoProtocoloTalCual(protocolo?.contenido));
+      marcarUso(protocolo?.id || 0);
       return;
     }
 
-    const style = resolveStyle(actualLines, estiloLista);
+    const style = resolveStyle(actualLines.length === 0 ? [] : actualLines, estiloLista);
     const contenidoPlano = contenidoLines.map(stripListPrefix).filter(Boolean);
-    const formateadas = formatLinesByStyle(contenidoPlano, style);
-    setRecomendaciones(formateadas.join("\n"));
+    setRecomendaciones(formatLinesByStyle(contenidoPlano, style).join("\n"));
     marcarUso(protocolo?.id || 0);
   };
 
   const anexarProtocolo = (protocolo) => {
     const contenidoLines = parseNonEmptyLines(protocolo?.contenido || "");
     if (contenidoLines.length === 0) return;
+
+    if (estiloLista === ESTILO_TAL_CUAL) {
+      setRecomendaciones(anexarTalCual(recomendaciones, protocolo?.contenido));
+      marcarUso(protocolo?.id || 0);
+      return;
+    }
 
     const actualLines = parseNonEmptyLines(recomendaciones || "");
     const style = resolveStyle(actualLines, estiloLista);
@@ -324,7 +349,7 @@ export default function SelectorRecomendacionesProtocolos({ recomendaciones, set
 
   const confirmarModal = async () => {
     const nombre = modal.nombre.trim();
-    const contenido = String(recomendaciones || "").trim();
+    const contenido = textoProtocoloTalCual(recomendaciones);
     if (!nombre) {
       setErrorModal("Escribe un nombre para el protocolo.");
       return;
@@ -446,6 +471,7 @@ export default function SelectorRecomendacionesProtocolos({ recomendaciones, set
           value={estiloLista}
           onChange={(e) => setEstiloLista(e.target.value)}
         >
+          <option value="tal_cual">Tal cual (sin cambios)</option>
           <option value="auto">Automatico</option>
           <option value="numeric">Numerico (1,2,3)</option>
           <option value="letter">Letras (a,b,c)</option>
