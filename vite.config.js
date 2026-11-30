@@ -43,6 +43,11 @@ export default defineConfig({
         changeOrigin: false,
         secure: false,
       },
+      '/uploads/medicamentos': {
+        target: apiProxyTarget,
+        changeOrigin: false,
+        secure: false,
+      },
       '/descargar_caratula_paciente.php': {
         target: apiProxyTarget,
         changeOrigin: false,
