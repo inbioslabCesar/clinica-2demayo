@@ -1,6 +1,7 @@
 import { formatColegiatura, formatProfesionalName } from "../../utils/profesionalDisplay";
 import { BASE_URL } from "../../config/config.js";
 import { resolverEdadDisplayClinica } from "../../utils/edadClinica";
+import { obtenerCodigoDiagnostico, obtenerNombreDiagnostico } from "../../utils/diagnosticoImpresion";
 
 const ImpresionRecetaMedicamentos = ({ 
   paciente, 
@@ -41,45 +42,10 @@ const ImpresionRecetaMedicamentos = ({
     });
   };
 
-  const esDescripcionCatalogoCie10 = (valor) => {
-    const texto = String(valor || '').trim();
-    return /^OMS ICD-10/i.test(texto);
-  };
-
-  const obtenerCodigoDiagnostico = (diagnostico) => {
-    return String(
-      diagnostico?.codigo
-      || diagnostico?.cie10
-      || diagnostico?.cie10_codigo
-      || ''
-    ).trim();
-  };
-
-  const obtenerNombreDiagnostico = (diagnostico) => {
-    const nombre = String(
-      diagnostico?.nombre
-      || diagnostico?.diagnostico
-      || diagnostico?.cie10_nombre
-      || ''
-    ).trim();
-    if (nombre) return nombre;
-
-    const descripcion = String(
-      diagnostico?.descripcion
-      || diagnostico?.cie10_descripcion
-      || ''
-    ).trim();
-
-    if (!descripcion || esDescripcionCatalogoCie10(descripcion)) {
-      return 'Sin diagnóstico';
-    }
-
-    return descripcion;
-  };
-
   const diagnosticosArray = Array.isArray(diagnosticos) ? diagnosticos : [];
   const medicamentosArray = Array.isArray(medicamentos) ? medicamentos : [];
-  const recomendacionesGenerales = String(recomendaciones || '').trim();
+  // Las recomendaciones ya no se imprimen aquí (descuadraban la hoja): salen en su propia hoja desde el botón "Recomendaciones".
+  const hayRecomendaciones = String(recomendaciones || '').trim() !== '';
 
   const getCantidadImpresion = (medicamento) => {
     const cantidad = Number.parseInt(
@@ -345,43 +311,10 @@ const ImpresionRecetaMedicamentos = ({
             </div>
           </section>
 
-          {recomendacionesGenerales && (
+          {hayRecomendaciones && (
             <section className="mt-1 shrink-0 border border-amber-300 bg-amber-50 p-1.5 text-[11px] text-amber-900">
-              <table className="w-full border-collapse" cellPadding={0} cellSpacing={0}>
-                <tbody>
-                  <tr>
-                    <td
-                      style={{
-                        fontWeight: 700,
-                        textTransform: "uppercase",
-                        letterSpacing: "0.02em",
-                        lineHeight: 1.15,
-                        paddingBottom: "4px",
-                      }}
-                    >
-                      Recomendaciones
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div
-                        style={{
-                          whiteSpace: "pre-wrap",
-                          wordBreak: "break-word",
-                          lineHeight: 1.25,
-                          background: "#ffffff",
-                          border: "1px solid #fde68a",
-                          borderRadius: "4px",
-                          padding: "5px 7px",
-                          marginTop: "0",
-                        }}
-                      >
-                        {recomendacionesGenerales}
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <p className="font-semibold uppercase">Recomendaciones</p>
+              <p>Ver hoja de recomendaciones adjunta.</p>
             </section>
           )}
 

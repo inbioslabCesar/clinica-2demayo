@@ -145,6 +145,42 @@ export const usePrintReceta = () => {
   return { componentRef, handlePrint };
 };
 
+export const usePrintRecomendaciones = () => {
+  const componentRef = useRef();
+
+  const handlePrint = useReactToPrint({
+    contentRef: componentRef,
+    documentTitle: 'Recomendaciones',
+    onBeforeGetContent: useCallback(() => {
+      return new Promise((resolve) => {
+        setTimeout(resolve, 100);
+      });
+    }, []),
+    pageStyle: `
+      @page {
+        size: A4 portrait;
+        margin: 12mm;
+      }
+
+      @media print {
+        body {
+          -webkit-print-color-adjust: exact;
+          color-adjust: exact;
+          print-color-adjust: exact;
+          margin: 0;
+          padding: 0;
+        }
+
+        .no-print {
+          display: none !important;
+        }
+      }
+    `
+  });
+
+  return { componentRef, handlePrint };
+};
+
 export const usePrintServicios = (documentTitle = 'Servicios Solicitados') => {
   const componentRef = useRef();
 
