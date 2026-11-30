@@ -3498,8 +3498,8 @@ if ($accion === 'registrar_emision_certificado_orden') {
                                          ' . $sqlExprCertFechaEmisionOrden . ' AS certificado_fecha_emision_ref,
                                          medico_responsable_id, medico_nombre_snapshot,
                                          medico_cmp_snapshot, medico_firma_snapshot
-                                  FROM ocupacional_ordenes
-                                  WHERE id = ? LIMIT 1');
+                                  FROM ocupacional_ordenes o
+                                  WHERE o.id = ? LIMIT 1');
     if (!$stmt) {
         out_orden(500, ['success' => false, 'error' => 'No se pudo validar orden para registrar certificado']);
     }
