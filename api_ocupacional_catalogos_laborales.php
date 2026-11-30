@@ -1,7 +1,14 @@
 <?php
 
+// Solo usa mysqli: se omite la conexión PDO para no gastar otra conexión por petición (límite de Hostinger por segundo).
+if (!defined('SKIP_PDO_INIT')) {
+    define('SKIP_PDO_INIT', true);
+}
+
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/db_ocupacional.php';
+require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
+api_liberar_sesion_lectura();
 
 function out_catalogo_laboral($code, $payload)
 {
@@ -71,8 +78,7 @@ function get_catalogo_laboral($conn, $id)
 
 require_catalogo_laboral_permiso($_SERVER['REQUEST_METHOD'] === 'GET');
 
-$tableExists = $mysqliOcup->query("SHOW TABLES LIKE 'ocupacional_catalogos_laborales_empresa'");
-if (!$tableExists || !$tableExists->fetch_row()) {
+if (!OcupacionalCacheEsquema::tablaExiste($mysqliOcup, 'ocupacional_catalogos_laborales_empresa')) {
     out_catalogo_laboral(500, [
         'success' => false,
         'error' => 'Falta aplicar migraciones/20260724_0016_ocupacional_catalogos_laborales_empresa.sql',

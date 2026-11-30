@@ -1,8 +1,15 @@
 <?php
 
+// Solo usa mysqli: se omite la conexión PDO para no gastar otra conexión por petición (límite de Hostinger por segundo).
+if (!defined('SKIP_PDO_INIT')) {
+    define('SKIP_PDO_INIT', true);
+}
+
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/db_ocupacional.php';
+require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
+api_liberar_sesion_lectura();
 
 function reply($code, $payload)
 {
@@ -114,11 +121,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     if ($q !== '') {
         $term = '%' . $q . '%';
         $identityIds = [];
-        $stmtIdentitySearch = $mysqli->prepare('SELECT id FROM pacientes
-                                                WHERE nombre LIKE ? OR apellido LIKE ?
-                                                   OR CONCAT(TRIM(nombre), " ", TRIM(apellido)) LIKE ?');
+        // El CONCAT solo hace falta cuando se busca "nombre apellido"; evita un LIKE extra sobre toda la tabla en búsquedas de una palabra.
+        $buscaNombreCompleto = strpos($q, ' ') !== false;
+        $sqlIdentitySearch = 'SELECT id FROM pacientes WHERE nombre LIKE ? OR apellido LIKE ?'
+            . ($buscaNombreCompleto ? ' OR CONCAT(TRIM(nombre), " ", TRIM(apellido)) LIKE ?' : '')
+            . ' LIMIT 500';
+        $stmtIdentitySearch = $mysqli->prepare($sqlIdentitySearch);
         if ($stmtIdentitySearch) {
-            $stmtIdentitySearch->bind_param('sss', $term, $term, $term);
+            if ($buscaNombreCompleto) {
+                $stmtIdentitySearch->bind_param('sss', $term, $term, $term);
+            } else {
+                $stmtIdentitySearch->bind_param('ss', $term, $term);
+            }
             $stmtIdentitySearch->execute();
             $resIdentitySearch = $stmtIdentitySearch->get_result();
             while ($identity = $resIdentitySearch->fetch_assoc()) {

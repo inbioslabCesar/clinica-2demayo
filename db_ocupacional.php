@@ -58,9 +58,44 @@ if ($ocupPort <= 0) {
     $ocupPort = 3306;
 }
 
-$mysqliOcup = new mysqli($ocupHost, $ocupUser, $ocupPass, $ocupName, $ocupPort);
-if ($mysqliOcup->connect_errno) {
+$ocupMaxIntentos = isset($dbConnectMaxAttempts) ? max(1, (int) $dbConnectMaxAttempts) : 3;
+$ocupRetardoUs = isset($dbConnectBaseDelayUs) ? max(0, (int) $dbConnectBaseDelayUs) : 120000;
+
+// Hostinger limita las conexiones nuevas por segundo de toda la cuenta; un rechazo puntual se resuelve reintentando
+// (igual que config.php para la BD clínica). Esta BD solo usa mysqli: no se abre PDO para no gastar otra conexión por petición.
+$mysqliOcup = null;
+$ocupErrno = 0;
+$ocupError = '';
+for ($ocupIntento = 1; $ocupIntento <= $ocupMaxIntentos; $ocupIntento++) {
+    $mysqliOcup = null;
+    $ocupErrno = 0;
+    $ocupError = '';
+    try {
+        $mysqliOcup = new mysqli($ocupHost, $ocupUser, $ocupPass, $ocupName, $ocupPort);
+        if (!$mysqliOcup->connect_errno) {
+            break;
+        }
+        $ocupErrno = (int) $mysqliOcup->connect_errno;
+        $ocupError = (string) $mysqliOcup->connect_error;
+    } catch (Throwable $e) {
+        $mysqliOcup = null;
+        $ocupErrno = (int) $e->getCode();
+        $ocupError = $e->getMessage();
+    }
+
+    $ocupReintentable = function_exists('db_connect_error_retryable') && db_connect_error_retryable($ocupErrno, $ocupError);
+    if ($ocupIntento >= $ocupMaxIntentos || !$ocupReintentable) {
+        break;
+    }
+    usleep($ocupRetardoUs * $ocupIntento);
+}
+
+if (!$mysqliOcup || $mysqliOcup->connect_errno) {
+    if (function_exists('api_log_server_error')) {
+        api_log_server_error('db-ocupacional-connect', $ocupError, __FILE__, __LINE__);
+    }
     http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
         'success' => false,
         'error' => 'No se pudo conectar a la BD de salud ocupacional'
@@ -70,19 +105,3 @@ if ($mysqliOcup->connect_errno) {
 
 $mysqliOcup->set_charset('utf8mb4');
 $mysqliOcup->query("SET time_zone = '-05:00'");
-
-try {
-    $dsn = 'mysql:host=' . $ocupHost . ';dbname=' . $ocupName . ';port=' . $ocupPort;
-    $pdoOcup = new PDO($dsn, $ocupUser, $ocupPass, [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4'
-    ]);
-    $pdoOcup->exec("SET time_zone = '-05:00'");
-} catch (Throwable $e) {
-    http_response_code(500);
-    echo json_encode([
-        'success' => false,
-        'error' => 'No se pudo inicializar PDO para salud ocupacional'
-    ]);
-    exit;
-}

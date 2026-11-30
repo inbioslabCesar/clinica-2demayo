@@ -439,7 +439,9 @@ final class SeguimientoClinico {
     public const ORIGEN_CONSULTA = 'seguimiento_clinico';
 
     /**
-     * Valida la solicitud de generar una consulta (sin tocar la BD). Siempre programada, dentro de la disponibilidad del médico.
+     * Valida la solicitud de generar una consulta (sin tocar la BD). Siempre programada. Por defecto la hora debe caer dentro de la
+     * disponibilidad del médico; con 'hora_manual' (el médico no tiene horas libres ese día) se permite otra hora si el modo de agenda
+     * de la clínica no es estricto (lo decide generarConsulta).
      * @param array<string,mixed> $in
      * @return array{ok:bool,error?:string,datos?:array<string,mixed>}
      */
@@ -472,7 +474,22 @@ final class SeguimientoClinico {
         $solicitud = trim((string)($in['client_request_id'] ?? ''));
         if (!preg_match('/^[A-Za-z0-9_.:\-]{8,64}$/', $solicitud)) return ['ok' => false, 'error' => 'Falta el identificador de la solicitud'];
 
-        return ['ok' => true, 'datos' => ['paciente_id' => $pacienteId, 'fecha' => $fecha, 'hora' => $hora, 'modo' => $modo, 'motivo' => $motivo, 'client_request_id' => $solicitud]];
+        return ['ok' => true, 'datos' => [
+            'paciente_id' => $pacienteId, 'fecha' => $fecha, 'hora' => $hora, 'hora_manual' => filter_var($in['hora_manual'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            'modo' => $modo, 'motivo' => $motivo, 'client_request_id' => $solicitud,
+        ]];
+    }
+
+    /** Modo de programación de agenda de la clínica (strict | mixed | free). Si no se puede leer, 'mixed' (el predeterminado). */
+    public static function modoProgramacionAgenda(\mysqli $conn): string {
+        try {
+            $res = $conn->query('SELECT agenda_programacion_modo FROM configuracion_clinica ORDER BY id DESC LIMIT 1');
+            $fila = $res ? $res->fetch_assoc() : null;
+        } catch (\Throwable $e) {
+            return 'mixed';
+        }
+        $modo = strtolower(trim((string)($fila['agenda_programacion_modo'] ?? '')));
+        return in_array($modo, ['strict', 'mixed', 'free'], true) ? $modo : 'mixed';
     }
 
     public static function asegurarTablaConsultas(\mysqli $conn): bool {
@@ -631,6 +648,13 @@ final class SeguimientoClinico {
             return ['http' => 200, 'payload' => $existente];
         }
 
+        // Hora manual (sin horas libres ese día): solo si la clínica no fuerza el horario regular. Se omite únicamente la validación de
+        // disponibilidad/cupos; el choque exacto con otra consulta, servicio o reevaluación del médico se sigue validando.
+        $horaManual = !empty($datos['hora_manual']);
+        if ($horaManual && self::modoProgramacionAgenda($conn) === 'strict') {
+            return ['http' => 409, 'payload' => ['success' => false, 'error' => 'La clínica solo permite generar consultas en las horas libres del horario regular de tu agenda.']];
+        }
+
         $sinCobro = $datos['modo'] === 'sin_cobro';
         $tarifa = self::tarifaConsulta($conn, $medicoId);
         if (!$sinCobro && ($tarifa === null || $tarifa['precio'] <= 0)) {
@@ -660,7 +684,7 @@ final class SeguimientoClinico {
                 'hora' => $datos['hora'],
                 'tipo_consulta' => 'programada',
                 'origen_creacion' => self::ORIGEN_CONSULTA,
-                'omitir_validacion_disponibilidad' => false,
+                'omitir_validacion_disponibilidad' => $horaManual,
                 'estado' => $estadoConsulta,
             ], false);
             if (!($reserva['success'] ?? false)) {

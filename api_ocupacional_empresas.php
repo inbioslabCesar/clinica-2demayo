@@ -1,8 +1,15 @@
 <?php
 
+// Solo usa mysqli: se omite la conexión PDO para no gastar otra conexión por petición (límite de Hostinger por segundo).
+if (!defined('SKIP_PDO_INIT')) {
+    define('SKIP_PDO_INIT', true);
+}
+
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/db_ocupacional.php';
 require_once __DIR__ . '/modules/OcupacionalSecretos.php';
+require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
+api_liberar_sesion_lectura();
 
 function out($code, $payload)
 {
@@ -130,22 +137,7 @@ function construirDiagnosticoInactivacion($estadoActual, $dependencias)
 
 function empresaColumnExists($conn, $columnName)
 {
-    static $cache = [];
-    if (array_key_exists($columnName, $cache)) {
-        return $cache[$columnName];
-    }
-
-    $stmt = $conn->prepare('SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = "empresas_ocupacionales" AND column_name = ? LIMIT 1');
-    if (!$stmt) {
-        $cache[$columnName] = false;
-        return false;
-    }
-    $stmt->bind_param('s', $columnName);
-    $stmt->execute();
-    $exists = $stmt->get_result()->fetch_assoc() ? true : false;
-    $stmt->close();
-    $cache[$columnName] = $exists;
-    return $exists;
+    return OcupacionalCacheEsquema::columnaExiste($conn, 'empresas_ocupacionales', (string)$columnName);
 }
 
 function buildEmpresaOptionalSelectColumns($conn)

@@ -1,7 +1,14 @@
 <?php
 
+// Solo usa mysqli: se omite la conexión PDO para no gastar otra conexión por petición (límite de Hostinger por segundo).
+if (!defined('SKIP_PDO_INIT')) {
+    define('SKIP_PDO_INIT', true);
+}
+
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/db_ocupacional.php';
+require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
+api_liberar_sesion_lectura();
 
 function out_proto($code, $payload)
 {
@@ -79,30 +86,7 @@ function is_safe_identifier_proto($value)
 
 function table_exists_proto($conn, $table)
 {
-    $table = trim((string)$table);
-    if ($table === '' || !is_safe_identifier_proto($table)) {
-        return false;
-    }
-
-    // Prefer SHOW TABLES for hosting environments where information_schema is restricted.
-    $tableEscaped = $conn->real_escape_string($table);
-    $res = $conn->query("SHOW TABLES LIKE '{$tableEscaped}'");
-    if ($res instanceof mysqli_result) {
-        $exists = $res->num_rows > 0;
-        $res->free();
-        return $exists;
-    }
-
-    // Fallback for environments where SHOW TABLES may be blocked.
-    $stmt = $conn->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ? LIMIT 1');
-    if (!$stmt) {
-        return false;
-    }
-    $stmt->bind_param('s', $table);
-    $stmt->execute();
-    $exists = (bool)$stmt->get_result()->fetch_row();
-    $stmt->close();
-    return $exists;
+    return OcupacionalCacheEsquema::tablaExiste($conn, (string)$table);
 }
 
 $requiredTables = [

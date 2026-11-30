@@ -30,6 +30,15 @@ test("cuerpoGeneracion envía el motivo solo en sin cobro", () => {
   assert.equal(sin.motivo, "Control posquirúrgico");
 });
 
+test("hora manual: mensaje propio y 'hora_manual' solo viaja cuando se escribió a mano", () => {
+  assert.match(validarGeneracion({ ...ok, hora: "", horaManual: true }, "2026-11-26"), /Indica la hora/);
+  assert.match(validarGeneracion({ ...ok, hora: "", horaManual: false }, "2026-11-26"), /hora libre/);
+  assert.equal(validarGeneracion({ ...ok, hora: "17:45", horaManual: true }, "2026-11-26"), "");
+  assert.match(validarGeneracion({ ...ok, hora: "25:70", horaManual: true }, "2026-11-26"), /Indica la hora/);
+  assert.equal(cuerpoGeneracion({ pacienteId: 5, ...ok, horaManual: true }, "seg-abc").hora_manual, true);
+  assert.equal("hora_manual" in cuerpoGeneracion({ pacienteId: 5, ...ok, horaManual: false }, "seg-abc"), false);
+});
+
 test("nuevoIdSolicitud cumple el formato que acepta el servidor y no se repite", () => {
   const a = nuevoIdSolicitud();
   const b = nuevoIdSolicitud();
