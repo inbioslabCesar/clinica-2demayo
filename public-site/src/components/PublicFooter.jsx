@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PUBLIC_API_BASE } from '../api/publicApi'
-import { accesosDisponibles, hayAccesosExternos } from '../utils/accesos.js'
+import { accesoResultadosUrl, accesosDisponibles, hayAccesosExternos } from '../utils/accesos.js'
 import { resolvePublicLogoSize } from '../utils/logoSizing'
 
 function resolvePublicUrl(maybePath) {
@@ -127,6 +127,11 @@ export default function PublicFooter({ configuracion, sistemaUrl, portales, logo
               <Link to="/" className="block text-white/70 hover:text-white">Inicio</Link>
               <Link to="/servicios" className="block text-white/70 hover:text-white">Servicios</Link>
               <Link to="/ofertas" className="block text-white/70 hover:text-white">Ofertas</Link>
+              {portales?.pacientes && (
+                <a href={accesoResultadosUrl(sistemaUrl, portales)} className="block font-semibold text-amber-300 hover:text-amber-200" rel="noopener noreferrer">
+                  Mis resultados
+                </a>
+              )}
               {hayAccesosExternos(portales) ? (
                 accesosDisponibles(sistemaUrl, portales).map(({ clave, titulo, href }) => (
                   <a key={clave} href={href} className="block text-white/70 hover:text-white" rel="noopener noreferrer">

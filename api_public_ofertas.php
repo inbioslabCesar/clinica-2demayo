@@ -109,6 +109,8 @@ try {
         $fin = $o['fecha_fin'] ?? null;
         $inicioFmt = $inicio ? date('d/m/Y', strtotime($inicio)) : null;
         $finFmt = $fin ? date('d/m/Y', strtotime($fin)) : null;
+        // Momento exacto en que termina (ultimo segundo del dia de fecha_fin, hora de Lima) para el contador del sitio.
+        $o['fin_en'] = $fin ? date('c', strtotime($fin . ' 23:59:59')) : null;
 
         if ($inicioFmt && $finFmt) $o['vigencia'] = $inicioFmt . ' al ' . $finFmt;
         elseif ($inicioFmt) $o['vigencia'] = 'Desde ' . $inicioFmt;
@@ -119,6 +121,8 @@ try {
 
     echo json_encode([
         'success' => true,
+        // Hora del servidor: el contador la usa como referencia y no el reloj del dispositivo del visitante.
+        'ahora' => date('c'),
         'ofertas' => $ofertas,
     ]);
 } catch (PDOException $e) {

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { getServicios, getOfertas, getBanners } from '../api/publicApi'
 import ServiceIcon from '../components/ServiceIcon'
 import AccesoMenu from '../components/AccesoMenu'
+import BotonResultados from '../components/BotonResultados'
 import { hayAccesosExternos } from '../utils/accesos'
 import { resolvePublicLogoSize } from '../utils/logoSizing'
 import { sanitizeFontSize, sanitizeHexColor } from '../utils/branding'
@@ -30,7 +31,7 @@ function HeroSection({ clinicName, publicLogoSrc, banners = [], sistemaUrl, port
 
   return (
     <section
-      className="relative min-h-[80vh] flex items-center overflow-hidden"
+      className="relative min-h-[80vh] flex items-center"
       style={{ background: 'linear-gradient(135deg, var(--color-primary-light, #f8cdda), #c2e9fb, var(--color-accent, #e0c3fc)40)' }}
     >
       {/* Decorative particles */}
@@ -75,6 +76,7 @@ function HeroSection({ clinicName, publicLogoSrc, banners = [], sistemaUrl, port
               className="px-6 py-3 rounded-full font-semibold shadow-lg hover:shadow-xl hover:scale-105 transition-all duration-300 border-2"
               style={{ borderColor: 'var(--color-primary, #E85D8E)', color: 'var(--color-primary, #E85D8E)' }}
             />
+            <BotonResultados sistemaUrl={sistemaUrl} portales={portales} className="px-6 py-3 hover:scale-105 hover:shadow-xl duration-300" />
           </div>
         </div>
         {/* Right: banner images with crossfade */}
