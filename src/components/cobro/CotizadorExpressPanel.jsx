@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import Swal from "sweetalert2";
 import { authFetch } from "../../utils/apiClient";
 import { useQuoteCart } from "../../context/QuoteCartContext";
+import MiniaturaMedicamento from "../comunes/MiniaturaMedicamento";
 import { BASE_URL, getCachedAgendaSlotMinutes } from "../../config/config";
 import { aplicarExclusionConsultaDelCarrito, detectarCruceConCarrito, secuenciarDetallesPacienteSinCruce, validarAgendaAntesDeCotizar } from "../../utils/agendaGuardCotizacion";
 import { getReferenceHorarioFromCart } from "../../utils/cartScheduling";
@@ -296,6 +297,9 @@ export default function CotizadorExpressPanel() {
               serviceType: "farmacia",
               serviceId: Number(m.id || 0),
               description: String(m.nombre || "Medicamento"),
+              imagenUrl: m.imagen_url || "",
+              presentacion: m.presentacion || "",
+              concentracion: m.concentracion || "",
               unitPrice: precioVenta,
               medicoId: 0,
               medicoNombre: "",
@@ -1125,11 +1129,19 @@ export default function CotizadorExpressPanel() {
               return (
                 <li key={row.key} className="p-2.5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-800">{row.description}</div>
-                      <div className="text-xs text-slate-500">
-                        {row.serviceType}
-                        {hasMedico ? ` | ${row.medicoNombre || "Médico"}${row.medicoEspecialidad ? ` (${row.medicoEspecialidad})` : ""}` : ""}
+                    <div className="flex min-w-0 items-center gap-2">
+                      {row.serviceType === "farmacia" && (
+                        <MiniaturaMedicamento
+                          medicamento={{ nombre: row.description, imagen_url: row.imagenUrl, presentacion: row.presentacion, concentracion: row.concentracion }}
+                          tamano={40}
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-800">{row.description}</div>
+                        <div className="text-xs text-slate-500">
+                          {row.serviceType}
+                          {hasMedico ? ` | ${row.medicoNombre || "Médico"}${row.medicoEspecialidad ? ` (${row.medicoEspecialidad})` : ""}` : ""}
+                        </div>
                       </div>
                     </div>
                     <div className="text-right">

@@ -17,6 +17,7 @@ if (!$usuario || !in_array($rol, ['administrador', 'recepcionista'])) {
     exit;
 }
 require_once __DIR__ . '/modules/PermisoAnulacion.php';
+require_once __DIR__ . '/modules/StockMedicamentos.php';
 if (isset($mysqli) && $mysqli instanceof mysqli) {
     PermisoAnulacion::refrescarSesion($mysqli);
     $usuario = $_SESSION['usuario'];
@@ -413,16 +414,16 @@ try {
             throw new Exception('No hay cantidad suficiente para eliminar en el detalle');
         }
 
-        // Reponer stock
+        // Reponer stock (en los lotes de los que salió la venta, o por FEFO si no se puede ubicar)
         if ($cantUnidadesTotal > 0) {
-            $stmtUpd = $pdo->prepare('UPDATE medicamentos SET stock = stock + ? WHERE id = ?');
-            $stmtUpd->execute([$cantUnidadesTotal, $medId]);
+            $asigDevolucion = StockMedicamentos::devolucion($pdo, $medId, $cantUnidadesTotal, 'Venta - Cobro #' . $cobro_id . ' - %');
 
             $tipoMov = $esCajaWanted ? 'devolucion_caja' : 'devolucion_unidad';
             $observaciones = 'Devolución por eliminación (parcial) - Cobro #' . $cobro_id . ' - Paciente: ' . $paciente_nombre . ' (DNI: ' . $paciente_dni . ', HC: ' . $paciente_hc . ')';
             $usuario_id = $_SESSION['usuario']['id'] ?? ($usuario['id'] ?? 0);
             $stmtMov = $pdo->prepare('INSERT INTO movimientos_medicamento (medicamento_id, tipo_movimiento, cantidad, observaciones, usuario_id, fecha_hora) VALUES (?, ?, ?, ?, ?, NOW())');
             $stmtMov->execute([$medId, $tipoMov, $cantUnidadesTotal, $observaciones, $usuario_id]);
+            StockMedicamentos::vincular($pdo, (int)$pdo->lastInsertId(), $asigDevolucion);
         }
 
         // Persistir cobros_detalle (actualizar o eliminar bloque)
@@ -646,9 +647,8 @@ try {
             $esCaja = strpos((string)($itemEliminar['descripcion'] ?? ''), '(Caja)') !== false;
             $cantUnidades = intval($itemEliminar['cantidad'] ?? 0) * ($esCaja ? max(1, $unidCaja) : 1);
 
-            // Actualizar stock
-            $stmtUpd = $pdo->prepare('UPDATE medicamentos SET stock = stock + ? WHERE id = ?');
-            $stmtUpd->execute([$cantUnidades, $medId]);
+            // Actualizar stock (en los lotes de los que salió la venta, o por FEFO si no se puede ubicar)
+            $asigDevolucion = StockMedicamentos::devolucion($pdo, $medId, $cantUnidades, 'Venta - Cobro #' . $cobro_id . ' - %');
 
             // Registrar movimiento de devolución
             $tipoMov = $esCaja ? 'devolucion_caja' : 'devolucion_unidad';
@@ -656,6 +656,7 @@ try {
             $usuario_id = $_SESSION['usuario']['id'] ?? ($usuario['id'] ?? 0);
             $stmtMov = $pdo->prepare('INSERT INTO movimientos_medicamento (medicamento_id, tipo_movimiento, cantidad, observaciones, usuario_id, fecha_hora) VALUES (?, ?, ?, ?, ?, NOW())');
             $stmtMov->execute([$medId, $tipoMov, $cantUnidades, $observaciones, $usuario_id]);
+            StockMedicamentos::vincular($pdo, (int)$pdo->lastInsertId(), $asigDevolucion);
         }
     }
 

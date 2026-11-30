@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/StockMedicamentos.php';
 
 class CotizacionSyncService
 {
@@ -155,23 +156,19 @@ class CotizacionSyncService
                 }
             }
 
-            $stmtUpd = $conn->prepare("UPDATE medicamentos SET stock = stock + ? WHERE id = ?");
-            if (!$stmtUpd) {
-                continue;
-            }
-            $stmtUpd->bind_param('ii', $unidades, $medId);
-            $stmtUpd->execute();
-            if ($stmtUpd->affected_rows > 0) {
-                $totalRestaurado += $unidades;
+            // Repone en los mismos lotes de los que salió la reserva de esta cotización (o por FEFO si no se puede ubicar).
+            $likeReserva = '%[RESERVA_STOCK_COTIZACION cotizacion_id=' . (int)$cotizacionId . ' medicamento_id=' . $medId . ']%';
+            $asignaciones = StockMedicamentos::devolucion($conn, $medId, $unidades, $likeReserva);
+            $totalRestaurado += $unidades;
 
-                if ($puedeLogMov) {
-                    $tipoMov = 'devolucion_unidad';
-                    $observaciones = 'Reposicion por anulacion de cotizacion #' . (int)$cotizacionId . ' y cobro #' . (int)$cobroId . ' ' . $tag . ' Motivo: ' . $motivo;
-                    $stmtMov = $conn->prepare("INSERT INTO movimientos_medicamento (medicamento_id, tipo_movimiento, cantidad, observaciones, usuario_id, fecha_hora) VALUES (?, ?, ?, ?, ?, NOW())");
-                    if ($stmtMov) {
-                        $stmtMov->bind_param('isisi', $medId, $tipoMov, $unidades, $observaciones, $usuarioId);
-                        $stmtMov->execute();
-                    }
+            if ($puedeLogMov) {
+                $tipoMov = 'devolucion_unidad';
+                $observaciones = 'Reposicion por anulacion de cotizacion #' . (int)$cotizacionId . ' y cobro #' . (int)$cobroId . ' ' . $tag . ' Motivo: ' . $motivo;
+                $stmtMov = $conn->prepare("INSERT INTO movimientos_medicamento (medicamento_id, tipo_movimiento, cantidad, observaciones, usuario_id, fecha_hora) VALUES (?, ?, ?, ?, ?, NOW())");
+                if ($stmtMov) {
+                    $stmtMov->bind_param('isisi', $medId, $tipoMov, $unidades, $observaciones, $usuarioId);
+                    $stmtMov->execute();
+                    StockMedicamentos::vincular($conn, (int)$stmtMov->insert_id, $asignaciones);
                 }
             }
         }

@@ -6,6 +6,10 @@ import CartPanel from './components/ShoppingCart/CartPanel.jsx'
 import { CartProvider } from './context/CartContext.jsx'
 import { getConfiguracion, getPortalesActivos, PUBLIC_API_BASE } from './api/publicApi.js'
 import AccesoMenu from './components/AccesoMenu.jsx'
+import BotonResultados from './components/BotonResultados.jsx'
+import BarraOfertas from './components/BarraOfertas.jsx'
+import { PromoOfertasProvider } from './context/PromoOfertasContext.jsx'
+import { usePromoOfertas } from './context/promoOfertasContexto.js'
 import { accesosDisponibles, hayAccesosExternos } from './utils/accesos.js'
 import { resolvePublicLogoSize } from './utils/logoSizing.js'
 import { sanitizeFontSize, sanitizeHexColor } from './utils/branding.js'
@@ -270,6 +274,7 @@ function AppShell({ clinicName, publicLogoSrc, configuracion, logoSize, portales
   const brandNameFontSize = sanitizeFontSize(configuracion?.nombre_font_size, 'clamp(1.05rem,1.6vw,1.5rem)')
   const sloganColor = sanitizeHexColor(configuracion?.slogan_color, 'var(--color-secondary, #3A4FA3)')
   const whatsappNumero = normalizePhone(configuracion?.celular)
+  const promo = usePromoOfertas()
 
   useEffect(() => {
     const routeLabel = location.pathname === '/servicios'
@@ -306,7 +311,7 @@ function AppShell({ clinicName, publicLogoSrc, configuracion, logoSize, portales
     updateHeaderHeight()
     window.addEventListener('resize', updateHeaderHeight)
     return () => window.removeEventListener('resize', updateHeaderHeight)
-  }, [clinicName, configuracion?.slogan, logoSize?.header])
+  }, [clinicName, configuracion?.slogan, logoSize?.header, promo.visible])
 
   return (
     <div className="min-h-screen relative text-slate-900 overflow-x-hidden">
@@ -315,6 +320,7 @@ function AppShell({ clinicName, publicLogoSrc, configuracion, logoSize, portales
 
       <div className="relative">
         <header ref={headerRef} className="sticky top-0 inset-x-0 z-50 border-b border-white/30 bg-white/80 backdrop-blur">
+          <BarraOfertas />
           <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
             <Link to="/" className="flex items-center gap-3">
               <img
@@ -330,25 +336,30 @@ function AppShell({ clinicName, publicLogoSrc, configuracion, logoSize, portales
             </Link>
 
             <div className="flex items-center gap-2">
-              <nav className="hidden md:flex items-center gap-1">
+              <nav className="hidden lg:flex items-center gap-1">
                 <NavItem to="/">Inicio</NavItem>
                 <NavItem to="/conocenos">Conócenos</NavItem>
                 <NavItem to="/servicios">Servicios</NavItem>
                 <NavItem to="/ofertas">Ofertas</NavItem>
               </nav>
 
-              <AccesoMenu
-                sistemaUrl={SISTEMA_URL}
-                portales={portales}
-                className="px-3.5 py-2 rounded-lg text-white text-sm sm:text-base font-semibold hover:opacity-90 transition-colors"
-                style={{ background: 'linear-gradient(to right, var(--color-primary-dark, #7e22ce), var(--color-secondary, #2563eb))' }}
-              />
+              <BotonResultados sistemaUrl={SISTEMA_URL} portales={portales} textoDesde="xl" className="p-2.5 xl:px-4 xl:py-2 text-sm sm:text-base" />
+
+              {/* En celular, con "Mis resultados" visible, el resto de accesos queda en el menú para que la cabecera quepa. */}
+              <div className={portales?.pacientes ? 'hidden sm:block' : ''}>
+                <AccesoMenu
+                  sistemaUrl={SISTEMA_URL}
+                  portales={portales}
+                  className="px-3.5 py-2 rounded-lg text-white text-sm sm:text-base font-semibold hover:opacity-90 transition-colors"
+                  style={{ background: 'linear-gradient(to right, var(--color-primary-dark, #7e22ce), var(--color-secondary, #2563eb))' }}
+                />
+              </div>
 
               <CartToggleButton />
 
               <button
                 type="button"
-                className="md:hidden p-2 rounded-lg hover:bg-slate-100 text-slate-800"
+                className="lg:hidden p-2 rounded-lg hover:bg-slate-100 text-slate-800"
                 aria-label={mobileOpen ? 'Cerrar menú' : 'Abrir menú'}
                 aria-expanded={mobileOpen}
                 onClick={() => setMobileOpen((v) => !v)}
@@ -359,7 +370,7 @@ function AppShell({ clinicName, publicLogoSrc, configuracion, logoSize, portales
           </div>
         </header>
 
-        <div className={`md:hidden fixed inset-0 z-50 ${mobileOpen ? '' : 'pointer-events-none'}`}>
+        <div className={`lg:hidden fixed inset-0 z-50 ${mobileOpen ? '' : 'pointer-events-none'}`}>
           <button
             type="button"
             aria-label="Cerrar menú"
@@ -388,6 +399,7 @@ function AppShell({ clinicName, publicLogoSrc, configuracion, logoSize, portales
             </div>
 
             <div className="p-3">
+              <BotonResultados sistemaUrl={SISTEMA_URL} portales={portales} className="w-full px-4 py-3 mb-3 text-base" onNavigate={() => setMobileOpen(false)} />
               <MobileNavItem to="/" onClick={() => setMobileOpen(false)}>
                 Inicio
               </MobileNavItem>
@@ -442,6 +454,7 @@ function AppShellLanding({ clinicName, publicLogoSrc, configuracion, logoSize, p
   const brandNameFontSize = sanitizeFontSize(configuracion?.nombre_font_size, '1.25rem')
   const sloganColor = sanitizeHexColor(configuracion?.slogan_color, 'var(--color-secondary, #3A4FA3)')
   const whatsappNumero = normalizePhone(configuracion?.celular)
+  const promo = usePromoOfertas()
 
   useEffect(() => {
     const labels = { '/': 'Inicio', '/servicios': 'Servicios', '/ofertas': 'Ofertas', '/conocenos': 'Conócenos' }
@@ -467,12 +480,13 @@ function AppShellLanding({ clinicName, publicLogoSrc, configuracion, logoSize, p
     updateHeaderHeight()
     window.addEventListener('resize', updateHeaderHeight)
     return () => window.removeEventListener('resize', updateHeaderHeight)
-  }, [clinicName, configuracion?.slogan, logoSize?.landingHeader])
+  }, [clinicName, configuracion?.slogan, logoSize?.landingHeader, promo.visible])
 
   return (
     <div className="min-h-screen bg-white text-slate-900 overflow-x-hidden">
       {/* Sticky header */}
       <header ref={headerRef} className="fixed top-0 inset-x-0 z-50 bg-white/90 backdrop-blur shadow-sm">
+        <BarraOfertas />
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <Link to="/" className="flex items-center gap-3">
             <img
@@ -489,7 +503,7 @@ function AppShellLanding({ clinicName, publicLogoSrc, configuracion, logoSize, p
             </div>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold">
+          <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold">
             <NavLink to="/" end className={({ isActive }) => isActive ? 'border-b-2 pb-0.5' : 'text-gray-600 hover:text-gray-900'} style={({ isActive }) => isActive ? { borderColor: 'var(--color-primary)', color: 'var(--color-primary)' } : {}}>Inicio</NavLink>
             <NavLink to="/servicios" className={({ isActive }) => isActive ? 'border-b-2 pb-0.5' : 'text-gray-600 hover:text-gray-900'} style={({ isActive }) => isActive ? { borderColor: 'var(--color-primary)', color: 'var(--color-primary)' } : {}}>Servicios</NavLink>
             <NavLink to="/ofertas" className={({ isActive }) => isActive ? 'border-b-2 pb-0.5' : 'text-gray-600 hover:text-gray-900'} style={({ isActive }) => isActive ? { borderColor: 'var(--color-primary)', color: 'var(--color-primary)' } : {}}>Ofertas</NavLink>
@@ -497,16 +511,19 @@ function AppShellLanding({ clinicName, publicLogoSrc, configuracion, logoSize, p
           </nav>
 
           <div className="flex items-center gap-2">
-            <AccesoMenu
-              sistemaUrl={SISTEMA_URL}
-              portales={portales}
-              className="px-5 py-2 rounded-full text-white text-sm font-semibold hover:opacity-90 transition shadow-md"
-              style={{ backgroundColor: 'var(--color-primary, #E85D8E)' }}
-            />
+            <BotonResultados sistemaUrl={SISTEMA_URL} portales={portales} textoDesde="xl" className="p-2.5 xl:px-4 xl:py-2 text-sm" />
+            <div className={portales?.pacientes ? 'hidden sm:block' : ''}>
+              <AccesoMenu
+                sistemaUrl={SISTEMA_URL}
+                portales={portales}
+                className="px-5 py-2 rounded-full text-white text-sm font-semibold hover:opacity-90 transition shadow-md"
+                style={{ backgroundColor: 'var(--color-primary, #E85D8E)' }}
+              />
+            </div>
             <CartToggleButton />
             <button
               type="button"
-              className="md:hidden p-2 rounded-lg hover:bg-slate-100 text-slate-800"
+              className="lg:hidden p-2 rounded-lg hover:bg-slate-100 text-slate-800"
               aria-label={mobileOpen ? 'Cerrar menú' : 'Abrir menú'}
               onClick={() => setMobileOpen(v => !v)}
             >
@@ -517,7 +534,7 @@ function AppShellLanding({ clinicName, publicLogoSrc, configuracion, logoSize, p
       </header>
 
       {/* Mobile nav */}
-      <div className={`md:hidden fixed inset-0 z-50 ${mobileOpen ? '' : 'pointer-events-none'}`}>
+      <div className={`lg:hidden fixed inset-0 z-50 ${mobileOpen ? '' : 'pointer-events-none'}`}>
         <button type="button" aria-label="Cerrar menú" className={`absolute inset-0 bg-black/40 transition-opacity ${mobileOpen ? 'opacity-100' : 'opacity-0'}`} onClick={() => setMobileOpen(false)} />
         <aside className={`absolute right-0 top-0 h-full w-80 max-w-[85vw] bg-white/95 backdrop-blur border-l border-gray-200 transition-transform ${mobileOpen ? 'translate-x-0' : 'translate-x-full'}`} role="dialog" aria-modal="true">
           <div className="h-16 px-4 flex items-center justify-between border-b border-gray-200">
@@ -525,6 +542,7 @@ function AppShellLanding({ clinicName, publicLogoSrc, configuracion, logoSize, p
             <button type="button" className="p-2 rounded-lg hover:bg-slate-100" onClick={() => setMobileOpen(false)}><IconClose className="w-5 h-5" /></button>
           </div>
           <div className="p-3 space-y-1">
+            <BotonResultados sistemaUrl={SISTEMA_URL} portales={portales} className="w-full px-4 py-3 mb-2 text-base" onNavigate={() => setMobileOpen(false)} />
             <MobileNavItem to="/" onClick={() => setMobileOpen(false)}>Inicio</MobileNavItem>
             <MobileNavItem to="/servicios" onClick={() => setMobileOpen(false)}>Servicios</MobileNavItem>
             <MobileNavItem to="/ofertas" onClick={() => setMobileOpen(false)}>Ofertas</MobileNavItem>
@@ -542,7 +560,7 @@ function AppShellLanding({ clinicName, publicLogoSrc, configuracion, logoSize, p
       </div>
 
       {/* Content */}
-      <main className="pt-28">
+      <main className="pt-28" style={promo.visible ? { paddingTop: 'calc(7rem + 2.25rem)' } : undefined}>
         <Suspense fallback={<PublicRouteFallback />}>
           <Routes>
             <Route path="/" element={<HomePageLanding sistemaUrl={SISTEMA_URL} portales={portales} publicLogoSrc={publicLogoSrc} clinicName={safeClinicName} configuracion={configuracion} logoSize={logoSize} />} />
@@ -701,11 +719,13 @@ export default function App() {
   const celular = normalizePhone(configuracion?.celular)
 
   return (
-    <CartProvider>
-      <BrowserRouter>
-        <Shell configuracion={configuracion} clinicName={clinicName} publicLogoSrc={publicLogoSrc} logoSize={publicLogoSize} portales={portales} />
-        {celular.length >= 10 && <FloatingWhatsApp phone={celular} />}
-      </BrowserRouter>
-    </CartProvider>
+    <PromoOfertasProvider>
+      <CartProvider>
+        <BrowserRouter>
+          <Shell configuracion={configuracion} clinicName={clinicName} publicLogoSrc={publicLogoSrc} logoSize={publicLogoSize} portales={portales} />
+          {celular.length >= 10 && <FloatingWhatsApp phone={celular} />}
+        </BrowserRouter>
+      </CartProvider>
+    </PromoOfertasProvider>
   )
 }

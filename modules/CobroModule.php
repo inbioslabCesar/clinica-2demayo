@@ -5,6 +5,7 @@ require_once __DIR__ . '/EpisodioAtencionModule.php';
 require_once __DIR__ . '/ConsultaClinicaModule.php';
 require_once __DIR__ . '/OrdenesClinicasModule.php';
 require_once __DIR__ . '/ReevaluacionModule.php';
+require_once __DIR__ . '/StockMedicamentos.php';
 // Módulo de Cobros: lógica principal para registrar cobros y detalles
 class CobroModule
 {
@@ -2738,15 +2739,14 @@ class CobroModule
                                     $cantidad_total_unidades = $cantidad_vendida;
                                     $tipo_movimiento = 'devolucion_unidad';
                                 }
-                                $nuevo_stock = $stock_actual + $cantidad_total_unidades;
-                                $stmt_stock_return = $conn->prepare("UPDATE medicamentos SET stock = ? WHERE id = ?");
-                                $stmt_stock_return->bind_param("ii", $nuevo_stock, $medicamento_id);
-                                $stmt_stock_return->execute();
+                                // Repone en los mismos lotes de los que salió la venta (o por FEFO si no se puede ubicar).
+                                $asig_devolucion = StockMedicamentos::devolucion($conn, (int)$medicamento_id, (int)$cantidad_total_unidades, 'Venta - Cobro #' . (int)$data['id'] . ' - %');
                                 $observaciones = "Devolución - Anulación Cobro #{$data['id']} - Paciente: $nombre_paciente (DNI: $dni_paciente, HC: $hc_paciente) - " . ($es_caja ? "$cantidad_vendida caja(s)" : "$cantidad_vendida unidad(es)");
                                 $usuario_actual = $_SESSION['usuario']['id'] ?? 1;
                                 $stmt_mov_return = $conn->prepare("INSERT INTO movimientos_medicamento (medicamento_id, tipo_movimiento, cantidad, observaciones, usuario_id, fecha_hora) VALUES (?, ?, ?, ?, ?, NOW())");
                                 $stmt_mov_return->bind_param("isisi", $medicamento_id, $tipo_movimiento, $cantidad_total_unidades, $observaciones, $usuario_actual);
                                 $stmt_mov_return->execute();
+                                StockMedicamentos::vincular($conn, (int)$stmt_mov_return->insert_id, $asig_devolucion);
                             }
                         }
                     }

@@ -489,7 +489,7 @@ $bodyHtml = '
                         ' . implode('', $medIndicacionBlocks) . '
                     </table>
                 </div>
-                ' . ($recomendaciones !== '' ? '<div class="reco"><strong>Recomendaciones generales:</strong><br>' . nl2br(receta_h($recomendaciones)) . '</div>' : '') . '
+                ' . ($recomendaciones !== '' ? '<div class="reco"><strong>Recomendaciones:</strong> ver hoja de recomendaciones adjunta.</div>' : '') . '
                 <div class="warn"><strong>Advertencias:</strong> Receta personal e intransferible. Fuera del alcance de ninos.</div>
                 <div class="sign-wrap">
                     <table class="sign-table" cellspacing="0" cellpadding="0">

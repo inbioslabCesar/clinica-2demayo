@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react'
 import { getOfertas } from '../api/publicApi'
 import { resolvePublicAssetUrl } from '../utils/publicAssetUrl'
 import AddToCartButton from '../components/ShoppingCart/AddToCartButton'
+import { usePromoOfertas } from '../context/promoOfertasContexto.js'
+import { esUltimoDia, etiquetaTarjeta, finMs, restanteSegundos } from '../utils/promoOfertas.js'
 
 function formatDateLabel(value) {
   if (!value) return ''
@@ -41,6 +43,7 @@ export default function OfertasPage({ configuracion = {} }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [ofertas, setOfertas] = useState([])
+  const { ahoraMs } = usePromoOfertas()
 
   const variants = [
     { wrapStyle: { background: 'rgba(255,255,255,0.82)', borderColor: 'color-mix(in srgb, var(--color-primary, #2563eb) 20%, white)', boxShadow: '0 0 0 1px color-mix(in srgb, var(--color-primary-light, #dbeafe) 65%, white)' }, priceStyle: { color: 'var(--color-primary-dark, #1d4ed8)' } },
@@ -90,8 +93,19 @@ export default function OfertasPage({ configuracion = {} }) {
             {ofertas.map((o, idx) => {
               const v = variants[idx % variants.length]
               const vigenciaTone = getVigenciaTone(o)
+              const restante = restanteSegundos(finMs(o), ahoraMs)
+              const termina = restante !== null && restante > 0
               return (
               <article key={o.id} className="rounded-2xl border p-5 transition hover:shadow-sm" style={v.wrapStyle}>
+                {termina ? (
+                  <div
+                    className={`mb-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold text-white ${esUltimoDia(restante) ? 'animate-pulse' : ''}`}
+                    style={{ background: esUltimoDia(restante) ? 'linear-gradient(to right, #b91c1c, #ea580c)' : 'var(--color-primary-dark, #7e22ce)' }}
+                  >
+                    <span aria-hidden>⏰</span>
+                    <span className="tabular-nums">{etiquetaTarjeta(restante)}</span>
+                  </div>
+                ) : null}
                 <h2 className="font-semibold">{o.titulo}</h2>
                 {o.descripcion ? <p className="mt-2 text-sm text-slate-700">{o.descripcion}</p> : null}
                 {o.imagen_url ? (

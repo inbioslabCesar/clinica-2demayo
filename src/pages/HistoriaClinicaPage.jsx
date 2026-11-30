@@ -13,8 +13,11 @@ import ImpresionAnalisisLaboratorio from "../components/print/ImpresionAnalisisL
 import ImpresionServiciosSolicitados from "../components/print/ImpresionServiciosSolicitados";
 import ImpresionInformeProcedimiento from "../components/print/ImpresionInformeProcedimiento";
 import ImpresionRecetaMedicamentos from "../components/print/ImpresionRecetaMedicamentos";
+import ImpresionRecomendaciones from "../components/print/ImpresionRecomendaciones";
 import TriageForm from "../components/enfermero/TriageForm";
-import { usePrintHistoriaClinica, usePrintLaboratorio, usePrintServicios, usePrintInformeProcedimiento, usePrintReceta } from "../hooks/usePrint";
+import { usePrintHistoriaClinica, usePrintLaboratorio, usePrintServicios, usePrintInformeProcedimiento, usePrintReceta, usePrintRecomendaciones } from "../hooks/usePrint";
+import useAtencionInicio from "../hooks/useAtencionInicio";
+import { textoAtencionInicio } from "../utils/atencionInicio";
 import { formatColegiatura, formatProfesionalName } from "../utils/profesionalDisplay";
 import ReevaluacionHcCard from "../components/reevaluacion/ReevaluacionHcCard";
 import { DEFAULT_REEVALUACION, buildReevaluacionForm, formatReevaluacionCuando } from "../utils/reevaluacion";
@@ -310,6 +313,7 @@ function HistoriaClinicaPage() {
   const { componentRef: printProcRef, handlePrint: handlePrintProcedimientos } = usePrintServicios('Solicitud de Procedimientos');
   const { componentRef: printInformeProcRef, handlePrint: handlePrintInformeProcedimiento } = usePrintInformeProcedimiento('Informe de Procedimiento Medico');
   const { componentRef: printRecetaRef, handlePrint: handlePrintReceta } = usePrintReceta();
+  const { componentRef: printRecomendacionesRef, handlePrint: handlePrintRecomendaciones } = usePrintRecomendaciones();
   const [medicoInfo, setMedicoInfo] = useState(null);
   const [configuracionClinica, setConfiguracionClinica] = useState(null);
   const [firmaMedico, setFirmaMedico] = useState(null);
@@ -1348,6 +1352,14 @@ function HistoriaClinicaPage() {
     }
     return false;
   }, [readOnly, rolSesionActual]);
+
+  const { onEdicion: registrarInicioAtencion } = useAtencionInicio({
+    consultaId,
+    consulta: consultaActual,
+    setConsulta: setConsultaActual,
+    habilitado: !readOnly && (rolSesionActual === 'medico' || rolSesionActual === ''),
+    listo: draftHydrated,
+  });
 
   const guardarTriajeDesdeHC = useCallback(async (datosTriaje) => {
     const consultaNum = Number(consultaId || 0);
@@ -3024,6 +3036,7 @@ function HistoriaClinicaPage() {
     consultaActual?.fecha_consulta || consultaActual?.fecha || consultaActual?.created_at || consultaActual?.fecha_hora || fechaConsulta,
     consultaActual?.hora || consultaActual?.hora_consulta || ""
   );
+  const atencionInicioTexto = textoAtencionInicio(consultaActual);
 
   return (
     <div className="min-h-screen py-4 sm:py-8 px-2 sm:px-4 overflow-x-hidden" style={themedPageBg}>
@@ -3108,6 +3121,11 @@ function HistoriaClinicaPage() {
           <div className="mb-3 text-sm text-gray-700">
             <span className="font-semibold">Fecha de consulta:</span> {fechaConsultaVisible}
           </div>
+          {atencionInicioTexto && (
+            <div className="mb-3 text-sm text-gray-700">
+              <span className="font-semibold">Inicio de atención:</span> {atencionInicioTexto}
+            </div>
+          )}
           <DatosPaciente paciente={pacienteParaVista} />
         </div>
         {/* Triaje en tarjeta moderna */}
@@ -3191,6 +3209,9 @@ function HistoriaClinicaPage() {
         {/* Formulario principal de Historia Clínica */}
         {vistaClinicaActiva === 'registro' && (
         <form
+          onInputCapture={registrarInicioAtencion}
+          onChangeCapture={registrarInicioAtencion}
+          onClickCapture={registrarInicioAtencion}
           onSubmit={async (e) => {
             e.preventDefault();
             if (readOnly) return;
@@ -3333,7 +3354,7 @@ function HistoriaClinicaPage() {
           className="space-y-6"
         >
           {/* Anamnesis y Examen Físico */}
-          <div className="bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg p-6 border-2 border-violet-200">
+          <div data-hc-clinico="texto" className="bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg p-6 border-2 border-violet-200">
             <div className="mb-6 flex items-center gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3">
               <div className="w-8 h-8 rounded-full flex items-center justify-center" style={themedAccentIconBg}>
                 <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -3415,7 +3436,7 @@ function HistoriaClinicaPage() {
             />
           </div>
           {/* Diagnósticos CIE10 */}
-          <div className="bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg p-6 border-2 border-orange-200">
+          <div data-hc-clinico="seleccion" className="bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg p-6 border-2 border-orange-200">
             <div className="mb-6 flex items-center gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3">
               <div className="w-8 h-8 bg-gradient-to-r from-orange-500 to-red-500 rounded-full flex items-center justify-center">
                 <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -3430,7 +3451,7 @@ function HistoriaClinicaPage() {
             />
           </div>
           {/* Tratamiento y Receta Médica */}
-          <div className="bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg p-6 border-2 border-blue-200">
+          <div data-hc-clinico="seleccion" className="bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg p-6 border-2 border-blue-200">
             <div className="mb-6 flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
               <div className="w-8 h-8 rounded-full flex items-center justify-center" style={themedHeroIconBg}>
                 <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -4083,6 +4104,25 @@ function HistoriaClinicaPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
                   </svg>
                   <span>{generandoRecetaPdf ? 'Descargando PDF...' : '💊 Receta'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!String(hc?.recomendaciones || '').trim()) return;
+                    if (printRecomendacionesRef.current) {
+                      handlePrintRecomendaciones();
+                    } else {
+                      console.warn('Referencia de impresión de recomendaciones no disponible');
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white rounded-xl font-semibold transition-all duration-200 hover:scale-105 shadow-lg text-sm whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none"
+                  disabled={!String(hc?.recomendaciones || '').trim()}
+                  title={String(hc?.recomendaciones || '').trim() ? 'Imprimir solo las recomendaciones (A4 vertical, con firma del médico)' : 'Sin recomendaciones registradas'}
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                  <span>📋 Recomendaciones</span>
                 </button>
               </div>
               <div className="text-center w-full mt-4 pt-4 border-t border-gray-200">
@@ -4893,6 +4933,7 @@ function HistoriaClinicaPage() {
             hc={hc}
             fechaConsulta={fechaConsulta}
             fechaConsultaTexto={fechaConsultaVisible}
+            atencionInicioTexto={atencionInicioTexto}
             templateSections={hcTemplateMeta?.sections || {}}
             diagnosticos={diagnosticos}
             medicamentos={hc.receta}
@@ -4964,6 +5005,18 @@ function HistoriaClinicaPage() {
           <ImpresionRecetaMedicamentos
             paciente={pacienteParaVista || paciente}
             medicamentos={hc.receta}
+            recomendaciones={hc.recomendaciones}
+            medicoInfo={{ ...(medicoInfo || {}), firma: firmaMedico || medicoInfo?.firma || '' }}
+            configuracionClinica={configuracionClinica}
+            diagnosticos={diagnosticos}
+          />
+        </div>
+      </div>
+      {/* Componente oculto para impresión de Recomendaciones (A4 vertical, con firma del médico) */}
+      <div style={{ position: 'absolute', top: '-9999px', left: '-9999px' }}>
+        <div ref={printRecomendacionesRef}>
+          <ImpresionRecomendaciones
+            paciente={pacienteParaVista || paciente}
             recomendaciones={hc.recomendaciones}
             medicoInfo={{ ...(medicoInfo || {}), firma: firmaMedico || medicoInfo?.firma || '' }}
             configuracionClinica={configuracionClinica}

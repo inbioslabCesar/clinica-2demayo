@@ -2,6 +2,7 @@
 require_once __DIR__ . '/init_api.php';
 require_once "config.php";
 require_once "auth_check.php";
+require_once __DIR__ . '/modules/StockMedicamentos.php';
 
 $method = $_SERVER['REQUEST_METHOD'];
 
@@ -698,14 +699,13 @@ switch($method) {
             foreach ($data['detalles'] as $detalle) {
                 $stmt_detalle->bind_param("iisiid", $cotizacion_id, $detalle['medicamento_id'], $detalle['descripcion'], $detalle['cantidad'], $detalle['precio_unitario'], $detalle['subtotal']);
                 $stmt_detalle->execute();
-                // Descontar stock
-                $stmt_stock = $conn->prepare("UPDATE medicamentos SET stock = stock - ? WHERE id = ? AND stock >= ?");
-                $stmt_stock->bind_param("iii", $detalle['cantidad'], $detalle['medicamento_id'], $detalle['cantidad']);
-                $stmt_stock->execute();
+                // Descontar stock por FEFO (lanza Exception si no alcanza)
+                $asignaciones = StockMedicamentos::salida($conn, (int)$detalle['medicamento_id'], (int)$detalle['cantidad']);
                 // Registrar movimiento
                 $stmt_mov = $conn->prepare("INSERT INTO movimientos_medicamento (medicamento_id, usuario_id, cantidad, tipo_movimiento, observaciones) VALUES (?, ?, ?, 'salida', ?)");
                 $stmt_mov->bind_param("iiis", $detalle['medicamento_id'], $data['usuario_id'], $detalle['cantidad'], $observaciones);
                 $stmt_mov->execute();
+                StockMedicamentos::vincular($conn, (int)$stmt_mov->insert_id, $asignaciones);
             }
             $conn->commit();
             $numero_comprobante = sprintf("F%06d", $cotizacion_id);

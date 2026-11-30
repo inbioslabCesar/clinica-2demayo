@@ -70,6 +70,12 @@ export async function getOfertas() {
   return data?.ofertas || []
 }
 
+// Igual que getOfertas pero con la hora del servidor, referencia del contador de promociones.
+export async function getOfertasConHora() {
+  const data = await fetchJson('api_public_ofertas.php')
+  return { ofertas: data?.ofertas || [], ahora: data?.ahora || null }
+}
+
 export async function getBanners() {
   const data = await fetchJson('api_public_banners.php')
   return data?.banners || []

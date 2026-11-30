@@ -4,6 +4,7 @@ import { getServicios, getOfertas, getBanners } from '../api/publicApi'
 import HeroCarousel from '../components/HeroCarousel'
 import ServiceIcon from '../components/ServiceIcon'
 import AccesoMenu from '../components/AccesoMenu'
+import BotonResultados from '../components/BotonResultados'
 import CountUpNumber from '../components/CountUpNumber'
 import VerticalOffersSlider from '../components/VerticalOffersSlider'
 import { resolvePublicLogoSize } from '../utils/logoSizing'
@@ -398,6 +399,7 @@ export default function HomePage({ sistemaUrl, portales, publicLogoSrc = `${impo
             className="px-4 py-2 rounded-lg border text-base font-semibold hover:bg-slate-50 transition-colors"
             style={{ color: 'var(--color-primary, #E85D8E)', borderColor: 'var(--color-primary, #E85D8E)' }}
           />
+          <BotonResultados sistemaUrl={sistemaUrl} portales={portales} className="px-4 py-2 text-base" />
         </div>
       </section>
 

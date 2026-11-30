@@ -8,6 +8,7 @@ const ImpresionHistoriaClinica = ({
   hc,
   fechaConsulta,
   fechaConsultaTexto,
+  atencionInicioTexto,
   templateSections,
   diagnosticos,
   medicamentos,
@@ -447,6 +448,7 @@ const ImpresionHistoriaClinica = ({
             {medicoInfo?.rne && <p><strong>RNE:</strong> {medicoInfo.rne}</p>}
             <p><strong>Especialidad:</strong> {medicoInfo?.especialidad}</p>
             <p><strong>Fecha Consulta:</strong> {fechaConsultaImpresion}</p>
+            {atencionInicioTexto && <p><strong>Inicio de atención:</strong> {atencionInicioTexto}</p>}
           </div>
         </div>
       </div>

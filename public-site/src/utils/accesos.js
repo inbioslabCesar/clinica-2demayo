@@ -19,3 +19,8 @@ export function accesosDisponibles(sistemaUrl, portales = {}) {
 export function hayAccesosExternos(portales = {}) {
   return Boolean(portales.pacientes || portales.empresas)
 }
+
+/** Enlace directo a "Mis resultados" del paciente; null si la clínica no tiene el portal de pacientes activo. */
+export function accesoResultadosUrl(sistemaUrl, portales = {}) {
+  return portales.pacientes ? `${sistemaUrl}resultados` : null
+}

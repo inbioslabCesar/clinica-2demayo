@@ -7,6 +7,7 @@ import Swal from "sweetalert2";
 import { authFetch } from "../utils/apiClient";
 import BotonVolver from "../components/comunes/BotonVolver";
 import BotonVolverServicio from "../components/comunes/BotonVolverServicio";
+import MiniaturaMedicamento from "../components/comunes/MiniaturaMedicamento";
 // import withReactContent from "sweetalert2-react-content";
 
 export default function FarmaciaCotizadorPage({ usuario }) {
@@ -1421,9 +1422,9 @@ export default function FarmaciaCotizadorPage({ usuario }) {
                       key={med.id}
                       className="flex items-center gap-4 py-3 px-2 hover:bg-blue-50 rounded-lg transition-all"
                     >
+                      <MiniaturaMedicamento medicamento={med} tamano={48} />
                       <div className="flex-1">
-                        <div className="font-semibold text-gray-800 flex items-center gap-2">
-                          <span className="text-blue-600">🧪</span>
+                        <div className="font-semibold text-gray-800">
                           {med.nombre}
                         </div>
                         <div className="text-xs text-gray-500 flex gap-2 items-center">
@@ -1568,8 +1569,8 @@ export default function FarmaciaCotizadorPage({ usuario }) {
                       }
                       return (
                         <li key={mid} className="py-2 flex justify-between items-center">
-                          <span className="flex items-center gap-1">
-                            <span>💊</span>
+                          <span className="flex items-center gap-2">
+                            <MiniaturaMedicamento medicamento={med || {}} tamano={36} />
                             {descripcion}
                           </span>
                           <span>{cantidad} {tipo === "caja" ? "caja(s)" : "unidad(es)"}</span>

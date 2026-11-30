@@ -3,6 +3,7 @@ import { authFetch } from "../../utils/apiClient";
 import { calcularCantidadTotalReceta } from "../../utils/calcularCantidadReceta";
 import { agregarAlFinal, alternarSeleccion, itemsEnOrdenDeSeleccion, moverItem } from "../../utils/ordenReceta";
 import ProtocolosReceta from "./ProtocolosReceta";
+import MiniaturaMedicamento from "./MiniaturaMedicamento";
 
 const emptyDetalle = {
   dosis: "",
@@ -674,8 +675,9 @@ export default function SelectorMedicamentosReceta({ receta, setReceta, sugerenc
                     aria-disabled={inactivo}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold">
-                        {m.nombre} <span className="text-xs text-gray-500">({m.codigo})</span>
+                      <span className="flex items-center gap-2 font-semibold">
+                        <MiniaturaMedicamento medicamento={m} tamano={44} />
+                        <span>{m.nombre} <span className="text-xs text-gray-500">({m.codigo})</span></span>
                       </span>
                       {inactivo ? (
                         <span className="rounded border border-gray-300 bg-gray-200 px-2 py-0.5 text-[11px] font-semibold text-gray-700">
@@ -725,7 +727,9 @@ export default function SelectorMedicamentosReceta({ receta, setReceta, sugerenc
                   />
                 </>
               ) : (
-                <div className="space-y-0.5">
+                <div className="flex items-start gap-3">
+                  <MiniaturaMedicamento medicamento={medicamentoSel} tamano={56} />
+                  <div className="space-y-0.5">
                   <div className="font-semibold text-gray-800">{medicamentoSel.nombre}</div>
                   <div className="flex flex-wrap gap-2 text-xs text-gray-500">
                     {medicamentoSel.codigo && <span>Código: {medicamentoSel.codigo}</span>}
@@ -735,6 +739,7 @@ export default function SelectorMedicamentosReceta({ receta, setReceta, sugerenc
                     {medicamentoSel.concentracion && <span>Conc: {medicamentoSel.concentracion}</span>}
                     {medicamentoSel.laboratorio && <span>•</span>}
                     {medicamentoSel.laboratorio && <span>Lab: {medicamentoSel.laboratorio}</span>}
+                  </div>
                   </div>
                 </div>
               )}

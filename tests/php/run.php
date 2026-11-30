@@ -32,6 +32,8 @@ require_once $root . '/modules/PermisoAnulacion.php';
 require_once $root . '/modules/PortalPaciente.php';
 require_once $root . '/modules/RecetaProtocolos.php';
 require_once $root . '/modules/SeguimientoClinico.php';
+require_once $root . '/modules/AtencionInicio.php';
+require_once $root . '/modules/LaboratorioProtocolos.php';
 require_once $root . '/modules/RankingExamenesLab.php';
 require_once $root . '/modules/LaboratorioExamenes.php';
 require_once $root . '/modules/LicenciaSistema.php';
@@ -230,6 +232,22 @@ prueba('protocolos de receta: alcance por defecto y limpieza de items conservan 
     $muchos = array_fill(0, 100, ['nombre' => 'X']);
     iguales(RecetaProtocolos::MAX_ITEMS, count(RecetaProtocolos::limpiarItems($muchos)));
     iguales([], RecetaProtocolos::limpiarItems('no es arreglo'));
+});
+
+prueba('protocolos de laboratorio: ids sin duplicados, solo exámenes activos y nombres vigentes', function () {
+    iguales([3, 43, 37], LaboratorioProtocolos::limpiarIds([3, '43', ['id' => 37], 3, 0, 'x', ['otro' => 1]]), 'orden recibido, sin duplicados ni inválidos');
+    iguales(LaboratorioProtocolos::MAX_ITEMS, count(LaboratorioProtocolos::limpiarIds(range(1, 200))));
+    iguales([], LaboratorioProtocolos::limpiarIds('no es arreglo'));
+
+    $catalogo = [3 => ['nombre' => 'HEMOGRAMA', 'activo' => true], 9 => ['nombre' => 'RETIRADO', 'activo' => false]];
+    $r = LaboratorioProtocolos::itemsParaGuardar([3, 9, 77], $catalogo);
+    iguales([['id' => 3, 'nombre' => 'HEMOGRAMA']], $r['items'], 'solo se guardan exámenes activos, con el nombre del catálogo');
+    iguales([9, 77], $r['rechazados']);
+
+    $guardados = [['id' => 3, 'nombre' => 'nombre viejo'], ['id' => 9, 'nombre' => 'RETIRADO'], ['id' => 77, 'nombre' => 'BORRADO'], ['sin_id' => 1]];
+    $m = LaboratorioProtocolos::itemsParaMostrar($guardados, $catalogo);
+    iguales([['id' => 3, 'nombre' => 'HEMOGRAMA', 'disponible' => true], ['id' => 9, 'nombre' => 'RETIRADO', 'disponible' => false], ['id' => 77, 'nombre' => 'BORRADO', 'disponible' => false]], $m, 'nombre actual; no disponibles marcados; el respaldo cubre un examen borrado');
+    iguales([], LaboratorioProtocolos::itemsParaMostrar(null, $catalogo));
 });
 
 prueba('seguimiento clínico: actor, búsqueda y paginación se interpretan con reglas estrictas', function () {
@@ -1937,7 +1955,277 @@ prueba('portal del paciente: archivos subidos se publican por archivo, agrupan p
     }
 }, true);
 
+prueba('protocolos de laboratorio (BD): la tabla existe y el catálogo distingue exámenes activos, desactivados e inexistentes', function () {
+    global $mysqli;
+    verdadero(LaboratorioProtocolos::tablaExiste($mysqli), 'falta la tabla: aplica sql/2026-11-30/002_schema_laboratorio_protocolos.sql');
+    $ex = $mysqli->query("SELECT id, TRIM(nombre) nombre FROM examenes_laboratorio WHERE activo = 1 ORDER BY id LIMIT 2")->fetch_all(MYSQLI_ASSOC);
+    verdadero(count($ex) === 2, 'se necesitan exámenes activos en el catálogo');
+    $inactivo = $mysqli->query("SELECT id FROM examenes_laboratorio WHERE activo = 0 ORDER BY id LIMIT 1")->fetch_assoc();
+    $ids = [(int)$ex[0]['id'], (int)$ex[1]['id'], 999999999];
+    if ($inactivo) $ids[] = (int)$inactivo['id'];
+    $cat = LaboratorioProtocolos::cargarCatalogo($mysqli, $ids);
+    iguales(true, $cat[(int)$ex[0]['id']]['activo']);
+    iguales($ex[1]['nombre'], $cat[(int)$ex[1]['id']]['nombre']);
+    verdadero(!isset($cat[999999999]), 'un id inexistente no aparece');
+    if ($inactivo) iguales(false, $cat[(int)$inactivo['id']]['activo'], 'un examen desactivado se reconoce como no disponible');
+    iguales([], LaboratorioProtocolos::cargarCatalogo($mysqli, []));
+}, true);
+
+prueba('stock por lotes (BD): FEFO entre lotes, vencidos y cuarentena no se venden, devolución al lote de origen y reversión', function () {
+    global $mysqli;
+    $m = $mysqli;
+    require_once dirname(__DIR__, 2) . '/modules/StockMedicamentos.php';
+    StockMedicamentos::olvidarCache();
+    verdadero(StockMedicamentos::habilitado($m), 'faltan las tablas: aplica sql/2026-11-30/008_schema_medicamentos_lotes.sql');
+    $fecha = static function (int $dias) use ($m): string {
+        return (string)$m->query("SELECT DATE_ADD(CURDATE(), INTERVAL $dias DAY) d")->fetch_assoc()['d'];
+    };
+    $stock = static function (int $id) use ($m): int {
+        return (int)$m->query("SELECT stock FROM medicamentos WHERE id = $id")->fetch_assoc()['stock'];
+    };
+    $cantLote = static function (int $loteId) use ($m): int {
+        return (int)$m->query("SELECT cantidad_actual FROM medicamentos_lotes WHERE id = $loteId")->fetch_assoc()['cantidad_actual'];
+    };
+    $m->query("DELETE FROM medicamentos WHERE codigo IN ('PHPTLOTE1', 'PHPTLOTE2', 'PHPTLOTE3')");
+    $m->query("INSERT INTO medicamentos (codigo, nombre, stock, unidades_por_caja, fecha_vencimiento) VALUES ('PHPTLOTE1', 'PHPTEST LOTES', 0, 10, '2099-01-01')");
+    $med = (int)$m->insert_id;
+    $m->query("INSERT INTO medicamentos (codigo, nombre, stock, unidades_por_caja, fecha_vencimiento) VALUES ('PHPTLOTE2', 'PHPTEST SIMPLE', 20, 1, '2099-01-01')");
+    $simple = (int)$m->insert_id;
+    $m->query("INSERT INTO medicamentos (codigo, nombre, stock, unidades_por_caja, fecha_vencimiento) VALUES ('PHPTLOTE3', 'PHPTEST ADOPCION', 12, 1, '2098-06-01')");
+    $adopcion = (int)$m->insert_id;
+    $movs = [];
+    try {
+        $A = StockMedicamentos::entrada($m, $med, 30, ['lote_codigo' => 'LA', 'fecha_vencimiento' => $fecha(10)])[0]['lote_id'];
+        $B = StockMedicamentos::entrada($m, $med, 50, ['lote_codigo' => 'LB', 'fecha_vencimiento' => $fecha(200)])[0]['lote_id'];
+        $C = StockMedicamentos::entrada($m, $med, 7, ['lote_codigo' => 'LC', 'fecha_vencimiento' => $fecha(-5)])[0]['lote_id'];
+        iguales(80, $stock($med), 'el lote vencido no cuenta en el stock vendible');
+        iguales($fecha(10), $m->query("SELECT fecha_vencimiento d FROM medicamentos WHERE id = $med")->fetch_assoc()['d'], 'la fecha del medicamento es la del lote vigente que vence antes');
+        iguales($A, StockMedicamentos::entrada($m, $med, 5, ['lote_codigo' => 'LA', 'fecha_vencimiento' => $fecha(10)])[0]['lote_id'], 'mismo lote y vencimiento: suma al existente');
+        iguales(3, count(StockMedicamentos::lotesDe($m, $med)));
+        iguales(85, $stock($med));
+
+        // FEFO: 40 unidades salen primero del lote que vence antes y completan con el siguiente.
+        $asig = StockMedicamentos::salida($m, $med, 40);
+        iguales([[$A, -35], [$B, -5]], array_map(fn($a) => [$a['lote_id'], $a['cantidad']], $asig), 'sale de LA (35) y completa con LB (5)');
+        iguales([0, 45, 7], [$cantLote($A), $cantLote($B), $cantLote($C)]);
+        iguales(45, $stock($med));
+        $m->query("INSERT INTO movimientos_medicamento (medicamento_id, usuario_id, cantidad, tipo_movimiento, observaciones) VALUES ($med, 1, 40, 'reserva_unidad', 'PHPTEST [RESERVA_STOCK_COTIZACION cotizacion_id=987654 medicamento_id=$med]')");
+        $movSalida = (int)$m->insert_id;
+        $movs[] = $movSalida;
+        StockMedicamentos::vincular($m, $movSalida, $asig);
+
+        // Pedir mas de lo vendible falla y avisa de lo vencido.
+        try {
+            StockMedicamentos::salida($m, $med, 46);
+            verdadero(false, 'debió fallar por stock insuficiente');
+        } catch (Exception $e) {
+            verdadero(strpos($e->getMessage(), 'Stock insuficiente') === 0, 'mensaje: ' . $e->getMessage());
+            verdadero(strpos($e->getMessage(), '7 unidad(es) vencida(s)') !== false, 'avisa que hay stock vencido');
+        }
+        iguales(45, $stock($med), 'un intento fallido no mueve stock');
+
+        // Devolucion al lote de origen (por la etiqueta de la reserva), no al que hoy vence antes.
+        $dev = StockMedicamentos::devolucion($m, $med, 38, '%[RESERVA_STOCK_COTIZACION cotizacion_id=987654 medicamento_id=' . $med . ']%');
+        iguales([[$A, 35], [$B, 3]], array_map(fn($a) => [$a['lote_id'], $a['cantidad']], $dev), 'regresa a LA (35) y LB (3) como salio');
+        iguales(83, $stock($med));
+
+        // Cuarentena: no se vende, pero el otro lote sigue disponible. Reactivar lo devuelve.
+        StockMedicamentos::cambiarEstado($m, $B, 'cuarentena', 'prueba');
+        iguales(35, $stock($med), 'el lote en cuarentena sale del stock vendible');
+        try {
+            StockMedicamentos::salida($m, $med, 36);
+            verdadero(false, 'debió fallar');
+        } catch (Exception $e) {
+            verdadero(strpos($e->getMessage(), 'Disponible: 35') !== false);
+        }
+        StockMedicamentos::cambiarEstado($m, $B, 'activo', '');
+        iguales(83, $stock($med));
+
+        // Baja del lote vencido: retira sus unidades y no vuelve.
+        $baja = StockMedicamentos::cambiarEstado($m, $C, 'baja', 'destruccion');
+        iguales(7, $baja['unidades']);
+        iguales(0, $cantLote($C));
+        $alertas = StockMedicamentos::alertas($m, 90, 500);
+        verdadero(!in_array($C, array_column($alertas['lotes'], 'lote_id'), true), 'el lote dado de baja ya no alerta');
+        verdadero(in_array($A, array_column($alertas['lotes'], 'lote_id'), true), 'el lote que vence en 10 días sí alerta');
+
+        // Revertir un movimiento usa los lotes con los que se vinculó.
+        $asig2 = StockMedicamentos::salida($m, $med, 10);
+        iguales([[$A, -10]], array_map(fn($a) => [$a['lote_id'], $a['cantidad']], $asig2));
+        $m->query("INSERT INTO movimientos_medicamento (medicamento_id, usuario_id, cantidad, tipo_movimiento, observaciones) VALUES ($med, 1, 10, 'salida', 'PHPTEST revertir')");
+        $mov2 = (int)$m->insert_id;
+        $movs[] = $mov2;
+        StockMedicamentos::vincular($m, $mov2, $asig2);
+        iguales(73, $stock($med));
+        StockMedicamentos::revertirMovimiento($m, $mov2, $med, 10, false);
+        iguales([83, 35], [$stock($med), $cantLote($A)], 'la reversión devuelve las 10 unidades a LA');
+        iguales(0, (int)$m->query("SELECT COUNT(*) n FROM movimientos_medicamento_lotes WHERE movimiento_id = $mov2")->fetch_assoc()['n']);
+
+        // Con el paso del tiempo: un lote vigente que vence se descuenta del stock al sincronizar.
+        $m->query("UPDATE medicamentos_lotes SET fecha_vencimiento = '" . $fecha(-1) . "' WHERE id = $A");
+        verdadero(StockMedicamentos::sincronizarVencidos($m) >= 1);
+        iguales($cantLote($B), $stock($med), 'solo LB sigue vendible');
+
+        // Medicamento sin lotes: se comporta como el stock simple de siempre.
+        iguales([], StockMedicamentos::salida($m, $simple, 5));
+        iguales(15, $stock($simple));
+        try {
+            StockMedicamentos::salida($m, $simple, 16);
+            verdadero(false, 'debió fallar');
+        } catch (Exception $e) {
+            verdadero(strpos($e->getMessage(), 'Stock insuficiente') === 0);
+        }
+        iguales([], StockMedicamentos::devolucion($m, $simple, 5));
+        iguales(20, $stock($simple));
+
+        // Un medicamento con stock simple que recibe su primer lote no pierde el stock que tenia.
+        StockMedicamentos::entrada($m, $adopcion, 5, ['lote_codigo' => 'NUEVO', 'fecha_vencimiento' => $fecha(300)]);
+        iguales(17, $stock($adopcion));
+        iguales(2, count(StockMedicamentos::lotesDe($m, $adopcion)), 'SIN LOTE (12) + NUEVO (5)');
+    } finally {
+        if ($movs) {
+            $m->query('DELETE FROM movimientos_medicamento_lotes WHERE movimiento_id IN (' . implode(',', $movs) . ')');
+            $m->query('DELETE FROM movimientos_medicamento WHERE id IN (' . implode(',', $movs) . ')');
+        }
+        $m->query("DELETE FROM medicamentos WHERE codigo IN ('PHPTLOTE1', 'PHPTLOTE2', 'PHPTLOTE3')");
+    }
+}, true);
+
 /* ───────── Ejecución ───────── */
+
+prueba('hora de atención (BD): apertura y primera edición se registran una sola vez, solo el médico dueño y con la consulta abierta', function () {
+    global $mysqli;
+    $m = $mysqli;
+    $medicoId = (int)($m->query('SELECT id FROM medicos ORDER BY id LIMIT 1')->fetch_assoc()['id'] ?? 0);
+    verdadero($medicoId > 0, 'se necesita al menos un médico en la BD de pruebas');
+    $dni = 'T9999948';
+    $m->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $m->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('ATENCION', 'PHPTEST', 'HCATEPHP1', '$dni', 'F')");
+    $pacienteId = (int)$m->insert_id;
+    $ids = [];
+    try {
+        foreach (['abierta' => 'pendiente', 'solo_edicion' => 'pendiente', 'cerrada' => 'completada'] as $clave => $estado) {
+            $m->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pacienteId, $medicoId, '2026-11-30', '10:00:00', '$estado')");
+            $ids[$clave] = (int)$m->insert_id;
+        }
+
+        $r = atencion_registrar($m, $ids['abierta'], 'apertura', $medicoId);
+        verdadero($r['registrado'] && $r['apertura_en'] !== null && $r['inicio_en'] === null, 'la apertura no marca el inicio');
+        $apertura = $r['apertura_en'];
+
+        $m->query("UPDATE consultas SET atencion_apertura_en = '2000-01-01 08:00:00' WHERE id = {$ids['abierta']}");
+        $r = atencion_registrar($m, $ids['abierta'], 'apertura', $medicoId);
+        iguales([false, 'ya_registrado', '2000-01-01 08:00:00'], [$r['registrado'], $r['motivo'], $r['apertura_en']], 'una segunda apertura no mueve la hora');
+
+        $r = atencion_registrar($m, $ids['abierta'], 'edicion', $medicoId);
+        verdadero($r['registrado'] && $r['inicio_en'] !== null, 'la primera edición marca el inicio');
+        iguales('2000-01-01 08:00:00', $r['apertura_en'], 'la edición conserva la apertura previa');
+        $inicio = $r['inicio_en'];
+        $m->query("UPDATE consultas SET atencion_inicio_en = '2000-01-01 09:00:00' WHERE id = {$ids['abierta']}");
+        $r = atencion_registrar($m, $ids['abierta'], 'edicion', $medicoId);
+        iguales([false, '2000-01-01 09:00:00'], [$r['registrado'], $r['inicio_en']], 'una segunda edición no mueve el inicio');
+
+        $r = atencion_registrar($m, $ids['solo_edicion'], 'edicion', $medicoId);
+        verdadero($r['registrado'] && $r['apertura_en'] === $r['inicio_en'], 'edición sin apertura previa rellena ambas con la misma hora');
+
+        $r = atencion_registrar($m, $ids['cerrada'], 'edicion', $medicoId);
+        iguales([false, 'consulta_cerrada', null], [$r['registrado'], $r['motivo'], $r['inicio_en']], 'una consulta completada no registra');
+
+        $m->query("UPDATE consultas SET atencion_apertura_en = NULL, atencion_inicio_en = NULL WHERE id = {$ids['abierta']}");
+        $r = atencion_registrar($m, $ids['abierta'], 'edicion', $medicoId + 9999);
+        iguales([false, 'no_es_el_medico'], [$r['registrado'], $r['motivo']], 'un médico ajeno no registra');
+        $r = atencion_registrar($m, $ids['abierta'], 'edicion', 0);
+        iguales('no_es_el_medico', $r['motivo'], 'sin médico en sesión (recepción, admin) no registra');
+
+        iguales('solicitud_invalida', atencion_registrar($m, $ids['abierta'], 'otro', $medicoId)['motivo']);
+        iguales('consulta_inexistente', atencion_registrar($m, 999999999, 'apertura', $medicoId)['motivo']);
+        verdadero($apertura !== null && $inicio !== null);
+    } finally {
+        if ($ids) {
+            $m->query('DELETE FROM consultas WHERE id IN (' . implode(',', $ids) . ')');
+        }
+        $m->query("DELETE FROM pacientes WHERE id = $pacienteId");
+    }
+}, true);
+
+require_once $root . '/modules/MedicamentoImagen.php';
+
+function imagenPrueba(string $formato, int $w, int $h, bool $transparente = false): string {
+    $im = imagecreatetruecolor($w, $h);
+    if ($transparente) {
+        imagealphablending($im, false);
+        imagefill($im, 0, 0, imagecolorallocatealpha($im, 255, 0, 0, 127));
+        imagesavealpha($im, true);
+    } else {
+        imagefill($im, 0, 0, imagecolorallocate($im, 30, 120, 200));
+    }
+    $arch = tempnam(sys_get_temp_dir(), 'medimg');
+    $formato === 'png' ? imagepng($im, $arch) : imagejpeg($im, $arch);
+    imagedestroy($im);
+    return $arch;
+}
+
+prueba('foto de medicamento: reduce la imagen, crea miniatura cuadrada y solo acepta rutas propias', function () {
+    $raiz = sys_get_temp_dir() . '/medimg_' . getmypid();
+    $origen = imagenPrueba('jpg', 2000, 1000);
+    try {
+        $ruta = MedicamentoImagen::guardar($origen, 77, $raiz);
+        verdadero(MedicamentoImagen::rutaValida($ruta), 'la ruta generada es valida: ' . $ruta);
+        $mini = MedicamentoImagen::rutaMiniatura($ruta);
+        verdadero(str_contains($mini, '_t.'), 'la miniatura se deduce de la ruta');
+        [$w, $h] = getimagesize("$raiz/$ruta");
+        iguales([800, 400], [$w, $h], 'principal reducida a 800 px de lado mayor');
+        [$w, $h] = getimagesize("$raiz/$mini");
+        iguales([160, 160], [$w, $h], 'miniatura cuadrada');
+        verdadero(file_exists("$raiz/uploads/medicamentos/.htaccess"), 'la carpeta bloquea la ejecucion de scripts');
+
+        $chica = imagenPrueba('png', 100, 50);
+        [$w, $h] = getimagesize($raiz . '/' . MedicamentoImagen::guardar($chica, 77, $raiz));
+        iguales([100, 50], [$w, $h], 'no amplia imagenes pequenas');
+        unlink($chica);
+
+        MedicamentoImagen::eliminarArchivos($ruta, $raiz);
+        verdadero(!file_exists("$raiz/$ruta") && !file_exists("$raiz/$mini"), 'eliminar borra principal y miniatura');
+        iguales(false, MedicamentoImagen::rutaValida('uploads/web/ofertas/x.png'));
+        iguales(false, MedicamentoImagen::rutaValida('uploads/medicamentos/../../config.php'));
+        iguales(false, MedicamentoImagen::rutaValida(null));
+    } finally {
+        @unlink($origen);
+        foreach (glob($raiz . '/uploads/medicamentos/{,.}*', GLOB_BRACE) ?: [] as $f) { is_file($f) && @unlink($f); }
+        @rmdir($raiz . '/uploads/medicamentos'); @rmdir($raiz . '/uploads'); @rmdir($raiz);
+    }
+});
+
+prueba('foto de medicamento: rechaza archivos que no son imagen (PHP disfrazado, texto, vacio) y PNG transparente queda con fondo blanco', function () {
+    $raiz = sys_get_temp_dir() . '/medimg2_' . getmypid();
+    $falsos = [];
+    try {
+        $php = tempnam(sys_get_temp_dir(), 'medimg');
+        file_put_contents($php, "<?php echo 'hack'; ?>");
+        $disfrazado = tempnam(sys_get_temp_dir(), 'medimg');
+        file_put_contents($disfrazado, "GIF89a<?php system(\$_GET['c']); ?>");
+        $vacio = tempnam(sys_get_temp_dir(), 'medimg');
+        $falsos = [$php, $disfrazado, $vacio];
+        foreach ($falsos as $f) {
+            $lanzo = false;
+            try { MedicamentoImagen::guardar($f, 5, $raiz); } catch (InvalidArgumentException $e) { $lanzo = true; }
+            verdadero($lanzo, 'debe rechazar ' . basename($f));
+        }
+        verdadero(!is_dir($raiz), 'un rechazo no crea archivos');
+
+        $png = imagenPrueba('png', 50, 50, true);
+        $falsos[] = $png;
+        $ruta = MedicamentoImagen::guardar($png, 5, $raiz);
+        $im = imagecreatefromstring(file_get_contents("$raiz/" . MedicamentoImagen::rutaMiniatura($ruta)));
+        $px = imagecolorsforindex($im, imagecolorat($im, 80, 2));
+        iguales([255, 255, 255], [$px['red'], $px['green'], $px['blue']], 'el margen de la miniatura es blanco');
+        imagedestroy($im);
+    } finally {
+        foreach ($falsos as $f) { @unlink($f); }
+        foreach (glob($raiz . '/uploads/medicamentos/{,.}*', GLOB_BRACE) ?: [] as $f) { is_file($f) && @unlink($f); }
+        @rmdir($raiz . '/uploads/medicamentos'); @rmdir($raiz . '/uploads'); @rmdir($raiz);
+    }
+});
 
 $bd = null;
 if ($conBd) {

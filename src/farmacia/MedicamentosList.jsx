@@ -1,7 +1,11 @@
 import MovimientosModal from "./MovimientosModal";
-import { FaInfoCircle, FaEdit, FaHistory, FaLock, FaPills, FaVial, FaCalendarAlt, FaExclamationTriangle } from "react-icons/fa";
+import LotesMedicamentoModal from "./LotesMedicamentoModal";
+import PanelLotesPorVencer from "./PanelLotesPorVencer";
+import { FaInfoCircle, FaEdit, FaHistory, FaLock, FaPills, FaVial, FaCalendarAlt, FaExclamationTriangle, FaBoxes } from "react-icons/fa";
 import { FaTrash } from "react-icons/fa";
 import MedicamentoForm from "./MedicamentoForm";
+import MiniaturaMedicamento from "../components/comunes/MiniaturaMedicamento";
+import { quitarFotoMedicamento, subirFotoMedicamento } from "../utils/imagenMedicamento";
 // ...hooks de filtro de fecha solo dentro de la función...
 // ...hooks de cuarentena solo dentro de la función...
 // ...existing code...
@@ -181,6 +185,8 @@ export default function MedicamentosList() {
   const [filtroVencDesde, setFiltroVencDesde] = useState("");
   const [filtroVencHasta, setFiltroVencHasta] = useState("");
   const [movimientosMed, setMovimientosMed] = useState(null);
+  const [lotesMed, setLotesMed] = useState(null);
+  const [recargaPanelLotes, setRecargaPanelLotes] = useState(0);
   const [medicamentos, setMedicamentos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -193,6 +199,7 @@ export default function MedicamentosList() {
   const [cuarentenaData, setCuarentenaData] = useState(null);
   const [motivoCuarentena, setMotivoCuarentena] = useState("");
   const [filtroCuarentena, setFiltroCuarentena] = useState(false);
+  const [filtroSinFoto, setFiltroSinFoto] = useState(false);
   const listAbortRef = useRef(null);
   const listRequestIdRef = useRef(0);
 
@@ -266,16 +273,30 @@ export default function MedicamentosList() {
 
   const handleSave = (data) => {
     const apiUrl = "api_medicamentos.php";
+    const { __foto: fotoNueva, __quitarFoto: quitarFoto, ...payload } = data;
     return authFetch(apiUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
+      body: JSON.stringify(payload),
     })
       .then((res) => res.json())
-      .then((result) => {
+      .then(async (result) => {
         if (result.success) {
+          const medId = payload.id || result.id;
+          let avisoFoto = "";
+          if (medId && (fotoNueva || quitarFoto)) {
+            try {
+              if (fotoNueva) await subirFotoMedicamento(authFetch, medId, fotoNueva);
+              else await quitarFotoMedicamento(authFetch, medId);
+            } catch (err) {
+              avisoFoto = err.message;
+            }
+          }
           setShowForm(false);
           fetchMedicamentos();
+          if (avisoFoto) {
+            Swal.fire({ icon: "warning", title: "Medicamento guardado", text: `La foto no se pudo actualizar: ${avisoFoto}. Puedes intentarlo de nuevo editando el medicamento.` });
+          }
           return { success: true };
         } else {
           // Devuelve el error al formulario para que lo muestre
@@ -302,6 +323,9 @@ export default function MedicamentosList() {
     medicamentosFiltrados = medicamentosFiltrados.filter(
       (m) => m.estado === "cuarentena"
     );
+  }
+  if (filtroSinFoto) {
+    medicamentosFiltrados = medicamentosFiltrados.filter((m) => !m.imagen_url);
   }
   if (filtroVencDesde) {
     medicamentosFiltrados = medicamentosFiltrados.filter(
@@ -370,6 +394,8 @@ export default function MedicamentosList() {
         </button>
       </div>
 
+      <PanelLotesPorVencer onAbrirLotes={setLotesMed} recargar={recargaPanelLotes} />
+
       {/* Filtro de fecha y cuarentena */}
       <div className="bg-yellow-50 border-2 border-yellow-300 rounded-lg p-2 sm:p-4 mb-6 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 shadow-sm">
         <div className="flex items-center gap-1 sm:gap-2 text-xs sm:text-base font-semibold text-yellow-900 flex-wrap">
@@ -411,6 +437,15 @@ export default function MedicamentosList() {
               onChange={(e) => setFiltroCuarentena(e.target.checked)}
             />
             Solo cuarentena
+          </label>
+          <label className="flex items-center gap-1 text-sm">
+            <input
+              type="checkbox"
+              checked={filtroSinFoto}
+              onChange={(e) => { setFiltroSinFoto(e.target.checked); setPagina(1); }}
+            />
+            Sin foto
+            <span className="text-xs text-gray-500">({medicamentos.filter((m) => m.imagen_url).length} de {medicamentos.length} con foto)</span>
           </label>
           <span className="text-xs text-gray-500">
             Medicamentos en cuarentena deben ser llevados a puntos de acopio
@@ -511,7 +546,7 @@ export default function MedicamentosList() {
                       </td>
                       <td className="py-2.5 px-2 md:px-3 lg:px-4 border-b border-gray-100 font-semibold text-gray-800 line-clamp-2">
                         <div className="flex items-start gap-1.5 md:gap-2">
-                          <span className="text-base md:text-lg mt-0.5 flex-shrink-0">💊</span>
+                          <MiniaturaMedicamento medicamento={m} tamano={40} className="mt-0.5" />
                           <div className="flex-1 min-w-0">
                             <div className="text-xs md:text-sm font-bold text-gray-900 break-words line-clamp-2 leading-snug">
                               {m.nombre}
@@ -524,6 +559,15 @@ export default function MedicamentosList() {
                         </div>
                       </td>
                       <td className="py-2.5 px-1 md:px-1.5 border-b border-gray-100 text-center sm:hidden md:hidden flex flex-row gap-0.5 justify-center">
+                        {m.usa_lotes && (
+                          <button
+                            onClick={() => setLotesMed(m)}
+                            className="p-1.5 border border-gray-300 rounded-lg transition-all duration-200 transform hover:scale-110 hover:bg-orange-100"
+                            title="Lotes"
+                          >
+                            <FaBoxes size={12} className="text-orange-600" />
+                          </button>
+                        )}
                         <button
                           onClick={() => setDetalleMed(m)}
                           className="p-1.5 border border-gray-300 rounded-lg transition-all duration-200 transform hover:scale-110 hover:bg-blue-100"
@@ -574,12 +618,23 @@ export default function MedicamentosList() {
                           unitsPorCaja={Number(m.unidades_por_caja || 30)}
                           fechaVencimiento={m.fecha_vencimiento}
                         />
+                        {m.stock_vencido > 0 && (
+                          <div className="mt-1 inline-block rounded-full border border-red-300 bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-800" title="Unidades de lotes vencidos: no se venden; dar de baja desde Lotes">
+                            ❌ {m.stock_vencido} und vencidas
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-2 md:px-3 lg:px-4 border-b border-gray-100 text-center hidden lg:table-cell whitespace-nowrap">
                         <VencimientoBadge
                           fechaVencimiento={m.fecha_vencimiento}
                           stock={Number(m.stock || 0)}
                         />
+                        {m.usa_lotes && m.lote_proximo && (
+                          <div className="mt-1 text-[10px] text-gray-500" title="Lote que vence antes y se vende primero (FEFO)">
+                            Lote: <span className="font-mono font-semibold text-gray-700">{m.lote_proximo}</span>
+                            {m.lotes_con_stock > 1 && <span> · {m.lotes_con_stock} lotes</span>}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-2 md:px-3 lg:px-4 border-b border-gray-100 text-right font-mono text-[9px] md:text-[10px] text-gray-800 font-semibold hidden xl:table-cell whitespace-nowrap">
                         <span className="bg-green-50 px-2 py-0.5 rounded-md font-bold text-green-700">
@@ -621,6 +676,16 @@ export default function MedicamentosList() {
                         )}
                       </td>
                       <td className="py-2.5 px-1 md:px-1.5 border-b border-gray-100 text-center gap-0.5 justify-center flex table-cell md:table-cell whitespace-nowrap">
+                        {m.usa_lotes && (
+                          <button
+                            onClick={() => setLotesMed(m)}
+                            className="relative p-1.5 border border-gray-300 rounded-lg transition-all duration-200 transform hover:scale-110 hover:bg-orange-100"
+                            title={`Lotes (${m.lotes_con_stock || 0} con stock)`}
+                          >
+                            <FaBoxes size={12} className="text-orange-600" />
+                            {m.stock_vencido > 0 && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-600" />}
+                          </button>
+                        )}
                         <button
                           onClick={() => handleEdit(m)}
                           className="p-1.5 border border-gray-300 rounded-lg transition-all duration-200 transform hover:scale-110 hover:bg-green-100"
@@ -858,10 +923,21 @@ export default function MedicamentosList() {
               onClose={() => {
                 setMovimientosMed(null);
                 fetchMedicamentos();
+                setRecargaPanelLotes((n) => n + 1);
               }}
             />
           </div>
         </div>
+      )}
+      {lotesMed && (
+        <LotesMedicamentoModal
+          medicamento={lotesMed}
+          onClose={() => setLotesMed(null)}
+          onCambio={() => {
+            fetchMedicamentos();
+            setRecargaPanelLotes((n) => n + 1);
+          }}
+        />
       )}
     </div>
   );
