@@ -1,10 +1,17 @@
 <?php
 
+// Solo usa mysqli: se omite la conexión PDO para no gastar otra conexión por petición (límite de Hostinger por segundo).
+if (!defined('SKIP_PDO_INIT')) {
+    define('SKIP_PDO_INIT', true);
+}
+
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/db_ocupacional.php';
 require_once __DIR__ . '/modules/OcupacionalSesion.php';
 require_once __DIR__ . '/modules/OcupacionalEsquema.php';
+require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
+api_liberar_sesion_lectura();
 
 function out_orden($code, $payload)
 {
@@ -368,59 +375,12 @@ function is_safe_identifier_orden($value)
 
 function table_exists_orden($conn, $table)
 {
-    $table = trim((string)$table);
-    if ($table === '' || !is_safe_identifier_orden($table)) {
-        return false;
-    }
-
-    // Prefer SHOW TABLES for hosting environments where information_schema is restricted.
-    $tableEscaped = $conn->real_escape_string($table);
-    $res = $conn->query("SHOW TABLES LIKE '{$tableEscaped}'");
-    if ($res instanceof mysqli_result) {
-        $exists = $res->num_rows > 0;
-        $res->free();
-        return $exists;
-    }
-
-    // Fallback for environments where SHOW TABLES may be blocked.
-    $stmt = $conn->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ? LIMIT 1');
-    if (!$stmt) {
-        return false;
-    }
-    $stmt->bind_param('s', $table);
-    $stmt->execute();
-    $exists = (bool)$stmt->get_result()->fetch_row();
-    $stmt->close();
-    return $exists;
+    return OcupacionalCacheEsquema::tablaExiste($conn, (string)$table);
 }
 
 function column_exists_orden($conn, $table, $column)
 {
-    $table = trim((string)$table);
-    $column = trim((string)$column);
-    if ($table === '' || $column === '' || !is_safe_identifier_orden($table) || !is_safe_identifier_orden($column)) {
-        return false;
-    }
-
-    // Prefer SHOW COLUMNS to avoid dependency on information_schema privileges.
-    $columnEscaped = $conn->real_escape_string($column);
-    $res = $conn->query("SHOW COLUMNS FROM `{$table}` LIKE '{$columnEscaped}'");
-    if ($res instanceof mysqli_result) {
-        $exists = $res->num_rows > 0;
-        $res->free();
-        return $exists;
-    }
-
-    // Fallback for environments where SHOW COLUMNS may be blocked.
-    $stmt = $conn->prepare('SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? LIMIT 1');
-    if (!$stmt) {
-        return false;
-    }
-    $stmt->bind_param('ss', $table, $column);
-    $stmt->execute();
-    $exists = (bool)$stmt->get_result()->fetch_row();
-    $stmt->close();
-    return $exists;
+    return OcupacionalCacheEsquema::columnaExiste($conn, (string)$table, (string)$column);
 }
 
 function resolve_extra_columns_orden($conn)
@@ -1389,6 +1349,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $total = (int)($stmtCount->get_result()->fetch_assoc()['total'] ?? 0);
         $stmtCount->close();
 
+        // Primero se eligen los IDs de la página; así los agregados (detalle, eventos, interconsultas) solo recorren esas órdenes.
+        $sqlIdsPagina = 'SELECT o.id
+                     FROM ocupacional_ordenes o
+                     INNER JOIN pacientes_ocupacionales t ON t.id = o.trabajador_id
+                     INNER JOIN ocupacional_protocolos_empresa p ON p.id = o.protocolo_id
+                     INNER JOIN ocupacional_tipos_evaluacion te ON te.id = o.tipo_evaluacion_id' . $whereSql . ' ORDER BY o.id DESC LIMIT ? OFFSET ?';
+        $stmtIdsPagina = $mysqliOcup->prepare($sqlIdsPagina);
+        if (!$stmtIdsPagina) {
+            out_orden(500, with_debug_sql_error_orden(['success' => false, 'error' => 'No se pudo listar ordenes'], $mysqliOcup));
+        }
+        $paramsIdsPagina = $params;
+        $paramsIdsPagina[] = $perPage;
+        $paramsIdsPagina[] = $offset;
+        bind_params_dynamic_orden($stmtIdsPagina, $types . 'ii', $paramsIdsPagina);
+        $stmtIdsPagina->execute();
+        $idsPagina = [];
+        $resIdsPagina = $stmtIdsPagina->get_result();
+        while ($filaId = $resIdsPagina->fetch_row()) {
+            $idsPagina[] = (int)$filaId[0];
+        }
+        $stmtIdsPagina->close();
+
+        if (empty($idsPagina)) {
+            out_orden(200, [
+                'success' => true,
+                'data' => [],
+                'meta' => [
+                    'page' => $page,
+                    'per_page' => $perPage,
+                    'total' => $total,
+                    'total_pages' => $total > 0 ? (int)ceil($total / $perPage) : 0,
+                ],
+            ]);
+        }
+        $idsPaginaSql = implode(',', $idsPagina);
+
         $hasInterconsultasListado = table_exists_orden($mysqliOcup, 'ocupacional_interconsultas');
         $interconsultasSelect = $hasInterconsultasListado
             ? 'COALESCE(ic.total_interconsultas, 0) AS total_interconsultas,
@@ -1415,6 +1411,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                         SUM(CASE WHEN estado = "levantada" AND resultado_levantamiento = "NO_FAVORABLE" THEN 1 ELSE 0 END) AS levantamientos_no_favorables
                     FROM ocupacional_interconsultas
                     WHERE estado <> "anulada"
+                      AND orden_id IN (' . $idsPaginaSql . ')
                     GROUP BY orden_id
                 ) ic ON ic.orden_id = o.id'
             : '';
@@ -1603,6 +1600,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                                                                 THEN 1 ELSE 0
                                                         END) AS triaje_finalizado
                         FROM ocupacional_orden_detalle od
+                        WHERE od.orden_id IN (' . $idsPaginaSql . ')
                         GROUP BY orden_id
                     ) d ON d.orden_id = o.id
                     LEFT JOIN (
@@ -1612,20 +1610,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                             MAX(created_at) AS ultimo_certificado_at
                         FROM ocupacional_orden_eventos
                         WHERE tipo_evento = "certificado_emitido"
+                          AND orden_id IN (' . $idsPaginaSql . ')
                         GROUP BY orden_id
                     ) ce ON ce.orden_id = o.id'
                     . $interconsultasJoin
-                    . $whereSql
-                    . ' ORDER BY o.id DESC LIMIT ? OFFSET ?';
+                    . ' WHERE o.id IN (' . $idsPaginaSql . ')'
+                    . ' ORDER BY o.id DESC';
         $stmtRows = $mysqliOcup->prepare($sqlRows);
         if (!$stmtRows) {
             out_orden(500, with_debug_sql_error_orden(['success' => false, 'error' => 'No se pudo listar ordenes'], $mysqliOcup));
         }
-        $typesRows = $types . 'ii';
-        $paramsRows = $params;
-        $paramsRows[] = $perPage;
-        $paramsRows[] = $offset;
-        bind_params_dynamic_orden($stmtRows, $typesRows, $paramsRows);
         $stmtRows->execute();
         $resRows = $stmtRows->get_result();
 

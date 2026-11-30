@@ -1,8 +1,15 @@
 <?php
 
+// Solo usa mysqli: se omite la conexión PDO para no gastar otra conexión por petición (límite de Hostinger por segundo).
+if (!defined('SKIP_PDO_INIT')) {
+    define('SKIP_PDO_INIT', true);
+}
+
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/modules/ModulosInstalacion.php';
+require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
+api_liberar_sesion_lectura();
 ModulosInstalacion::exigir($mysqli ?? ($pdo ?? null), 'ocupacional');
 
 function respond($statusCode, $payload)
@@ -47,13 +54,12 @@ function requireOcupPermiso($permiso)
 
 function pacienteBioColumnsAvailable($conn)
 {
-        $sql = "SELECT COUNT(*) AS total FROM information_schema.COLUMNS
-                        WHERE TABLE_SCHEMA = DATABASE()
-                            AND TABLE_NAME = 'pacientes'
-                            AND COLUMN_NAME IN ('firma_digital', 'huella_digital', 'fotografia')";
-        $res = $conn->query($sql);
-        $row = $res ? $res->fetch_assoc() : ['total' => 0];
-        return (int) ($row['total'] ?? 0) === 3;
+    foreach (['firma_digital', 'huella_digital', 'fotografia'] as $columna) {
+        if (!OcupacionalCacheEsquema::columnaExiste($conn, 'pacientes', $columna)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {

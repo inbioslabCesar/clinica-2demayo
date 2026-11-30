@@ -91,6 +91,27 @@ Los 18 PHP del repo `2demayo-ocupacional` (`api_ocupacional_*`, `api_login_empre
   El dominio del login (`nombre_empresa@dominio`) es `clinica2demayo.com` por defecto; otra clínica con portal define `PORTAL_EMPRESAS_DOMINIO`
   (variable de entorno o config de la instancia). Los alias heredados de 2 de Mayo se siguen aceptando.
 
+### Rendimiento y límites de conexión (2026-11-28)
+Hostinger limita las **conexiones nuevas a MySQL por segundo de toda la cuenta** (20; se comparte entre todas las clínicas del mismo hosting). Al pasarlo rechaza
+conexiones: aparece en `~/.logs/mysql_connection_limit.log` y como "Operation not permitted" en el error log del sitio. Reglas para el módulo:
+- **Conexiones por petición:** una API ocupacional abre 2 (`$mysqli` clínica + `$mysqliOcup`). Antes eran 4 (`$pdo` clínico y `$pdoOcup`). Todo `api_ocupacional_*.php`
+  define `SKIP_PDO_INIT` antes de `init_api.php` (patrón ya usado en otras APIs). **Excepción:** `api_ocupacional_resultados.php` conserva `$pdo` (lee el branding de los PDF).
+  Un endpoint nuevo que necesite `$pdo` no debe definir `SKIP_PDO_INIT`. `db_ocupacional.php` ya no crea `$pdoOcup`: usar siempre `$mysqliOcup`.
+- **Reintento:** `db_ocupacional.php` reintenta la conexión ocupacional ante errores transitorios (mismas reglas y esperas que `config.php`) y, si falla, responde JSON 500.
+- **Sesión:** los GET ocupacionales llaman a `api_liberar_sesion_lectura()` tras los `require`, para que las llamadas simultáneas de un mismo usuario no se encolen
+  por el bloqueo de sesión. Ningún endpoint ocupacional escribe en `$_SESSION`; si uno lo hiciera, no debe liberarla.
+- **Existencia de tablas/columnas:** usar `OcupacionalCacheEsquema::tablaExiste()` / `columnaExiste()` (`modules/OcupacionalCacheEsquema.php`), no `SHOW`/`information_schema` directos.
+  Caché en memoria y en un archivo temporal por BD (`sys_get_temp_dir()/ocup_esquema_*.json`): "existe" 6 h, "no existe" 5 min, para detectar migraciones recién aplicadas.
+  Para forzar la relectura, borrar esos archivos del servidor.
+- **Listado de órdenes** (`api_ocupacional_ordenes.php?accion=listar_ordenes`): primero se eligen los IDs de la página y los agregados (detalle, eventos, interconsultas)
+  solo se calculan para esos IDs. Cualquier filtro nuevo va en el `WHERE` de esa primera consulta (solo puede usar `o`, `t`, `p`, `te`, no los agregados).
+- **Búsqueda de trabajadores** (`api_ocupacional_trabajadores.php?q=`): la búsqueda por nombre en `pacientes` está topada a 500 coincidencias y solo usa `CONCAT(nombre, apellido)`
+  si el texto lleva espacio.
+- **No se usan conexiones persistentes** (`p:`): en un hosting compartido con varios sitios pueden agotar el límite de conexiones simultáneas.
+- **Índice recomendado** (BD ocupacional): `sql/2026-11-28/001` (`ocupacional_orden_eventos (orden_id, tipo_evento)`); `002` es opcional. Ver [sql/2026-11-28/README.md](../sql/2026-11-28/README.md).
+- Medición de referencia (2026-11-28, producción 2 de Mayo): 98 eventos del límite en un día; el volumen es pequeño (69 órdenes, 1041 detalles, 71 trabajadores), así que
+  el cuello de botella era el número de conexiones y no las consultas.
+
 ## Frontend de salud ocupacional (completo)
 Todo queda **detrás del módulo**: una clínica con `ocupacional` apagado no ve menús, rutas, permisos ni pestañas nuevas y sus APIs ocupacionales dan 403
 (se activa por clínica desde el panel Engineer). Lo único que corre siempre es una consulta a `api_modulos.php` (falla seguro: solo `clinico`).
@@ -137,7 +158,7 @@ Todo queda **detrás del módulo**: una clínica con `ocupacional` apagado no ve
 Orden recomendado, con **respaldo previo** de `u330560936_bd2DeMayo` y `u330560936_so2demayo`:
 1. Subir el release (`scripts/prepare_hostinger_release.ps1`; no incluye `sql/`, `scripts/esquema_bd`, `scripts/engineer_setup.php` ni el script de hash).
 2. BD clínica (`bd2DeMayo`): `sql/2026-11-22/005` (módulos), `007` + `008` (ubigeo, importar en UTF-8), `009` (verificación) y `010` (logo).
-3. BD ocupacional (`so2demayo`): alinear con `esquema_referencia_ocupacional.json` usando la herramienta (simulacro primero, luego `--aplicar`).
+3. BD ocupacional (`so2demayo`): alinear con `esquema_referencia_ocupacional.json` usando la herramienta (simulacro primero, luego `--aplicar`). Índice de rendimiento de órdenes: `sql/2026-11-28/001` en esta BD.
 4. Configuración de la instancia (no viaja en el build): `DB_OCUP_HOST/NAME/USER/PASS` y `OCUP_PASSWORDS_VISIBLES=1`.
 5. Crear el acceso Engineer (`php scripts/engineer_setup.php --salida=../clinica-config/engineer.php`) y activar `ocupacional` (y `portal_empresas` cuando corresponda) solo allí.
 6. Asignar los permisos ocupacionales a las recepcionistas y probar con un usuario de cada rol.

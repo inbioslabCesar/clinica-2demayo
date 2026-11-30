@@ -1,8 +1,15 @@
 <?php
 
+// Solo usa mysqli: se omite la conexión PDO para no gastar otra conexión por petición (límite de Hostinger por segundo).
+if (!defined('SKIP_PDO_INIT')) {
+    define('SKIP_PDO_INIT', true);
+}
+
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/db_ocupacional.php';
+require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
+api_liberar_sesion_lectura();
 
 function out_exam($code, $payload)
 {
@@ -78,26 +85,12 @@ function normalize_precio_exam($raw)
 
 function table_exists_exam($conn, $table)
 {
-    $stmt = $conn->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ? LIMIT 1');
-    if (!$stmt) return false;
-    $stmt->bind_param('s', $table);
-    $stmt->execute();
-    $exists = (bool)$stmt->get_result()->fetch_row();
-    $stmt->close();
-    return $exists;
+    return OcupacionalCacheEsquema::tablaExiste($conn, (string)$table);
 }
 
 function column_exists_exam($conn, $table, $column)
 {
-    $stmt = $conn->prepare('SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? LIMIT 1');
-    if (!$stmt) {
-        return false;
-    }
-    $stmt->bind_param('ss', $table, $column);
-    $stmt->execute();
-    $exists = (bool)$stmt->get_result()->fetch_row();
-    $stmt->close();
-    return $exists;
+    return OcupacionalCacheEsquema::columnaExiste($conn, (string)$table, (string)$column);
 }
 
 function decode_json_any_exam($raw)

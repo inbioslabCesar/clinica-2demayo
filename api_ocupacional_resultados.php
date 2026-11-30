@@ -3,6 +3,8 @@
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/db_ocupacional.php';
 require_once __DIR__ . '/modules/OcupacionalSesion.php';
+require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
+api_liberar_sesion_lectura();
 
 function out_result_ocup($code, $payload)
 {
@@ -241,15 +243,7 @@ function require_owner_medico_or_clinico_result_ocup($mysqliOcup, $ownerMedicoId
 
 function column_exists_result_ocup($conn, $table, $column)
 {
-    $stmt = $conn->prepare('SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? LIMIT 1');
-    if (!$stmt) {
-        return false;
-    }
-    $stmt->bind_param('ss', $table, $column);
-    $stmt->execute();
-    $exists = (bool)$stmt->get_result()->fetch_row();
-    $stmt->close();
-    return $exists;
+    return OcupacionalCacheEsquema::columnaExiste($conn, (string)$table, (string)$column);
 }
 
 function require_owner_medico_by_detalle_result_ocup($mysqliOcup, $ordenDetalleId, $sqlExprOrdenMedicoResponsable, $contexto = 'resultado clinico')
@@ -368,15 +362,7 @@ function require_ocup_permiso_any_result($permisosValidos, $fallback = 'ejecutar
 
 function table_exists_result_ocup($conn, $table)
 {
-    $stmt = $conn->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ? LIMIT 1');
-    if (!$stmt) {
-        return false;
-    }
-    $stmt->bind_param('s', $table);
-    $stmt->execute();
-    $exists = (bool)$stmt->get_result()->fetch_row();
-    $stmt->close();
-    return $exists;
+    return OcupacionalCacheEsquema::tablaExiste($conn, (string)$table);
 }
 
 function normalize_formato_codigo_ocup($value, $fallback)
