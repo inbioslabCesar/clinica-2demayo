@@ -1,6 +1,6 @@
 {
     "formato": 1,
-    "generado_en": "2026-11-23 01:05",
+    "generado_en": "2026-11-30 00:50",
     "origen_motor": "8.4.3",
     "tablas": {
         "empresas_ocupacionales": {
@@ -2547,17 +2547,6 @@
                 }
             },
             "indices": {
-                "idx_ocup_detalle_orden_id": {
-                    "unico": false,
-                    "tipo": "BTREE",
-                    "expresion": false,
-                    "columnas": [
-                        {
-                            "c": "orden_id",
-                            "sub": null
-                        }
-                    ]
-                },
                 "idx_ocup_orden_detalle_catalogo": {
                     "unico": false,
                     "tipo": "BTREE",
@@ -2714,6 +2703,21 @@
                     "columnas": [
                         {
                             "c": "orden_id",
+                            "sub": null
+                        }
+                    ]
+                },
+                "idx_ocup_orden_evt_orden_tipo": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "orden_id",
+                            "sub": null
+                        },
+                        {
+                            "c": "tipo_evento",
                             "sub": null
                         }
                     ]
