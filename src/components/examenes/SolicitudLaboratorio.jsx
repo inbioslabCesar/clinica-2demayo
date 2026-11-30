@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { authFetch } from "../../utils/apiClient";
 
 import ExamenesSelector from "./ExamenesSelector";
+import ProtocolosLaboratorio from "./ProtocolosLaboratorio";
 
 function toSafeText(value, fallback = "") {
   if (value === null || value === undefined) return fallback;
@@ -49,6 +50,7 @@ export default function SolicitudLaboratorio({ consultaId, mostrarPrecios = true
   const [validandoPermiso, setValidandoPermiso] = useState(false);
   const [puedeEscribirOrden, setPuedeEscribirOrden] = useState(true);
   const [mensajePermiso, setMensajePermiso] = useState("");
+  const [editandoProtocolo, setEditandoProtocolo] = useState(false);
   // Obtener todos los exámenes disponibles para mostrar nombres seleccionados
   useEffect(() => {
     setCargandoCatalogo(true);
@@ -146,7 +148,7 @@ export default function SolicitudLaboratorio({ consultaId, mostrarPrecios = true
   const seleccionados = examenesDisponibles
     .filter((ex) => selectedIds.has(String(ex?.id ?? "")))
     .map((ex, index) => normalizeExam(ex, index));
-  const puedeEnviar = guardando || validandoPermiso || !puedeEscribirOrden || (examenes.length === 0 && !tieneOrdenPendiente)
+  const puedeEnviar = guardando || validandoPermiso || editandoProtocolo || !puedeEscribirOrden || (examenes.length === 0 && !tieneOrdenPendiente)
     ? false
     : true;
   const totalPublico = seleccionados.reduce((acc, ex) => acc + ex.precioPublico, 0);
@@ -234,6 +236,12 @@ export default function SolicitudLaboratorio({ consultaId, mostrarPrecios = true
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        <ProtocolosLaboratorio
+          consultaId={consultaId}
+          seleccion={examenes}
+          setSeleccion={setExamenes}
+          onEditandoChange={setEditandoProtocolo}
+        />
         {/* Selector de exámenes con estilo mejorado */}
         <div className="bg-white rounded-lg border border-emerald-100 p-4 shadow-sm">
           <div className="flex items-center gap-2 mb-3">
