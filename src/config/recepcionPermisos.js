@@ -21,6 +21,7 @@ export const RECEPCION_PERMISOS = [
   { key: "ver_configuracion", label: "Configuración" },
   { key: "ver_plantillas_hc", label: "Plantillas HC" },
   { key: "ver_plantillas_imagen", label: "Plantillas Imagenología" },
+  { key: "informar_imagenologia", label: "Llenar informes de imagenología" },
   // Personalización visual: ahora es exclusiva del panel Engineer. La clave se conserva (oculta) para que un usuario que ya la
   // tenga guardada no pierda su lista de permisos ni caiga en el acceso de compatibilidad.
   { key: "ver_tema", label: "Personalización", oculto: true },

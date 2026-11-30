@@ -26,6 +26,8 @@ function permisosPermitidosRecepcion() {
         'ver_web_banners',
         'ver_configuracion',
         'ver_plantillas_hc',
+        'ver_plantillas_imagen',
+        'informar_imagenologia',
         'ver_tema',
         'ver_reabrir_caja',
         'anular_eliminar_atenciones',

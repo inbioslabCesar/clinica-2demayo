@@ -35,7 +35,18 @@ if (!$pdfInterno) {
     $usuarioNombre = trim((string)($usuario['nombre'] ?? 'Sistema'));
     $rol = strtolower(trim((string)($usuario['rol'] ?? '')));
 
-    if (!$usuario || !in_array($rol, ['medico', 'administrador'])) {
+    $recepcionPuedeInformar = false;
+    if ($rol === 'recepcionista') {
+        $permisosSesion = $usuario['permisos'] ?? [];
+        if (is_string($permisosSesion)) {
+            $dec = json_decode($permisosSesion, true);
+            $permisosSesion = is_array($dec) ? $dec : explode(',', $permisosSesion);
+        }
+        $permisosSesion = is_array($permisosSesion) ? array_map(fn($p) => trim((string)$p), $permisosSesion) : [];
+        $recepcionPuedeInformar = in_array('informar_imagenologia', $permisosSesion, true);
+    }
+
+    if (!$usuario || !(in_array($rol, ['medico', 'administrador']) || $recepcionPuedeInformar)) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => 'Acceso denegado']);
         exit;

@@ -1190,6 +1190,17 @@ if (!function_exists('usuarioPuedeEditarInformeOrdenImagen')) {
             return true;
         }
 
+        if ($rol === 'recepcionista') {
+            // Privilegio 'informar_imagenologia' asignable desde Usuarios.
+            $permisos = $GLOBALS['usuario']['permisos'] ?? [];
+            if (is_string($permisos)) {
+                $dec = json_decode($permisos, true);
+                $permisos = is_array($dec) ? $dec : explode(',', $permisos);
+            }
+            $permisos = is_array($permisos) ? array_map(fn($p) => trim((string)$p), $permisos) : [];
+            return in_array('informar_imagenologia', $permisos, true);
+        }
+
         if ($rol !== 'medico') {
             return false;
         }
