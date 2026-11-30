@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/StockMedicamentos.php';
 // Módulo de Farmacia: lógica para actualizar stock y registrar movimientos de medicamentos
 class FarmaciaModule {
     public static function procesarVenta($conn, $detalle, $cobro_id, $nombre_paciente, $dni_paciente, $hc_paciente, $usuario_id, $cotizacion_id = 0) {
@@ -44,15 +45,16 @@ class FarmaciaModule {
         if ($stock_actual < $cantidad_total_unidades) {
             throw new Exception("Stock insuficiente para $nombre_medicamento. Disponible: $stock_actual, solicitado: $cantidad_total_unidades");
         }
-        $nuevo_stock = $stock_actual - $cantidad_total_unidades;
-        // Actualizar stock del medicamento
-        $stmt_stock = $conn->prepare("UPDATE medicamentos SET stock = ? WHERE id = ?");
-        $stmt_stock->bind_param("ii", $nuevo_stock, $medicamento_id);
-        $stmt_stock->execute();
+        // Descontar por FEFO (por lote, o stock simple si el medicamento no usa lotes); lanza Exception si no alcanza.
+        $asignaciones = StockMedicamentos::salida($conn, (int)$medicamento_id, (int)$cantidad_total_unidades);
         // Registrar movimiento de salida con información del paciente
         $observaciones = "Venta - Cobro #$cobro_id - Paciente: $nombre_paciente (DNI: $dni_paciente, HC: $hc_paciente) - " . ($es_caja ? "$cantidad_vendida caja(s)" : "$cantidad_vendida unidad(es)");
         $stmt_mov = $conn->prepare("INSERT INTO movimientos_medicamento (medicamento_id, tipo_movimiento, cantidad, observaciones, usuario_id, fecha_hora) VALUES (?, ?, ?, ?, ?, NOW())");
         $stmt_mov->bind_param("isisi", $medicamento_id, $tipo_movimiento, $cantidad_total_unidades, $observaciones, $usuario_id);
-        return $stmt_mov->execute();
+        $ok = $stmt_mov->execute();
+        if ($ok) {
+            StockMedicamentos::vincular($conn, (int)$stmt_mov->insert_id, $asignaciones);
+        }
+        return $ok;
     }
 }

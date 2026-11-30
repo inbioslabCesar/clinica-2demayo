@@ -44,6 +44,8 @@ export default function MovimientosModal({ medicamento, usuario, onClose }) {
     cantidad: 1,
     observaciones: "",
     usuario_id: "",
+    lote_codigo: "",
+    fecha_vencimiento: "",
   });
   const [enviando, setEnviando] = useState(false);
   const [medicos, setMedicos] = useState([]);
@@ -99,15 +101,23 @@ export default function MovimientosModal({ medicamento, usuario, onClose }) {
         usuario_id: usuario?.id ? Number(usuario.id) : 1, // fallback a 1 si no hay usuario
         medico_id: form.usuario_id ? Number(form.usuario_id) : null,
         observaciones: form.observaciones,
+        lote_codigo: form.lote_codigo,
+        fecha_vencimiento: form.fecha_vencimiento || null,
       }),
     })
       .then((res) => res.json())
-      .then(() => {
+      .then((result) => {
+        if (!result?.success) {
+          Swal.fire("No se pudo registrar", result?.error || "Error al registrar el movimiento.", "error");
+          return;
+        }
         setForm({
           tipo: "entrada",
           cantidad: 1,
           observaciones: "",
           usuario_id: "",
+          lote_codigo: "",
+          fecha_vencimiento: "",
         });
         fetchMovimientos();
       })
@@ -158,6 +168,28 @@ export default function MovimientosModal({ medicamento, usuario, onClose }) {
             className="border rounded px-2 py-1 w-24"
             required
           />
+          {medicamento.usa_lotes && form.tipo === "entrada" && (
+            <>
+              <input
+                name="lote_codigo"
+                value={form.lote_codigo}
+                onChange={handleChange}
+                className="border rounded px-2 py-1 w-36"
+                placeholder="Código de lote"
+                maxLength={80}
+                required
+              />
+              <input
+                name="fecha_vencimiento"
+                type="date"
+                value={form.fecha_vencimiento}
+                onChange={handleChange}
+                className="border rounded px-2 py-1"
+                title="Fecha de vencimiento del lote"
+                required
+              />
+            </>
+          )}
           <select
             name="usuario_id"
             value={form.usuario_id}
@@ -254,6 +286,7 @@ export default function MovimientosModal({ medicamento, usuario, onClose }) {
                   <th className="py-1 px-2 border-b">Fecha</th>
                   <th className="py-1 px-2 border-b">Tipo</th>
                   <th className="py-1 px-2 border-b">Cantidad</th>
+                  {medicamento.usa_lotes && <th className="py-1 px-2 border-b">Lote(s)</th>}
                   <th className="py-1 px-2 border-b">Usuario</th>
                   <th className="py-1 px-2 border-b">Médico responsable</th>
                   <th className="py-1 px-2 border-b">Observaciones</th>
@@ -278,6 +311,9 @@ export default function MovimientosModal({ medicamento, usuario, onClose }) {
                       <td className="py-1 px-2 border-b text-right">
                         {mov.cantidad}
                       </td>
+                      {medicamento.usa_lotes && (
+                        <td className="py-1 px-2 border-b text-xs text-gray-700">{mov.lotes_txt || "-"}</td>
+                      )}
                       <td className="py-1 px-2 border-b">
                         {mov.usuario_nombre || mov.usuario_id || "-"}
                       </td>

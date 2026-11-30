@@ -16,6 +16,7 @@ require_once __DIR__ . '/modules/HonorarioRecuperoModule.php';
 require_once __DIR__ . '/modules/AtencionModule.php';
 require_once __DIR__ . '/modules/PermisoAnulacion.php';
 require_once __DIR__ . '/modules/SeguimientoClinico.php';
+require_once __DIR__ . '/modules/StockMedicamentos.php';
 api_liberar_sesion_lectura();
 
 $method = $_SERVER['REQUEST_METHOD'];
@@ -2878,15 +2879,8 @@ function descontar_stock_farmacia_desde_detalles($conn, $cotizacionId, $detalles
             throw new Exception('Stock insuficiente para ' . (string)($med['nombre'] ?? ('ID ' . $medicamentoId)) . '. Disponible: ' . $stockActual . ', solicitado: ' . $unidadesDescontar);
         }
 
-        $stmtUpd = $conn->prepare("UPDATE medicamentos SET stock = stock - ? WHERE id = ?");
-        if (!$stmtUpd) {
-            throw new Exception('No se pudo actualizar stock de medicamentos');
-        }
-        $stmtUpd->bind_param('ii', $unidadesDescontar, $medicamentoId);
-        $stmtUpd->execute();
-        if ($stmtUpd->affected_rows <= 0) {
-            throw new Exception('No se pudo descontar stock para medicamento ID: ' . $medicamentoId);
-        }
+        // FEFO por lote (o stock simple si el medicamento no usa lotes); lanza Exception si no alcanza.
+        $asignaciones = StockMedicamentos::salida($conn, $medicamentoId, $unidadesDescontar);
 
         if ($puedeLogMov) {
             $tag = '[RESERVA_STOCK_COTIZACION cotizacion_id=' . (int)$cotizacionId . ' medicamento_id=' . (int)$medicamentoId . ']';
@@ -2896,6 +2890,7 @@ function descontar_stock_farmacia_desde_detalles($conn, $cotizacionId, $detalles
             if ($stmtMov) {
                 $stmtMov->bind_param('isisi', $medicamentoId, $tipoMov, $unidadesDescontar, $obs, $usuarioId);
                 $stmtMov->execute();
+                StockMedicamentos::vincular($conn, (int)$stmtMov->insert_id, $asignaciones);
             }
         }
     }
@@ -6480,7 +6475,8 @@ function validar_stock_disponible_para_detalle_farmacia($conn, $detalle) {
         throw new Exception('El medicamento seleccionado no existe');
     }
 
-    $stockUnidades = max(0, (int)($med['stock'] ?? 0));
+    // Con lotes, lo vendible excluye los lotes vencidos o en cuarentena (la columna stock puede ir un paso atrasada).
+    $stockUnidades = max(0, StockMedicamentos::stockVendible($conn, $servicioId));
     $unidadesPorCaja = max(1, (int)($med['unidades_por_caja'] ?? 30));
     $unidadesSolicitadas = $esCaja ? ($cantidad * $unidadesPorCaja) : $cantidad;
 

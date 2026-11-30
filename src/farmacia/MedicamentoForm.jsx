@@ -1,6 +1,9 @@
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Swal from "sweetalert2";
+import { FaCamera, FaTrash } from "react-icons/fa";
+import MiniaturaMedicamento from "../components/comunes/MiniaturaMedicamento";
+import { prepararFoto, validarFoto } from "../utils/imagenMedicamento";
 
 export default function MedicamentoForm({ initialData, onSave, onCancel }) {
   const CRITICAL_EXPIRY_DAYS = 90;
@@ -47,15 +50,71 @@ export default function MedicamentoForm({ initialData, onSave, onCancel }) {
     stock: initialData?.stock ?? 0,
     unidades_por_caja: initialData?.unidades_por_caja ?? 30,
     fecha_vencimiento: initialData?.fecha_vencimiento || "",
+    lote_codigo: "",
     estado: initialData?.estado || "activo",
     precio_compra: initialData?.precio_compra !== undefined && initialData?.precio_compra !== null ? String(initialData.precio_compra) : "",
     margen_ganancia: initialData?.margen_ganancia !== undefined && initialData?.margen_ganancia !== null ? String(initialData.margen_ganancia) : "30",
     id: initialData?.id || undefined,
   });
   const stockInicial = splitStock(form.stock, form.unidades_por_caja);
+  // Con lotes, el stock y el vencimiento se administran por lote (botón "Lotes" de la lista), no en este formulario.
+  const usaLotes = Boolean(initialData?.usa_lotes);
   const [stockCajas, setStockCajas] = useState(stockInicial.cajas);
   const [stockUnidades, setStockUnidades] = useState(stockInicial.unidades);
   const [error, setError] = useState("");
+  const [fotoNueva, setFotoNueva] = useState(null);
+  const [fotoPrevia, setFotoPrevia] = useState("");
+  const [quitarFoto, setQuitarFoto] = useState(false);
+  const [procesandoFoto, setProcesandoFoto] = useState(false);
+  const inputFotoRef = useRef(null);
+
+  useEffect(() => () => { if (fotoPrevia) URL.revokeObjectURL(fotoPrevia); }, [fotoPrevia]);
+
+  const elegirFoto = async (archivo) => {
+    const problema = validarFoto(archivo);
+    if (problema) {
+      setError(problema);
+      return;
+    }
+    setError("");
+    setProcesandoFoto(true);
+    const lista = await prepararFoto(archivo);
+    setProcesandoFoto(false);
+    setFotoNueva(lista);
+    setFotoPrevia(URL.createObjectURL(lista));
+    setQuitarFoto(false);
+  };
+
+  const handleFotoInput = (e) => {
+    const archivo = e.target.files?.[0];
+    e.target.value = "";
+    if (archivo) elegirFoto(archivo);
+  };
+
+  const handlePegarFoto = (e) => {
+    const item = Array.from(e.clipboardData?.items || []).find((i) => i.type.startsWith("image/"));
+    const archivo = item?.getAsFile();
+    if (archivo) {
+      e.preventDefault();
+      elegirFoto(archivo);
+    }
+  };
+
+  const handleSoltarFoto = (e) => {
+    const archivo = e.dataTransfer?.files?.[0];
+    if (archivo) {
+      e.preventDefault();
+      elegirFoto(archivo);
+    }
+  };
+
+  const handleQuitarFoto = () => {
+    setFotoNueva(null);
+    setFotoPrevia("");
+    setQuitarFoto(true);
+  };
+
+  const fotoActual = !quitarFoto && initialData?.imagen_url ? initialData : null;
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -105,7 +164,7 @@ export default function MedicamentoForm({ initialData, onSave, onCancel }) {
       setError("El código y el nombre son obligatorios");
       return;
     }
-    if (!form.fecha_vencimiento) {
+    if (!usaLotes && !form.fecha_vencimiento) {
       setError("La fecha de vencimiento es obligatoria");
       return;
     }
@@ -118,7 +177,7 @@ export default function MedicamentoForm({ initialData, onSave, onCancel }) {
       return;
     }
 
-    const diasVencimiento = diasHasta(form.fecha_vencimiento);
+    const diasVencimiento = usaLotes ? null : diasHasta(form.fecha_vencimiento);
     if (typeof diasVencimiento === "number" && diasVencimiento < CRITICAL_EXPIRY_DAYS) {
       const confirm = await Swal.fire({
         icon: diasVencimiento < 0 ? "error" : "warning",
@@ -142,6 +201,8 @@ export default function MedicamentoForm({ initialData, onSave, onCancel }) {
       precio_compra: parseFloat(form.precio_compra) || 0,
       margen_ganancia: parseFloat(form.margen_ganancia) || 0,
       unidades_por_caja: parseInt(form.unidades_por_caja) || 1,
+      __foto: fotoNueva,
+      __quitarFoto: quitarFoto && !fotoNueva,
     };
     if (onSave) {
       const result = await onSave(formToSave);
@@ -158,11 +219,34 @@ export default function MedicamentoForm({ initialData, onSave, onCancel }) {
 
   return (
   <div className="flex justify-center items-start w-full">
-    <form onSubmit={handleSubmit} className="p-4 sm:p-8 md:p-10 bg-white rounded-2xl shadow-2xl w-full max-w-5xl mx-auto max-h-[calc(100vh-2.5rem)] overflow-y-auto">
+    <form onSubmit={handleSubmit} onPaste={handlePegarFoto} className="p-4 sm:p-8 md:p-10 bg-white rounded-2xl shadow-2xl w-full max-w-5xl mx-auto max-h-[calc(100vh-2.5rem)] overflow-y-auto">
       <h2 className="text-lg font-bold mb-4 text-center">{initialData ? "Editar Medicamento" : "Nuevo Medicamento"}</h2>
       {error && <div className="text-red-500 text-center mb-2">{error}</div>}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div>
+        <div className="md:col-span-2 flex items-center gap-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3" onDragOver={(e) => e.preventDefault()} onDrop={handleSoltarFoto}>
+          {fotoPrevia ? (
+            <img src={fotoPrevia} alt="Foto nueva del medicamento" width={96} height={96} className="h-24 w-24 rounded-lg border border-slate-200 bg-white object-contain" />
+          ) : (
+            <MiniaturaMedicamento medicamento={fotoActual || {}} tamano={96} ampliable={false} />
+          )}
+          <div className="min-w-0 text-sm">
+            <div className="font-medium text-gray-800">Foto del medicamento</div>
+            <div className="text-xs text-gray-500">
+              Ayuda a identificarlo al cotizar. Sube, arrastra o pega (Ctrl+V) una imagen JPG, PNG o WebP; en el celular puedes tomarla con la camara.
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" onClick={() => inputFotoRef.current?.click()} disabled={procesandoFoto} className="inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-60">
+                <FaCamera size={12} /> {procesandoFoto ? "Procesando..." : fotoPrevia || fotoActual ? "Cambiar foto" : "Subir foto"}
+              </button>
+              {(fotoPrevia || fotoActual) && (
+                <button type="button" onClick={handleQuitarFoto} className="inline-flex items-center gap-1 rounded border border-red-300 px-3 py-1 text-xs font-semibold text-red-600 hover:bg-red-50">
+                  <FaTrash size={11} /> Quitar
+                </button>
+              )}
+            </div>
+            <input ref={inputFotoRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFotoInput} className="hidden" />
+          </div>
+        </div>        <div>
           <label className="block font-medium">Código *</label>
           <input name="codigo" value={form.codigo} onChange={handleChange} className="w-full border rounded px-2 py-1" maxLength={30} required />
         </div>
@@ -189,6 +273,21 @@ export default function MedicamentoForm({ initialData, onSave, onCancel }) {
           <label className="block font-medium">Laboratorio</label>
           <input name="laboratorio" value={form.laboratorio} onChange={handleChange} className="w-full border rounded px-2 py-1" maxLength={100} />
         </div>
+        {usaLotes ? (
+          <div className="md:col-span-2 rounded-lg border border-orange-200 bg-orange-50 p-3 text-sm">
+            <div className="font-semibold text-orange-900">Stock y vencimiento por lote</div>
+            <div className="mt-1 text-gray-800">
+              Stock vendible: <b>{formatStockEquivalencia(initialData?.stock ?? 0, form.unidades_por_caja)}</b>
+              {" "}({Number(initialData?.stock ?? 0)} unidades)
+              {initialData?.lote_proximo ? <> · Lote que vence antes: <b className="font-mono">{initialData.lote_proximo}</b></> : null}
+            </div>
+            <div className="mt-1 text-xs text-gray-600">
+              Para registrar un lote nuevo, corregir un código o fecha, dar de baja un lote vencido o ajustar cantidades, usa el botón
+              <b> Lotes </b> del medicamento en la lista.
+            </div>
+          </div>
+        ) : (
+          <>
         <div>
           <label className="block font-medium">Stock en cajas</label>
           <input
@@ -218,6 +317,8 @@ export default function MedicamentoForm({ initialData, onSave, onCancel }) {
             Equivale a: {formatStockEquivalencia(joinStock(stockCajas, stockUnidades, form.unidades_por_caja), form.unidades_por_caja)}
           </div>
         </div>
+          </>
+        )}
         <div>
           <label className="block font-medium">Unidades por caja *</label>
           <input name="unidades_por_caja" type="number" min={1} value={form.unidades_por_caja !== undefined && form.unidades_por_caja !== null ? form.unidades_por_caja : ''} onChange={handleChange} className="w-full border rounded px-2 py-1" required />
@@ -226,6 +327,7 @@ export default function MedicamentoForm({ initialData, onSave, onCancel }) {
             Stock total calculado: {joinStock(stockCajas, stockUnidades, form.unidades_por_caja)} unidades
           </div>
         </div>
+        {!usaLotes && (
         <div>
           <label className="block font-medium">Fecha de vencimiento *</label>
           <input
@@ -246,6 +348,14 @@ export default function MedicamentoForm({ initialData, onSave, onCancel }) {
             </span>
           )}
         </div>
+        )}
+        {!initialData && (
+          <div>
+            <label className="block font-medium">Código de lote del stock inicial</label>
+            <input name="lote_codigo" value={form.lote_codigo} onChange={handleChange} className="w-full border rounded px-2 py-1" maxLength={80} placeholder="Como figura en el empaque (opcional)" />
+            <span className="text-xs text-gray-500">Los siguientes lotes se registran después con el botón Lotes.</span>
+          </div>
+        )}
         <div>
           <label className="block font-medium">Estado</label>
           <select name="estado" value={form.estado} onChange={handleChange} className="w-full border rounded px-2 py-1">
