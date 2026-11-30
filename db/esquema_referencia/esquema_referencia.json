@@ -7364,6 +7364,30 @@
                     "collation": null,
                     "comentario": "",
                     "generada": false
+                },
+                "atencion_apertura_en": {
+                    "orden": 21,
+                    "tipo": "datetime",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "Primera apertura de la HC por el medico",
+                    "generada": false
+                },
+                "atencion_inicio_en": {
+                    "orden": 22,
+                    "tipo": "datetime",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "Primera edicion real del medico en la HC",
+                    "generada": false
                 }
             },
             "indices": {
@@ -20960,6 +20984,206 @@
                 }
             }
         },
+        "laboratorio_protocolos": {
+            "engine": "InnoDB",
+            "collation": "utf8mb4_0900_ai_ci",
+            "columnas": {
+                "id": {
+                    "orden": 1,
+                    "tipo": "int",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "auto_increment",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "nombre": {
+                    "orden": 2,
+                    "tipo": "varchar(150)",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_0900_ai_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "especialidad": {
+                    "orden": 3,
+                    "tipo": "varchar(120)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_0900_ai_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "medico_id": {
+                    "orden": 4,
+                    "tipo": "int",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "activo": {
+                    "orden": 5,
+                    "tipo": "tinyint(1)",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": "1"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "items_json": {
+                    "orden": 6,
+                    "tipo": "json",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "creado_por": {
+                    "orden": 7,
+                    "tipo": "int",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "autor_medico_id": {
+                    "orden": 8,
+                    "tipo": "int",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "creado_por_nombre": {
+                    "orden": 9,
+                    "tipo": "varchar(150)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_0900_ai_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "actualizado_por_nombre": {
+                    "orden": 10,
+                    "tipo": "varchar(150)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_0900_ai_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "creado_en": {
+                    "orden": 11,
+                    "tipo": "datetime",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "expr",
+                        "v": "CURRENT_TIMESTAMP"
+                    },
+                    "extra": "DEFAULT_GENERATED",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "actualizado_en": {
+                    "orden": 12,
+                    "tipo": "datetime",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "expr",
+                        "v": "CURRENT_TIMESTAMP"
+                    },
+                    "extra": "DEFAULT_GENERATED on update CURRENT_TIMESTAMP",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                }
+            },
+            "indices": {
+                "idx_lp_activo": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "activo",
+                            "sub": null
+                        }
+                    ]
+                },
+                "idx_lp_especialidad": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "especialidad",
+                            "sub": null
+                        }
+                    ]
+                },
+                "idx_lp_medico": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "medico_id",
+                            "sub": null
+                        }
+                    ]
+                },
+                "PRIMARY": {
+                    "unico": true,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "id",
+                            "sub": null
+                        }
+                    ]
+                }
+            },
+            "fks": []
+        },
         "laboratorio_referencia_movimientos": {
             "engine": "InnoDB",
             "collation": "utf8mb4_unicode_ci",
@@ -22245,6 +22469,18 @@
                     "collation": null,
                     "comentario": "",
                     "generada": false
+                },
+                "imagen_url": {
+                    "orden": 17,
+                    "tipo": "varchar(255)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "Ruta relativa de la foto principal del medicamento",
+                    "generada": false
                 }
             },
             "indices": {
@@ -22272,6 +22508,240 @@
                 }
             },
             "fks": []
+        },
+        "medicamentos_lotes": {
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columnas": {
+                "id": {
+                    "orden": 1,
+                    "tipo": "int",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "auto_increment",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "medicamento_id": {
+                    "orden": 2,
+                    "tipo": "int",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "lote_codigo": {
+                    "orden": 3,
+                    "tipo": "varchar(80)",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "fecha_vencimiento": {
+                    "orden": 4,
+                    "tipo": "date",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "cantidad_inicial": {
+                    "orden": 5,
+                    "tipo": "int",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": "0"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "cantidad_actual": {
+                    "orden": 6,
+                    "tipo": "int",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": "0"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "estado": {
+                    "orden": 7,
+                    "tipo": "enum('activo','cuarentena','baja')",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": "activo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "motivo_estado": {
+                    "orden": 8,
+                    "tipo": "varchar(255)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "fecha_estado": {
+                    "orden": 9,
+                    "tipo": "date",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "observaciones": {
+                    "orden": 10,
+                    "tipo": "varchar(255)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "creado_por": {
+                    "orden": 11,
+                    "tipo": "int",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "created_at": {
+                    "orden": 12,
+                    "tipo": "datetime",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "expr",
+                        "v": "CURRENT_TIMESTAMP"
+                    },
+                    "extra": "DEFAULT_GENERATED",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "updated_at": {
+                    "orden": 13,
+                    "tipo": "datetime",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                }
+            },
+            "indices": {
+                "idx_med_lotes_med_estado_venc": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "medicamento_id",
+                            "sub": null
+                        },
+                        {
+                            "c": "estado",
+                            "sub": null
+                        },
+                        {
+                            "c": "fecha_vencimiento",
+                            "sub": null
+                        },
+                        {
+                            "c": "id",
+                            "sub": null
+                        }
+                    ]
+                },
+                "idx_med_lotes_venc_estado": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "fecha_vencimiento",
+                            "sub": null
+                        },
+                        {
+                            "c": "estado",
+                            "sub": null
+                        },
+                        {
+                            "c": "cantidad_actual",
+                            "sub": null
+                        }
+                    ]
+                },
+                "PRIMARY": {
+                    "unico": true,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "id",
+                            "sub": null
+                        }
+                    ]
+                }
+            },
+            "fks": {
+                "fk_med_lotes_medicamento": {
+                    "columnas": [
+                        "medicamento_id"
+                    ],
+                    "ref_tabla": "medicamentos",
+                    "ref_columnas": [
+                        "id"
+                    ],
+                    "on_delete": "CASCADE",
+                    "on_update": "NO ACTION"
+                }
+            }
         },
         "medico_adelantos": {
             "engine": "InnoDB",
@@ -23506,6 +23976,109 @@
                     "columnas": [
                         {
                             "c": "usuario_id",
+                            "sub": null
+                        }
+                    ]
+                }
+            },
+            "fks": []
+        },
+        "movimientos_medicamento_lotes": {
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columnas": {
+                "id": {
+                    "orden": 1,
+                    "tipo": "int",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "auto_increment",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "movimiento_id": {
+                    "orden": 2,
+                    "tipo": "int",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "lote_id": {
+                    "orden": 3,
+                    "tipo": "int",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "cantidad": {
+                    "orden": 4,
+                    "tipo": "int",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "Negativa = salida del lote; positiva = entrada o devolucion al lote",
+                    "generada": false
+                },
+                "created_at": {
+                    "orden": 5,
+                    "tipo": "datetime",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "expr",
+                        "v": "CURRENT_TIMESTAMP"
+                    },
+                    "extra": "DEFAULT_GENERATED",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                }
+            },
+            "indices": {
+                "idx_mml_lote": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "lote_id",
+                            "sub": null
+                        }
+                    ]
+                },
+                "idx_mml_movimiento": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "movimiento_id",
+                            "sub": null
+                        }
+                    ]
+                },
+                "PRIMARY": {
+                    "unico": true,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "id",
                             "sub": null
                         }
                     ]
@@ -28916,6 +29489,42 @@
                     },
                     "extra": "DEFAULT_GENERATED on update CURRENT_TIMESTAMP",
                     "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "autor_medico_id": {
+                    "orden": 10,
+                    "tipo": "int",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "creado_por_nombre": {
+                    "orden": 11,
+                    "tipo": "varchar(150)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_general_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "actualizado_por_nombre": {
+                    "orden": 12,
+                    "tipo": "varchar(150)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_general_ci",
                     "comentario": "",
                     "generada": false
                 }
