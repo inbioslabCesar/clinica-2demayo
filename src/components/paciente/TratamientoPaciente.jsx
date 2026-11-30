@@ -1,8 +1,28 @@
 import React from "react";
 import SelectorMedicamentosReceta from "../comunes/SelectorMedicamentosReceta";
 import SelectorRecomendacionesProtocolos from "../comunes/SelectorRecomendacionesProtocolos";
+import { convertirHtmlWordATexto, insertarEnSeleccion } from "../../utils/pegadoWord";
 
 export default function TratamientoPaciente({ receta, setReceta, tratamiento, setTratamiento, recomendaciones, setRecomendaciones, sugerenciasReceta, consultaId }) {
+  // Pegado desde Word: se conserva la sangría y la posición de los marcadores (el texto plano del portapapeles no las trae).
+  // Si el contenido no es de Word, se deja el pegado normal del navegador.
+  const pegarRecomendaciones = (e) => {
+    let texto = null;
+    try {
+      texto = convertirHtmlWordATexto(e.clipboardData?.getData("text/html"));
+    } catch {
+      texto = null;
+    }
+    if (texto === null) return;
+    e.preventDefault();
+    const cuadro = e.currentTarget;
+    const { texto: nuevo, cursor } = insertarEnSeleccion(recomendaciones || "", cuadro.selectionStart, cuadro.selectionEnd, texto);
+    setRecomendaciones(nuevo);
+    requestAnimationFrame(() => {
+      cuadro.selectionStart = cuadro.selectionEnd = cursor;
+    });
+  };
+
   return (
     <>
       <div className="mb-2 mt-4 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2">
@@ -38,6 +58,7 @@ export default function TratamientoPaciente({ receta, setReceta, tratamiento, se
           placeholder="Indicaciones adicionales generales para el paciente"
           value={recomendaciones || ""}
           onChange={e => setRecomendaciones(e.target.value)}
+          onPaste={pegarRecomendaciones}
         />
       </div>
     </>

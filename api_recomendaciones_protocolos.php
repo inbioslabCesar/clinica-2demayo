@@ -26,6 +26,13 @@ function rcp_lower($txt) {
     return RecetaProtocolos::minusculas($txt);
 }
 
+/** Quita las líneas en blanco del inicio y los espacios del final, sin tocar la sangría de la primera línea con texto. */
+function rcp_recortar_texto($txt) {
+    $txt = str_replace(["\r\n", "\r"], "\n", (string)$txt);
+    $txt = preg_replace('/\A(?:[ \t\x{00A0}]*\n)+/u', '', $txt) ?? $txt;
+    return rtrim($txt);
+}
+
 function rcp_ensure_table($conn) {
     $sql = "CREATE TABLE IF NOT EXISTS recomendaciones_protocolos (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -217,7 +224,7 @@ if ($method === 'GET') {
         $rows[] = [
             'id' => (int)($row['id'] ?? 0),
             'nombre' => (string)($row['nombre'] ?? ''),
-            'contenido' => trim((string)($row['contenido_texto'] ?? '')),
+            'contenido' => rcp_recortar_texto((string)($row['contenido_texto'] ?? '')),
             'especialidad' => (string)($row['especialidad'] ?? ''),
             'medico_id' => isset($row['medico_id']) ? (int)$row['medico_id'] : null,
             'alcance' => RecetaProtocolos::alcance($row['medico_id'] ?? null, $row['especialidad'] ?? ''),
@@ -268,9 +275,10 @@ if ($method === 'POST') {
     }
 
     $nombre = trim((string)($body['nombre'] ?? ''));
-    $contenido = trim((string)($body['contenido'] ?? ''));
+    // Se conserva la sangría de la primera línea (pegado desde Word): solo se quitan líneas en blanco al inicio y espacios al final.
+    $contenido = rcp_recortar_texto((string)($body['contenido'] ?? ''));
     if ($nombre === '') rcp_responder(400, ['success' => false, 'error' => 'Nombre de protocolo requerido']);
-    if ($contenido === '') rcp_responder(400, ['success' => false, 'error' => 'Contenido de recomendacion requerido']);
+    if (trim($contenido) === '') rcp_responder(400, ['success' => false, 'error' => 'Contenido de recomendacion requerido']);
     $nombre = function_exists('mb_substr') ? mb_substr($nombre, 0, 150, 'UTF-8') : substr($nombre, 0, 150);
 
     if ($action === 'update') {
