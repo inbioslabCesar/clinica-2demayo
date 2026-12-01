@@ -160,7 +160,7 @@ try {
             if ($servicio_tipo === 'procedimiento' || $servicio_tipo === 'procedimientos') {
                 $tarifa_id = $detalleServicio['servicio_id'] ?? null;
                 if ($tarifa_id) {
-                    $stmt_tar = $conn->prepare("SELECT * FROM tarifas WHERE id = ? AND activo = 1 LIMIT 1");
+                    $stmt_tar = $conn->prepare("SELECT * FROM tarifas WHERE id = ? LIMIT 1");
                     $stmt_tar->bind_param('i', $tarifa_id);
                     $stmt_tar->execute();
                     $tarifa = $stmt_tar->get_result()->fetch_assoc();
@@ -168,7 +168,7 @@ try {
             } else {
                 $tarifa_id = $detalleServicio['servicio_id'] ?? null;
                 if ($tarifa_id) {
-                    $stmt_tar = $conn->prepare("SELECT * FROM tarifas WHERE id = ? AND activo = 1 LIMIT 1");
+                    $stmt_tar = $conn->prepare("SELECT * FROM tarifas WHERE id = ? LIMIT 1");
                     $stmt_tar->bind_param('i', $tarifa_id);
                     $stmt_tar->execute();
                     $tarifa = $stmt_tar->get_result()->fetch_assoc();

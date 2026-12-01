@@ -3550,7 +3550,7 @@ class CobroModule
                                     }
                                 }
                                 if (!$tarifa) {
-                                    $stmt_tarifa = $conn->prepare("SELECT * FROM tarifas WHERE id = ? AND activo = 1 LIMIT 1");
+                                    $stmt_tarifa = $conn->prepare("SELECT * FROM tarifas WHERE id = ? LIMIT 1");
                                     $stmt_tarifa->bind_param("i", $tarifa_id);
                                     $stmt_tarifa->execute();
                                     $tarifa = $stmt_tarifa->get_result()->fetch_assoc();
