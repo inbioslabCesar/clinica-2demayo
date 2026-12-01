@@ -3414,6 +3414,7 @@ function HistoriaClinicaPage() {
               hc={hc}
               setHc={setHc}
               templateSections={hcTemplateMeta?.sections || {}}
+              readOnly={readOnly}
             />
           </div>
           {/* Laboratorio y Apoyo Diagnóstico */}

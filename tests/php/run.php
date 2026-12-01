@@ -2478,6 +2478,85 @@ prueba('candado de tarifas (BD): no se desactiva una tarifa usada por paquetes a
     }
 }, true);
 
+prueba('HC femcare (BD): el SQL de campos obstétricos agrega Total de gestas, G5-G12, EG y FPP en su lugar, es idempotente, no toca otras secciones y se revierte exacto', function () {
+    global $mysqli, $root;
+    $original = trim(file_get_contents($root . '/tests/php/support/hc_template_ginecologia_femcare.json'));
+    $clinica = 'PHPTEST_HC_FEMCARE';
+    $limpiar = static function () use ($mysqli, $clinica) {
+        $mysqli->query("DELETE FROM hc_templates WHERE clinic_key = '$clinica'");
+        if ($mysqli->query("SHOW TABLES LIKE 'hc_templates_respaldo'")->num_rows > 0) {
+            $mysqli->query("DELETE FROM hc_templates_respaldo WHERE clinic_key = '$clinica'");
+        }
+    };
+    // Ejecuta un script de sql/2026-12-01 apuntando a la clínica de prueba y devuelve la última fila del último SELECT.
+    $ejecutar = static function (string $archivo) use ($mysqli, $root, $clinica) {
+        $sql = file_get_contents($root . '/sql/2026-12-01/' . $archivo);
+        $sql = str_replace("SET @clinic_key  = 'femcare';", "SET @clinic_key  = '$clinica';", $sql);
+        verdadero(strpos($sql, $clinica) !== false, "$archivo debe tener la clínica configurable");
+        $ultima = null;
+        if ($mysqli->multi_query($sql)) {
+            do {
+                if ($res = $mysqli->store_result()) {
+                    $fila = $res->fetch_assoc();
+                    if ($fila !== null) $ultima = $fila;
+                    $res->free();
+                }
+            } while ($mysqli->more_results() && $mysqli->next_result());
+        }
+        if ($mysqli->errno) throw new RuntimeException("$archivo: " . $mysqli->error);
+        return $ultima;
+    };
+    $leer = static function () use ($mysqli, $clinica) {
+        return $mysqli->query("SELECT schema_json FROM hc_templates WHERE template_id = 'ginecologia' AND clinic_key = '$clinica'")->fetch_assoc()['schema_json'];
+    };
+    $limpiar();
+    try {
+        $st = $mysqli->prepare("INSERT INTO hc_templates (template_id, version, nombre, schema_version, source, clinic_key, schema_json, activo) VALUES ('ginecologia', '2026.04.01', 'PHPTEST Ginecologia', '2.0', 'clinica_override', ?, ?, 1)");
+        $st->bind_param('ss', $clinica, $original);
+        $st->execute();
+        $st->close();
+
+        // 1) Aplicar
+        iguales(1, (int)$ejecutar('001_data_femcare_hc_campos_obstetricos.sql')['filas_modificadas'], 'la primera vez modifica 1 fila');
+        $nuevo = $leer();
+        $d = json_decode($nuevo, true);
+        verdadero(is_array($d), 'el JSON resultante es válido');
+        $esperado = ['g', 'p', 'gestas_total', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9', 'g10', 'g11', 'g12', 'fur', 'rc', 'eg', 'fpp', 'mac', 'pap', 'irs', 'nps',
+            'antecedentes_personales', 'antecedentes_quirurgicos', 'antecedentes_alergicos', 'antecedentes_familiares', 'motivo_de_consulta'];
+        iguales($esperado, array_keys($d['sections']['g_obst']), 'orden de los campos en G Obst (EG y FPP junto a FUR y Rc)');
+        iguales(28, count($d['sections']['g_obst']));
+        iguales(['number', 'Total de gestas', true], [$d['sections']['g_obst']['gestas_total']['type'], $d['sections']['g_obst']['gestas_total']['label'], $d['sections']['g_obst']['gestas_total']['break_after']]);
+        iguales(false, $d['sections']['g_obst']['p']['break_after'], 'P deja de cortar la línea');
+        iguales(['EG', 'FPP'], [$d['sections']['g_obst']['eg']['label'], $d['sections']['g_obst']['fpp']['label']]);
+        $o = json_decode($original, true);
+        foreach (['al_examen_fisico', 'descripciones', 'procedimientos_medicos'] as $sec) iguales($o['sections'][$sec], $d['sections'][$sec], "la sección $sec no cambia");
+        foreach (['g', 'g1', 'g2', 'g3', 'g4', 'fur', 'rc', 'mac', 'pap', 'irs', 'nps', 'motivo_de_consulta'] as $k) iguales($o['sections']['g_obst'][$k], $d['sections']['g_obst'][$k], "el campo $k no cambia");
+
+        // 2) Idempotente
+        iguales(0, (int)$ejecutar('001_data_femcare_hc_campos_obstetricos.sql')['filas_modificadas'], 'la segunda vez no modifica nada');
+        iguales($nuevo, $leer(), 'el texto queda igual tras repetir');
+        iguales(1, (int)$mysqli->query("SELECT COUNT(*) n FROM hc_templates_respaldo WHERE clinic_key = '$clinica'")->fetch_assoc()['n'], 'un solo respaldo');
+
+        // 3) Verificación
+        $v = $ejecutar('002_verify_hc_campos_obstetricos.sql');
+        iguales([1, 28, 1, 1, 1, 1, 1, 1, 1, 1, 1], [(int)$v['json_valido'], (int)$v['campos_g_obst'], (int)$v['tiene_total_gestas'], (int)$v['tiene_g5_a_g12'], (int)$v['tiene_eg'], (int)$v['tiene_fpp'], (int)$v['eg_junto_a_rc'], (int)$v['orden_ok'], (int)$v['veces_eg'], (int)$v['veces_fpp'], (int)$v['veces_total_gestas']], 'la verificación da lo esperado');
+
+        // 4) Reversa exacta
+        iguales(1, (int)$ejecutar('003_rollback_hc_campos_obstetricos.sql')['filas_revertidas']);
+        iguales($original, $leer(), 'la reversa devuelve el texto original idéntico');
+        iguales(0, (int)$ejecutar('003_rollback_hc_campos_obstetricos.sql')['filas_revertidas'], 'la reversa también es idempotente');
+
+        // 5) Si el texto de la plantilla ya no coincide con los anclajes, no toca nada
+        $distinto = str_replace('"rc":{"type":"text","width":"quarter"', '"rc":{"type":"text","width":"half"', $original);
+        verdadero($distinto !== $original, 'preparar plantilla editada');
+        $mysqli->query("UPDATE hc_templates SET schema_json = '" . $mysqli->real_escape_string($distinto) . "' WHERE clinic_key = '$clinica'");
+        iguales(0, (int)$ejecutar('001_data_femcare_hc_campos_obstetricos.sql')['filas_modificadas'], 'si la plantilla fue editada (anclaje distinto) no modifica nada');
+        iguales($distinto, $leer(), 'y la deja intacta');
+    } finally {
+        $limpiar();
+    }
+}, true);
+
 $bd = null;
 if ($conBd) {
     ob_start();
