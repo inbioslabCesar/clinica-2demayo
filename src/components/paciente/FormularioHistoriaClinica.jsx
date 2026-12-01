@@ -1,4 +1,7 @@
 
+import { useState } from "react";
+import { gestaExtraVisibleHasta, ordinalGestaExtra, siguienteGestaExtra } from "../../utils/gestasExtra";
+
 // Fields handled by dedicated sections elsewhere on the HC page — skip them here.
 const EXCLUDED_FIELDS = new Set(["tratamiento", "receta", "diagnosticos", "template"]);
 const EXCLUDED_SECTIONS = new Set(["plan", "tratamiento", "receta"]);
@@ -73,7 +76,9 @@ function formatFieldLabel(fieldKey, explicitLabel = "") {
     .join(" ");
 }
 
-export default function FormularioHistoriaClinica({ hc, setHc, templateSections = {} }) {
+export default function FormularioHistoriaClinica({ hc, setHc, templateSections = {}, readOnly = false }) {
+  // Mayor gesta extra (G5, G6 ...) que el médico agregó con el botón, por sección.
+  const [gestaAgregada, setGestaAgregada] = useState({});
   const effectiveSections =
     Object.keys(templateSections || {}).length > 0 ? templateSections : DEFAULT_TEMPLATE_SECTIONS;
 
@@ -98,13 +103,42 @@ export default function FormularioHistoriaClinica({ hc, setHc, templateSections 
 
   return (
     <>
-      {renderableSections.map(({ sectionKey, fields }) => (
+      {renderableSections.map(({ sectionKey, fields }) => {
+        // Gestas extra (g5..): solo se muestran cuando hacen falta (ver utils/gestasExtra.js).
+        const ordinales = fields.map(({ fieldKey }) => ordinalGestaExtra(fieldKey)).filter((n) => n > 0);
+        const visibleHasta = gestaExtraVisibleHasta(ordinales, hc, {
+          agregadoManual: gestaAgregada[sectionKey] || 0,
+          soloLectura: readOnly,
+        });
+        const ultimaVisible = ordinales.filter((n) => n <= visibleHasta).sort((a, b) => a - b).pop() || 0;
+        const siguiente = siguienteGestaExtra(ordinales, visibleHasta);
+        const campoSiguiente = siguiente > 0 ? fields.find(({ fieldKey }) => ordinalGestaExtra(fieldKey) === siguiente) : null;
+        const botonAgregarGesta = campoSiguiente && !readOnly ? (
+          <div key={`${sectionKey}_agregar_gesta`} className="col-span-12">
+            <button
+              type="button"
+              onClick={() => setGestaAgregada((current) => ({ ...current, [sectionKey]: siguiente }))}
+              className="rounded border border-violet-300 bg-white px-2 py-1 text-xs font-semibold text-violet-700 hover:bg-violet-50"
+            >
+              + Agregar gesta {formatFieldLabel(campoSiguiente.fieldKey, campoSiguiente.meta.label)}
+            </button>
+          </div>
+        ) : null;
+
+        return (
         <div key={sectionKey}>
           <div className="mb-2 mt-4 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2">
             <h3 className="text-lg font-bold text-violet-900">{formatFieldLabel(sectionKey)}</h3>
           </div>
           <div className="mb-3 grid grid-cols-12 gap-2">
             {fields.flatMap(({ fieldKey, meta }) => {
+              const ordinalExtra = ordinalGestaExtra(fieldKey);
+              const extraVacia = ordinalExtra > 0 && String(hc?.[fieldKey] ?? "").trim() === "";
+              if (ordinalExtra > 0 && (ordinalExtra > visibleHasta || (readOnly && extraVacia))) {
+                // Gesta extra oculta. Si todavía no se ve ninguna, el botón va donde empezarían.
+                return ordinalExtra === siguiente && ultimaVisible === 0 && botonAgregarGesta ? [botonAgregarGesta] : [];
+              }
+
               const nodes = [
                 <div key={fieldKey} className={widthToClass(meta.width)}>
                 <label className="block font-semibold mb-1 text-sm">
@@ -161,11 +195,18 @@ export default function FormularioHistoriaClinica({ hc, setHc, templateSections 
                 nodes.push(<div key={`${fieldKey}_break`} className="col-span-12 h-0" />);
               }
 
+              // Tras la última gesta extra visible: salto de línea y botón para agregar la siguiente.
+              if (ordinalExtra > 0 && ordinalExtra === ultimaVisible) {
+                if (!meta.breakAfter) nodes.push(<div key={`${fieldKey}_break_extra`} className="col-span-12 h-0" />);
+                if (botonAgregarGesta) nodes.push(botonAgregarGesta);
+              }
+
               return nodes;
             })}
           </div>
         </div>
-      ))}
+        );
+      })}
     </>
   );
 }
