@@ -1274,7 +1274,7 @@ export default function CotizarEcografiaPage() {
                         </label>
                         <label className="text-xs text-slate-700 flex flex-col gap-1">
                           Hora programada
-                          {isModeFree ? (
+                          {(isModeFree || medicoId <= 0) ? (
                             <input
                               type="time"
                               value={programacion.hora || ''}

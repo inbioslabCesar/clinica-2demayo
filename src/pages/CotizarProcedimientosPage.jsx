@@ -1023,7 +1023,7 @@ export default function CotizarProcedimientosPage() {
                         </label>
                         <label className="flex flex-col gap-1">
                           <span className="text-xs font-semibold text-gray-600">Hora programada</span>
-                          {isModeFree ? (
+                          {(isModeFree || medicoId <= 0) ? (
                             <input
                               type="time"
                               value={programacion.hora_programada}
