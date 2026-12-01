@@ -6,6 +6,8 @@ import { BASE_URL, fetchConfigSingleton, getCachedAgendaProgramacionModo } from 
 import { useQuoteCart } from "../context/QuoteCartContext";
 import { aplicarExclusionConsultaDelCarrito, aplicarSugerenciaEnDetalles, buildAgendaGuardEntriesFromDetalles, detectarCruceConCarrito, secuenciarDetallesPacienteSinCruce, validarAgendaAntesDeCotizar } from "../utils/agendaGuardCotizacion";
 import { getMedicoAccentColor, getMedicoSoftColor } from "../utils/medicoAccent";
+import useMedicoPorTarifaGeneral from "../hooks/useMedicoPorTarifaGeneral";
+import SelectorMedicoTarifaGeneral from "../components/cotizacion/SelectorMedicoTarifaGeneral";
 import { getReferenceHorarioFromCart, suggestNextHorarioFromCart } from "../utils/cartScheduling";
 import useAgendaAvailabilityByTargets from "../hooks/useAgendaAvailabilityByTargets";
 import useSubmitGuard from "../hooks/useSubmitGuard";
@@ -18,7 +20,7 @@ export default function CotizarProcedimientosPage() {
   const { pacienteId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const [procedimientos, setProcedimientos] = useState([]);
+  const [procedimientosBase, setProcedimientos] = useState([]);
   const [seleccionados, setSeleccionados] = useState([]);
   const [cantidades, setCantidades] = useState({});
   const [mensaje, setMensaje] = useState("");
@@ -29,6 +31,7 @@ export default function CotizarProcedimientosPage() {
   const [cotizacionDetallesOriginales, setCotizacionDetallesOriginales] = useState([]);
   const [programacionConsultaCotizacion, setProgramacionConsultaCotizacion] = useState(null); // {consultaId, fecha, hora}
   const [medicos, setMedicos] = useState([]);
+  const { tarifas: procedimientos, elegirMedico } = useMedicoPorTarifaGeneral(procedimientosBase, cotizacionDetallesOriginales, "procedimientos");
   const [programacionPorProcedimiento, setProgramacionPorProcedimiento] = useState({});
   const [manualProgramacionByProcedimiento, setManualProgramacionByProcedimiento] = useState({});
   const [agendaProgramacionModo, setAgendaProgramacionModo] = useState(() => getCachedAgendaProgramacionModo());
@@ -929,6 +932,7 @@ export default function CotizarProcedimientosPage() {
                             </span>
                           );
                         })()}
+                        <SelectorMedicoTarifaGeneral tarifa={proc} medicos={medicos} onChange={elegirMedico} opcional />
                       </div>
                       <div className="min-w-[110px] text-right">
                         <div className="font-bold text-green-700 text-lg leading-none">S/ {Number(proc.precio_particular || 0).toFixed(2)}</div>
@@ -1019,7 +1023,7 @@ export default function CotizarProcedimientosPage() {
                         </label>
                         <label className="flex flex-col gap-1">
                           <span className="text-xs font-semibold text-gray-600">Hora programada</span>
-                          {isModeFree ? (
+                          {(isModeFree || medicoId <= 0) ? (
                             <input
                               type="time"
                               value={programacion.hora_programada}

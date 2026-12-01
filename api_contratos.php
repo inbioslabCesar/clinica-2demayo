@@ -2728,12 +2728,14 @@ try {
                     : "NULL AS medico_id, NULL AS medico_nombre, NULL AS medico_apellido,";
                 $joinMedico = $hasMedicoId ? "LEFT JOIN medicos m ON m.id = t.medico_id" : "LEFT JOIN medicos m ON 1 = 0";
 
+                require_once __DIR__ . '/modules/FusionTarifasModule.php';
+                FusionTarifasModule::ensureColumna($conn);
                 $sql = "SELECT t.id, t.descripcion, t.precio_particular,
                                {$selectMedico}
                                t.servicio_tipo
                         FROM tarifas t
                         {$joinMedico}
-                    WHERE t.activo = 1 AND {$whereTipo} {$whereExtra}
+                    WHERE t.activo = 1 AND t.fusionada_en IS NULL AND {$whereTipo} {$whereExtra}
                         ORDER BY t.descripcion ASC
                         LIMIT ?";
                 $types .= 'i';

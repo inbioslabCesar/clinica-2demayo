@@ -3079,7 +3079,9 @@ if ($method === 'POST' || $method === 'PUT') {
         $tarifaPrecio = 0.0;
         $tarifaDesc   = 'Consulta médica';
 
-        $stmtTar = $conn->prepare('SELECT id, precio_particular, descripcion FROM tarifas WHERE servicio_tipo = "consulta" AND activo = 1 AND medico_id = ? ORDER BY id DESC LIMIT 1');
+        require_once __DIR__ . '/modules/FusionTarifasModule.php';
+        FusionTarifasModule::ensureColumna($conn);
+        $stmtTar = $conn->prepare('SELECT id, precio_particular, descripcion FROM tarifas WHERE servicio_tipo = "consulta" AND activo = 1 AND fusionada_en IS NULL AND medico_id = ? ORDER BY id DESC LIMIT 1');
         if ($stmtTar) {
             $stmtTar->bind_param('i', $medicoId);
             $stmtTar->execute();

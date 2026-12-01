@@ -3039,6 +3039,9 @@ function expandir_detalles_paquetes_cotizacion($detalles) {
         'normalizar_tipo_servicio_cotizacion',
         static function (array $item) use ($conn): array {
             return PaqueteComercialModule::tarifa($conn, $item);
+        },
+        static function (array $comp, array $tarifa) use ($conn): ?float {
+            return PaqueteComercialModule::repartoMedico($conn, $comp, $tarifa);
         }
     );
 }

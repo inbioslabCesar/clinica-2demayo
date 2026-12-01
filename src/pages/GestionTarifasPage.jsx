@@ -1,11 +1,13 @@
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { BASE_URL } from "../config/config";
 import Swal from "sweetalert2";
 import TarifasTable from "../components/tarifas/TarifasTable";
 import TarifaModal from "../components/tarifas/TarifaModal";
 import Paginacion from "../components/comunes/Paginacion";
 import FiltrosTarifas from "../components/tarifas/FiltrosTarifas";
+import FusionTarifasModal from "../components/tarifas/FusionTarifasModal";
+import useUsuarioLogueado from "../hooks/useUsuarioLogueado";
 import { useTarifasMedicos } from "../hooks/useTarifasMedicos";
 import { usePaginacion } from "../hooks/usePaginacion";
 import { useFiltrosTarifas } from "../hooks/useFiltrosTarifas";
@@ -34,6 +36,9 @@ function normalizarTextoBusqueda(value) {
 
 function GestionTarifasPage() {
   // Hooks personalizados
+  const usuarioSesion = useUsuarioLogueado();
+  const esAdministrador = usuarioSesion?.rol === "administrador";
+  const [mostrarFusion, setMostrarFusion] = useState(false);
   const { tarifas, medicos, loading, cargarTarifas } = useTarifasMedicos();
   const {
     filtroMedico,
@@ -165,12 +170,23 @@ function GestionTarifasPage() {
     <div className="container mx-auto p-6">
       <div className="flex justify-between items-center mb-6">
         <h1 className="text-3xl font-bold text-blue-800">💰 Gestión de Tarifas</h1>
-        <button
-          onClick={() => abrirModal()}
-          className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 font-medium"
-        >
-          ➕ Nueva Tarifa
-        </button>
+        <div className="flex gap-2">
+          {esAdministrador && (
+            <button
+              onClick={() => setMostrarFusion(true)}
+              className="bg-white text-blue-700 border border-blue-300 px-4 py-2 rounded-lg hover:bg-blue-50 font-medium"
+              title="Unir tarifas repetidas por médico en una sola tarifa general"
+            >
+              🧩 Fusionar duplicadas
+            </button>
+          )}
+          <button
+            onClick={() => abrirModal()}
+            className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 font-medium"
+          >
+            ➕ Nueva Tarifa
+          </button>
+        </div>
       </div>
       <FiltrosTarifas
         filtroServicio={filtroServicio}
@@ -200,6 +216,7 @@ function GestionTarifasPage() {
         eliminarTarifa={eliminarTarifa}
         medicos={medicos}
       />
+      <FusionTarifasModal abierto={mostrarFusion} onClose={() => setMostrarFusion(false)} onCambio={cargarTarifas} />
       <TarifaModal
         mostrar={mostrarModal}
         cerrarModal={cerrarModal}

@@ -28,6 +28,7 @@ function permisosPermitidosRecepcion() {
         'ver_plantillas_hc',
         'ver_plantillas_imagen',
         'informar_imagenologia',
+        'asignar_medico_servicios',
         'ver_tema',
         'ver_reabrir_caja',
         'anular_eliminar_atenciones',

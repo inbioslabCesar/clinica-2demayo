@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { authFetch } from '../../utils/apiClient';
+import ReglasRepartoMedico from './ReglasRepartoMedico';
 
 const MedicoFormModal = ({ 
   isOpen, 
@@ -552,8 +553,17 @@ const MedicoFormModal = ({
                     />
                   </div>
                 </div>
+
+                {isEditMode && formData.id && String(formData.modalidad_pago || 'acto') === 'acto' && (
+                  <ReglasRepartoMedico medicoId={formData.id} />
+                )}
+                {String(formData.modalidad_pago || 'acto') === 'hora' && (
+                  <p className="text-xs text-gray-600 rounded-lg bg-gray-50 border border-gray-200 px-3 py-2">
+                    Pago por hora: el médico no genera honorario por acto. Todo el ingreso de sus servicios es de la clínica y se le paga por sus horas.
+                  </p>
+                )}
               </div>
-              
+
               {/* Sección: Firma Digital */}
               <div className="space-y-4">
                 <div className="flex items-center gap-2 mb-4">

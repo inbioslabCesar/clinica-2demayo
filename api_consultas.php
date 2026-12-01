@@ -882,6 +882,25 @@ function consultas_servicios_habilitados_medico($conn, $medicoId) {
         $stmt->close();
     }
 
+    // Con tarifas generales el médico ya no tiene una tarifa propia por servicio: su habilitación se ve en sus reglas de reparto.
+    require_once __DIR__ . '/modules/ReglaRepartoMedicoModule.php';
+    ReglaRepartoMedicoModule::ensureTable($conn);
+    $stmtReglas = $conn->prepare("SELECT DISTINCT LOWER(TRIM(COALESCE(NULLIF(r.servicio_tipo, ''), t.servicio_tipo))) AS servicio_tipo
+        FROM medico_reglas_reparto r LEFT JOIN tarifas t ON t.id = r.tarifa_id AND r.tarifa_id > 0
+        WHERE r.activo = 1 AND r.medico_id = ?");
+    if ($stmtReglas) {
+        $stmtReglas->bind_param('i', $medicoId);
+        $stmtReglas->execute();
+        $resReglas = $stmtReglas->get_result();
+        while ($row = $resReglas->fetch_assoc()) {
+            $tipo = consultas_normalizar_servicio_tipo($row['servicio_tipo'] ?? '');
+            if ($tipo !== '' && consultas_es_servicio_clinico_panel_medico($tipo)) {
+                $servicios[$tipo] = true;
+            }
+        }
+        $stmtReglas->close();
+    }
+
     // Consulta suele ser parte del flujo clínico base del médico.
     $servicios['consulta'] = true;
 
@@ -1679,7 +1698,10 @@ function obtener_tarifa_consulta_para_medico($conn, $medicoId) {
         return null;
     }
 
-    $stmt = $conn->prepare('SELECT id, descripcion, precio_particular FROM tarifas WHERE servicio_tipo = "consulta" AND activo = 1 AND medico_id = ? ORDER BY id DESC LIMIT 1');
+    require_once __DIR__ . '/modules/FusionTarifasModule.php';
+    FusionTarifasModule::ensureColumna($conn);
+    // Una tarifa de consulta fusionada en la general queda oculta: se usa la general (mismo precio, reparto por regla del médico).
+    $stmt = $conn->prepare('SELECT id, descripcion, precio_particular FROM tarifas WHERE servicio_tipo = "consulta" AND activo = 1 AND fusionada_en IS NULL AND medico_id = ? ORDER BY id DESC LIMIT 1');
     if ($stmt) {
         $stmt->bind_param('i', $medicoId);
         $stmt->execute();

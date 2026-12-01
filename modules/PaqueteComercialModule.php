@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/ReglaRepartoMedicoModule.php';
+
 class PaqueteComercialModule
 {
     public static function snapshot(array $detalle): array
@@ -110,7 +112,36 @@ class PaqueteComercialModule
             * min(100, max(0, (float)($tarifa['porcentaje_medico'] ?? 0))) / 100, 2);
     }
 
-    public static function expandir(array $detalles, callable $normalizarTipo, callable $resolverTarifa): array
+    /**
+     * Honorario del médico de un componente según las reglas de reparto de SU ficha (medico_reglas_reparto).
+     *  - Médico pagado por hora: 0, sea cual sea el modo del componente (no lleva nada por acto).
+     *  - Modo 'usar_configuracion_medico': aplica la regla del médico (servicio > tipo > general) sobre el precio de lista.
+     *  - Montos o porcentajes escritos en el paquete (explícitos) se respetan tal cual.
+     * Devuelve null cuando no hay nada que cambiar (se usa el honorario habitual: paquete o tarifario).
+     */
+    public static function repartoMedico(mysqli $conn, array $comp, array $tarifa): ?float
+    {
+        $medicoId = (int)($comp['medico_id'] ?? 0);
+        if ($medicoId <= 0) return null;
+        if (ReglaRepartoMedicoModule::medicoEsPorHora($conn, $medicoId)) return 0.0;
+
+        $regla = $comp['honorario_regla'] ?? [];
+        $modo = is_array($regla) ? ($regla['modo_honorario'] ?? 'usar_configuracion_medico') : 'usar_configuracion_medico';
+        if ($modo !== 'usar_configuracion_medico') return null;
+
+        $tipo = strtolower(trim((string)($comp['servicio_tipo'] ?? '')));
+        if ($tipo === 'procedimiento') $tipo = 'procedimientos';
+        if ($tipo === 'rayos_x' || $tipo === 'rayos x') $tipo = 'rayosx';
+
+        $reglaMedico = ReglaRepartoMedicoModule::resolverRegla($conn, $medicoId, (int)($tarifa['id'] ?? 0), $tipo);
+        if (!$reglaMedico) return null;
+
+        $cantidad = max(1, (int)($comp['cantidad'] ?? 1));
+        $reparto = ReglaRepartoMedicoModule::calcular($reglaMedico, (float)($comp['subtotal_referencial'] ?? 0), $cantidad);
+        return $reparto ? (float)$reparto['monto_medico'] : null;
+    }
+
+    public static function expandir(array $detalles, callable $normalizarTipo, callable $resolverTarifa, ?callable $resolverReparto = null): array
     {
         $out = [];
         foreach ($detalles as $detalle) {
@@ -155,6 +186,15 @@ class PaqueteComercialModule
                 $cantidad = max(1, (int)($comp['cantidad'] ?? 1));
                 $comp['servicio_tipo'] = $itemTipo;
                 $comp['servicio_id'] = (int)($comp['servicio_id'] ?? $comp['source_id'] ?? 0);
+                // Componente cuyo médico se elige al cotizar el paquete: debe llegar con médico.
+                $modoMedico = (string)($comp['medico_modo'] ?? '');
+                if ($modoMedico === 'paquete'
+                    && in_array($itemTipo, ['consulta', 'ecografia', 'rayosx', 'procedimiento', 'operacion', 'tomografia'], true)
+                    && (int)($comp['medico_id'] ?? 0) <= 0) {
+                    throw new InvalidArgumentException(
+                        'Selecciona el médico del paquete para: ' . trim((string)($comp['descripcion'] ?? $comp['descripcion_snapshot'] ?? $itemTipo))
+                    );
+                }
                 $comp['descripcion'] = (string)($comp['descripcion'] ?? $comp['descripcion_snapshot'] ?? '');
                 $comp['cantidad'] = $cantidad * $cantidadPaquete;
                 $comp['subtotal_referencial'] = round((float)($comp['precio_lista_snapshot'] ?? $comp['precio_unitario'] ?? 0) * $comp['cantidad'], 2);
@@ -162,6 +202,10 @@ class PaqueteComercialModule
                     ? $resolverTarifa($comp) : [];
                 if ($comp['servicio_id'] <= 0 && !empty($tarifa['id'])) $comp['servicio_id'] = (int)$tarifa['id'];
                 $monto = empty($tarifa) ? 0.0 : self::honorario($comp, $tarifa);
+                if (!empty($tarifa) && $resolverReparto !== null) {
+                    $montoMedico = $resolverReparto($comp, $tarifa);
+                    if ($montoMedico !== null) $monto = round(max(0.0, (float)$montoMedico), 2);
+                }
                 $totalHonorarios += $monto;
                 if (!empty($tarifa) && self::tieneHonorarioExplicito($comp)) $honorariosFijos += $monto;
                 if (!empty($tarifa)) $ultimoHonorario = count($items);

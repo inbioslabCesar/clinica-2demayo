@@ -1,4 +1,5 @@
 import { authFetch } from "../../utils/apiClient";
+import { construirTarifasConsulta } from "../../utils/tarifasConsulta";
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { BASE_URL } from "../../config/config";
@@ -372,8 +373,11 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
       if (cancelled) return;
 
       const medicosList = Array.isArray(medicosData?.medicos) ? medicosData.medicos : [];
-      const tarifasConsultaFiltradas = (Array.isArray(tarifasData?.tarifas) ? tarifasData.tarifas : [])
-        .filter(t => t.servicio_tipo === "consulta" && Number(t.activo) === 1 && t.medico_id);
+      // Tarifas propias de cada médico + tarifas generales expandidas en una entrada por médico que puede atender.
+      const tarifasConsultaFiltradas = construirTarifasConsulta(
+        Array.isArray(tarifasData?.tarifas) ? tarifasData.tarifas : [],
+        medicosList.length > 0 ? medicosList : medicosRef.current
+      );
 
       if (medicosList.length > 0) {
         setMedicos(medicosList);

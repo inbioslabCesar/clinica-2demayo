@@ -20,8 +20,9 @@ function MedicoTarifaSelector({
   const esCubierta = (tarifa) =>
     String(coverageByTarifa[Number(tarifa?.id)]?.origen_cobro || "") === "contrato";
 
+  // Una tarifa general se repite (mismo id) para cada médico que puede atender: se distingue también por médico.
   const tarifaSeleccionada = tarifas.find(
-    (t) => Number(t.id) === Number(tarifaId)
+    (t) => Number(t.id) === Number(tarifaId) && (!medicoId || String(t.medico_id) === String(medicoId))
   ) || tarifas.find((t) => String(t.medico_id) === String(medicoId));
 
   const labelSeleccionado = tarifaSeleccionada
@@ -136,7 +137,7 @@ function MedicoTarifaSelector({
               const cubierta = esCubierta(tarifa);
               const precio = Number(tarifa.precio_particular || 0);
               const isSelected = Number(tarifaId) > 0
-                ? Number(tarifa.id) === Number(tarifaId)
+                ? Number(tarifa.id) === Number(tarifaId) && (!medicoId || String(tarifa.medico_id) === String(medicoId))
                 : String(tarifa.medico_id) === String(medicoId);
 
               return (

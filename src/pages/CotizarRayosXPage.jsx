@@ -7,6 +7,8 @@ import { BASE_URL, fetchConfigSingleton, getCachedAgendaProgramacionModo } from 
 import { useQuoteCart } from "../context/QuoteCartContext";
 import { aplicarExclusionConsultaDelCarrito, buildAgendaGuardEntriesFromDetalles, detectarCruceConCarrito, secuenciarDetallesPacienteSinCruce, validarAgendaAntesDeCotizar } from "../utils/agendaGuardCotizacion";
 import { getMedicoAccentColor } from "../utils/medicoAccent";
+import useMedicoPorTarifaGeneral from "../hooks/useMedicoPorTarifaGeneral";
+import SelectorMedicoTarifaGeneral from "../components/cotizacion/SelectorMedicoTarifaGeneral";
 import { getReferenceHorarioFromCart, suggestNextHorarioFromCart } from "../utils/cartScheduling";
 import useAgendaAvailabilityByTargets from "../hooks/useAgendaAvailabilityByTargets";
 import useSubmitGuard from "../hooks/useSubmitGuard";
@@ -33,7 +35,7 @@ export default function CotizarRayosXPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [paciente, setPaciente] = useState(null);
-  const [tarifas, setTarifas] = useState([]);
+  const [tarifasBase, setTarifas] = useState([]);
   const [medicos, setMedicos] = useState([]);
   const [seleccionados, setSeleccionados] = useState([]);
   const [cantidades, setCantidades] = useState({});
@@ -47,6 +49,7 @@ export default function CotizarRayosXPage() {
   const [cajaEstado, setCajaEstado] = useState(null);
   const { saving, run: runGuardedSubmit } = useSubmitGuard("cotizacion");
   const [cotizacionDetallesOriginales, setCotizacionDetallesOriginales] = useState([]);
+  const { tarifas, elegirMedico } = useMedicoPorTarifaGeneral(tarifasBase, cotizacionDetallesOriginales, "rayosx");
   const [programacionConsultaCotizacion, setProgramacionConsultaCotizacion] = useState(null); // {consultaId, fecha, hora}
   const { cart, addItems, replaceCart, clearCart, count: cartCount } = useQuoteCart();
   const pacienteTemporal = location.state?.pacienteTemporal || null;
@@ -1040,6 +1043,7 @@ export default function CotizarRayosXPage() {
                     <div className="flex-1">
                       <div className="font-semibold text-gray-800">{tarifa.descripcion || tarifa.nombre}</div>
                       <div className="text-xs mt-1" style={{ color: medicoColor }}>Doctor: {medicoNombre || "Sin doctor"}</div>
+                      <SelectorMedicoTarifaGeneral tarifa={tarifa} medicos={medicos} onChange={elegirMedico} opcional />
                     </div>
                     <div className="min-w-[110px] text-right">
                       <div className="font-bold text-green-700 text-lg leading-none">S/ {precioMostrar}</div>
@@ -1121,7 +1125,7 @@ export default function CotizarRayosXPage() {
                         </label>
                         <label className="text-xs text-slate-700 flex flex-col gap-1">
                           Hora programada
-                          {isModeFree ? (
+                          {(isModeFree || medicoId <= 0) ? (
                             <input
                               type="time"
                               value={programacion.hora || ''}

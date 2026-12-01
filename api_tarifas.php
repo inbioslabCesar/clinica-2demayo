@@ -2,6 +2,8 @@
 require_once __DIR__ . '/init_api.php'; 
 require_once "config.php";
 require_once "auth_check.php";
+require_once __DIR__ . '/modules/FusionTarifasModule.php';
+require_once __DIR__ . '/modules/ReglaRepartoMedicoModule.php';
 
 function ensure_medicos_profesional_columns_tarifas($conn) {
     $checks = [
@@ -32,9 +34,35 @@ function getTiposServicio() {
     ];
 }
 
+/**
+ * Para las tarifas generales (sin médico) adjunta el reparto configurado en la ficha de cada médico
+ * (medico_reglas_reparto), para mostrarlo en Gestión de Tarifas en lugar de un reparto vacío.
+ */
+function adjuntarReglasMedicos($conn, array &$tarifas): void {
+    $ids = [];
+    foreach ($tarifas as $t) {
+        if (empty($t['medico_id'])) $ids[] = (int)$t['id'];
+    }
+    if (!$ids) return;
+    ReglaRepartoMedicoModule::ensureTable($conn);
+    $in = implode(',', $ids);
+    $res = $conn->query("SELECT r.tarifa_id, r.medico_id, r.modo, r.valor, TRIM(CONCAT(COALESCE(m.nombre,''), ' ', COALESCE(m.apellido,''))) AS medico
+        FROM medico_reglas_reparto r LEFT JOIN medicos m ON m.id = r.medico_id
+        WHERE r.activo = 1 AND r.tarifa_id IN ($in) ORDER BY medico");
+    $mapa = [];
+    while ($res && ($r = $res->fetch_assoc())) {
+        $mapa[(int)$r['tarifa_id']][] = ['medico_id' => (int)$r['medico_id'], 'medico' => $r['medico'], 'modo' => $r['modo'], 'valor' => (float)$r['valor']];
+    }
+    foreach ($tarifas as &$t) {
+        if (empty($t['medico_id'])) $t['reglas_medicos'] = $mapa[(int)$t['id']] ?? [];
+    }
+    unset($t);
+}
+
 function obtenerTarifasServiciosGestionables($conn, $tipo = '') {
     $serviciosGestionables = ['consulta', 'rayosx', 'ecografia', 'operacion', 'procedimientos'];
     $tipo = trim((string)$tipo);
+    FusionTarifasModule::ensureColumna($conn);
 
     $checkColumn = $conn->query("SHOW COLUMNS FROM tarifas LIKE 'medico_id'");
     $hasMedicoId = $checkColumn && $checkColumn->num_rows > 0;
@@ -52,7 +80,7 @@ function obtenerTarifasServiciosGestionables($conn, $tipo = '') {
                   t.porcentaje_medico, t.porcentaje_clinica, t.monto_medico, t.monto_clinica
            FROM tarifas t
            LEFT JOIN medicos m ON t.medico_id = m.id
-           WHERE t.activo = 1 AND t.servicio_tipo IN ($placeholders)"
+           WHERE t.activo = 1 AND t.fusionada_en IS NULL AND t.servicio_tipo IN ($placeholders)"
         : "SELECT t.id, t.servicio_tipo, t.descripcion, t.precio_particular, t.precio_seguro, t.precio_convenio, t.activo,
                   NULL as medico_id,
                   NULL as medico_nombre, NULL as medico_apellido, NULL as medico_especialidad,
@@ -60,7 +88,7 @@ function obtenerTarifasServiciosGestionables($conn, $tipo = '') {
                   NULL as medico_colegio_sigla, NULL as medico_nro_colegiatura,
                   t.porcentaje_medico, t.porcentaje_clinica, t.monto_medico, t.monto_clinica
            FROM tarifas t
-           WHERE t.activo = 1 AND t.servicio_tipo IN ($placeholders)";
+           WHERE t.activo = 1 AND t.fusionada_en IS NULL AND t.servicio_tipo IN ($placeholders)";
 
     if ($tipo !== '' && in_array($tipo, $serviciosGestionables, true)) {
         $sql .= " AND t.servicio_tipo = ?";
@@ -103,6 +131,7 @@ function obtenerTarifasServiciosGestionables($conn, $tipo = '') {
     }
 
     $stmt->close();
+    adjuntarReglasMedicos($conn, $tarifas);
     return $tarifas;
 }
 
@@ -112,6 +141,7 @@ function obtenerTodasLasTarifas($conn) {
     
     // 1. Obtener tarifas de la tabla 'tarifas' (servicios generales y específicos por médico)
     // Verificar si la columna medico_id existe
+    FusionTarifasModule::ensureColumna($conn);
     $checkColumn = $conn->query("SHOW COLUMNS FROM tarifas LIKE 'medico_id'");
     $hasMedicoId = $checkColumn->num_rows > 0;
     
@@ -121,10 +151,10 @@ function obtenerTodasLasTarifas($conn) {
                          m.colegio_sigla as medico_colegio_sigla, m.nro_colegiatura as medico_nro_colegiatura
                   FROM tarifas t 
                   LEFT JOIN medicos m ON t.medico_id = m.id 
-                  WHERE t.activo = 1 
+                  WHERE t.activo = 1 AND t.fusionada_en IS NULL
                   ORDER BY t.servicio_tipo, t.medico_id, t.descripcion";
     } else {
-        $query = "SELECT t.* FROM tarifas t WHERE t.activo = 1 ORDER BY t.servicio_tipo, t.descripcion";
+        $query = "SELECT t.* FROM tarifas t WHERE t.activo = 1 AND t.fusionada_en IS NULL ORDER BY t.servicio_tipo, t.descripcion";
     }
     
     $result = $conn->query($query);

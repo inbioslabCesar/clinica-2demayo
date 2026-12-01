@@ -565,8 +565,10 @@ final class SeguimientoClinico {
 
     /** Tarifa vigente de consulta del médico (o la general si no tiene propia), la misma regla que la próxima cita de la HC. */
     public static function tarifaConsulta(\mysqli $conn, int $medicoId): ?array {
+        require_once __DIR__ . '/FusionTarifasModule.php';
+        \FusionTarifasModule::ensureColumna($conn);
         $consultas = [
-            ['SELECT id, precio_particular, descripcion FROM tarifas WHERE medico_id = ? AND servicio_tipo = "consulta" AND activo = 1 ORDER BY id DESC LIMIT 1', true],
+            ['SELECT id, precio_particular, descripcion FROM tarifas WHERE medico_id = ? AND servicio_tipo = "consulta" AND activo = 1 AND fusionada_en IS NULL ORDER BY id DESC LIMIT 1', true],
             ['SELECT id, precio_particular, descripcion FROM tarifas WHERE servicio_tipo = "consulta" AND activo = 1 AND (medico_id IS NULL OR medico_id = 0) ORDER BY id DESC LIMIT 1', false],
         ];
         foreach ($consultas as [$sql, $porMedico]) {

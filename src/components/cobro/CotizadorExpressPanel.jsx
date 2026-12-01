@@ -7,6 +7,7 @@ import { BASE_URL, getCachedAgendaSlotMinutes } from "../../config/config";
 import { aplicarExclusionConsultaDelCarrito, detectarCruceConCarrito, secuenciarDetallesPacienteSinCruce, validarAgendaAntesDeCotizar } from "../../utils/agendaGuardCotizacion";
 import { getReferenceHorarioFromCart } from "../../utils/cartScheduling";
 import { getLimaDate, getLimaTime, normalizeHourHm } from "../../utils/dateTime";
+import { itemUsaMedicoPaquete, paqueteConMedico, paqueteUsaMedicoPaquete } from "../../utils/paqueteMedico";
 
 function normalizeServiceType(value) {
   const base = String(value || "").toLowerCase().trim();
@@ -59,6 +60,7 @@ function buildPackageComponents(pkg) {
         tipo_derivacion: String(it?.tipo_derivacion || ""),
         valor_derivacion: Number(it?.valor_derivacion || 0),
         medico_id: Number(it?.medico_id || 0) || null,
+        medico_modo: itemUsaMedicoPaquete(it) ? "paquete" : "fijo",
         honorario_regla: it?.honorario_regla || null,
         paquete_monto_clinica_fijo: montoClinicaFijo > 0 ? Number(montoClinicaFijo.toFixed(2)) : null,
       };
@@ -173,6 +175,7 @@ export default function CotizadorExpressPanel() {
   const { addItems, setPatient, cart } = useQuoteCart();
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState([]);
+  const [profesionales, setProfesionales] = useState([]);
   const [medRows, setMedRows] = useState([]);
   const [loadingMeds, setLoadingMeds] = useState(false);
   const [query, setQuery] = useState("");
@@ -202,9 +205,18 @@ export default function CotizadorExpressPanel() {
       authFetch("api_tarifas.php", { cache: "no-store" }).then((r) => r.json()).catch(() => ({ success: false })),
       authFetch("api_examenes_laboratorio.php?modo=cotizador", { cache: "no-store" }).then((r) => r.json()).catch(() => ({ success: false })),
       authFetch("api_paquetes_perfiles.php?accion=activos&limit=80&include_items=1", { cache: "no-store" }).then((r) => r.json()).catch(() => ({ success: false })),
+      authFetch("api_medicos.php", { cache: "no-store" }).then((r) => r.json()).catch(() => ({ medicos: [] })),
     ])
-      .then(([tarifasData, examenesData, paquetesData]) => {
+      .then(([tarifasData, examenesData, paquetesData, medicosData]) => {
         if (!active) return;
+        // Profesionales que atienden (se excluye tipo "otro"): se eligen al agregar servicios con tarifa general.
+        setProfesionales((Array.isArray(medicosData?.medicos) ? medicosData.medicos : [])
+          .filter((m) => String(m?.tipo_profesional || "medico").toLowerCase() !== "otro")
+          .map((m) => ({
+            id: Number(m.id),
+            nombre: [m.nombre, m.apellido].filter(Boolean).join(" ").replace(/\s+/g, " ").trim(),
+            especialidad: String(m.especialidad || "").trim(),
+          })));
 
         const tarifas = Array.isArray(tarifasData?.tarifas) ? tarifasData.tarifas : [];
         const examenes = Array.isArray(examenesData?.examenes) ? examenesData.examenes : [];
@@ -222,6 +234,9 @@ export default function CotizadorExpressPanel() {
             medicoId: Number(t.medico_id || 0),
             medicoNombre: [t.medico_nombre, t.medico_apellido].filter(Boolean).join(" ").trim(),
             medicoEspecialidad: String(t.medico_especialidad || "").trim(),
+            // Consulta u operación con tarifa general: el médico se elige al agregar (los demás servicios se pueden asignar después).
+            requiereMedico: !Number(t.medico_id || 0) && ["consulta", "operacion"].includes(normalizeServiceType(t.servicio_tipo)),
+            medicosElegibles: (Array.isArray(t.reglas_medicos) ? t.reglas_medicos : []).map((r) => Number(r.medico_id)).filter((id) => id > 0),
           }));
 
         const serviciosLab = examenes.map((e) => ({
@@ -247,9 +262,11 @@ export default function CotizadorExpressPanel() {
             serviceId: Number(p?.id || 0),
             description: String(p?.nombre || "Paquete/Perfil"),
             unitPrice: Number(p?.precio_global_venta || 0),
-            medicoId: medicoUnico,
+            medicoId: paqueteUsaMedicoPaquete(p) ? 0 : medicoUnico,
             medicoNombre: "",
             medicoEspecialidad: "",
+            requiereMedico: paqueteUsaMedicoPaquete(p),
+            paqueteRaw: p,
             packageId: Number(p?.id || 0),
             packageCode: String(p?.codigo || ""),
             packageType: String(p?.tipo || "paquete"),
@@ -781,6 +798,44 @@ export default function CotizadorExpressPanel() {
     }
   };
 
+  // Servicios con tarifa general (y paquetes con "médico del paquete"): primero se elige quién atiende y luego el horario.
+  const elegirMedicoYAgregar = async (row) => {
+    const elegibles = Array.isArray(row?.medicosElegibles) && row.medicosElegibles.length > 0
+      ? profesionales.filter((m) => row.medicosElegibles.includes(m.id))
+      : profesionales;
+    if (elegibles.length === 0) {
+      await Swal.fire("Sin médicos", "No hay médicos disponibles para este servicio.", "warning");
+      return;
+    }
+    const opciones = {};
+    elegibles.forEach((m) => { opciones[String(m.id)] = m.especialidad ? `${m.nombre} (${m.especialidad})` : m.nombre; });
+    const r = await Swal.fire({
+      title: "¿Quién atiende?",
+      text: row.description,
+      input: "select",
+      inputOptions: opciones,
+      inputPlaceholder: "Seleccionar médico…",
+      inputValidator: (v) => (v ? undefined : "Selecciona un médico"),
+      showCancelButton: true,
+      confirmButtonText: "Continuar",
+      cancelButtonText: "Cancelar",
+    });
+    if (!r.isConfirmed) return;
+    const medicoId = Number(r.value);
+    const medico = elegibles.find((m) => m.id === medicoId);
+    const conMedico = {
+      ...row,
+      medicoId,
+      medicoNombre: medico?.nombre || "",
+      medicoEspecialidad: medico?.especialidad || "",
+      requiereMedico: false,
+    };
+    if (row.paqueteRaw) {
+      conMedico.componentes = buildPackageComponents(paqueteConMedico(row.paqueteRaw, medicoId));
+    }
+    await seleccionarHorario(conMedico);
+  };
+
   const agregarItem = async (row, opts = {}) => {
     let patientId = Number(identityResolved?.patientId || 0);
     let patientName = String(identityResolved?.patientName || "Particular").trim() || "Particular";
@@ -1147,7 +1202,15 @@ export default function CotizadorExpressPanel() {
                     <div className="text-right">
                       <div className="text-sm font-bold text-emerald-700">S/ {Number(row.unitPrice || 0).toFixed(2)}</div>
                       <div className="mt-1 flex gap-1 justify-end">
-                        {hasMedico ? (
+                        {row.requiereMedico && !hasMedico ? (
+                          <button
+                            type="button"
+                            onClick={() => elegirMedicoYAgregar(row)}
+                            className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                          >
+                            Elegir médico y horario
+                          </button>
+                        ) : hasMedico ? (
                           <button
                             type="button"
                             onClick={() => seleccionarHorario(row)}
