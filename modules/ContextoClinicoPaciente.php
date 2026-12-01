@@ -108,22 +108,35 @@ class ContextoClinicoPaciente {
         ['embarazo de riesgo', '/\b(preeclampsia|eclampsia|diabetes gestacional)\b/u'],
     ];
 
+    public const ROLES_CAMPO = ['alergia', 'antecedente', 'ignorar'];
+
+    /** Rol que se le asigna a un campo de la HC por su NOMBRE cuando la clínica no lo configuró: 'alergia', 'antecedente' o ''. */
+    public static function rolAutomatico(string $clave): string {
+        $k = mb_strtolower($clave, 'UTF-8');
+        if (preg_match('/alerg/u', $k)) return 'alergia';
+        if (preg_match('/comorbilid|antecedente|patolog|enfermedad_?(actual|previa|cronica)|cronic/u', $k) && !preg_match('/alerg|quirurg|familiar|ginec|obst|menstru/u', $k)) return 'antecedente';
+        return '';
+    }
+
     /**
      * Busca en los datos de una HC alergias y antecedentes relevantes. Las plantillas usan claves distintas
-     * (alergias, antecedentes_alergicos, comorbilidades, antecedentes_personales...), por eso se reconocen por el NOMBRE de la clave.
+     * (alergias, antecedentes_alergicos, comorbilidades, antecedentes_personales...): se reconocen por el NOMBRE de la clave,
+     * y cada clínica puede corregirlo con $mapa (clave => 'alergia' | 'antecedente' | 'ignorar').
      * @param array<string,mixed> $datos
+     * @param array<string,string> $mapa
      * @return array<int,array{tipo:string,titulo:string,detalle:string,severidad:string,campo:string}>
      */
-    public static function extraerDeHc(array $datos): array {
+    public static function extraerDeHc(array $datos, array $mapa = []): array {
         $out = [];
         foreach ($datos as $clave => $valor) {
             if (!is_string($valor) || trim($valor) === '') continue;
-            $k = mb_strtolower((string)$clave, 'UTF-8');
+            $rol = $mapa[(string)$clave] ?? self::rolAutomatico((string)$clave);
+            if ($rol === '' || $rol === 'ignorar') continue;
             $texto = trim(preg_replace('/\s+/u', ' ', $valor));
-            if (preg_match('/alerg/u', $k)) {
+            if ($rol === 'alergia') {
                 if (self::esNegacion($texto)) continue;
                 $out[] = ['tipo' => 'alergia', 'titulo' => 'Alergia', 'detalle' => mb_substr($texto, 0, 160, 'UTF-8'), 'severidad' => 'alta', 'campo' => (string)$clave];
-            } elseif (preg_match('/comorbilid|antecedente|patolog|enfermedad_?(actual|previa|cronica)|cronic/u', $k) && !preg_match('/alerg|quirurg|familiar|ginec|obst|menstru/u', $k)) {
+            } elseif ($rol === 'antecedente') {
                 $baja = mb_strtolower($texto, 'UTF-8');
                 foreach (self::ENFERMEDADES as [$nombre, $regex]) {
                     if (!preg_match($regex, $baja, $m, PREG_OFFSET_CAPTURE)) continue;
@@ -135,6 +148,95 @@ class ContextoClinicoPaciente {
             }
         }
         return $out;
+    }
+
+    // ---------------- Mapa de campos por clínica ----------------
+
+    public static function asegurarTablaClaves(\mysqli $conn): bool {
+        return (bool)$conn->query("CREATE TABLE IF NOT EXISTS contexto_clinico_claves (
+            clave VARCHAR(80) NOT NULL,
+            rol VARCHAR(20) NOT NULL,
+            actualizado_por VARCHAR(150) NULL,
+            actualizado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (clave)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    }
+
+    /** @return array<string,string> clave => rol configurado por la clínica (vacío si no configuró nada) */
+    public static function mapaClaves(\mysqli $conn): array {
+        if (!self::asegurarTablaClaves($conn)) return [];
+        $r = $conn->query('SELECT clave, rol FROM contexto_clinico_claves');
+        $m = [];
+        while ($r && ($f = $r->fetch_assoc())) {
+            if (in_array($f['rol'], self::ROLES_CAMPO, true)) $m[$f['clave']] = $f['rol'];
+        }
+        return $m;
+    }
+
+    /**
+     * Guarda la configuración de campos. Rol 'auto' (o vacío) vuelve al reconocimiento por nombre.
+     * @param array<string,string> $cambios clave => rol
+     * @return array{ok:bool,error?:string,guardados?:int}
+     */
+    public static function guardarMapaClaves(\mysqli $conn, array $actor, array $cambios): array {
+        if (!self::asegurarTablaClaves($conn)) return ['ok' => false, 'error' => 'No se pudo preparar la configuración'];
+        $nombre = mb_substr((string)$actor['nombre'], 0, 150, 'UTF-8');
+        $n = 0;
+        foreach ($cambios as $clave => $rol) {
+            $clave = trim((string)$clave);
+            if ($clave === '' || mb_strlen($clave, 'UTF-8') > 80 || !preg_match('/^[\p{L}\p{N}_\-]+$/u', $clave)) continue;
+            $rol = trim((string)$rol);
+            if ($rol === '' || $rol === 'auto') {
+                $st = $conn->prepare('DELETE FROM contexto_clinico_claves WHERE clave = ?');
+                $st->bind_param('s', $clave);
+            } elseif (in_array($rol, self::ROLES_CAMPO, true)) {
+                $st = $conn->prepare('INSERT INTO contexto_clinico_claves (clave, rol, actualizado_por) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE rol = VALUES(rol), actualizado_por = VALUES(actualizado_por)');
+                $st->bind_param('sss', $clave, $rol, $nombre);
+            } else {
+                return ['ok' => false, 'error' => 'Rol no válido para el campo ' . $clave];
+            }
+            if (!$st || !$st->execute()) return ['ok' => false, 'error' => 'No se pudo guardar'];
+            $st->close();
+            $n++;
+        }
+        return ['ok' => true, 'guardados' => $n];
+    }
+
+    /**
+     * Campos de texto de las plantillas de HC de la clínica, con el rol que hoy tienen (configurado o automático).
+     * @return array<int,array{clave:string,etiqueta:string,automatico:string,rol:string}>
+     */
+    public static function camposDePlantillas(\mysqli $conn): array {
+        $mapa = self::mapaClaves($conn);
+        $campos = [];
+        $r = @$conn->query('SELECT schema_json FROM hc_templates WHERE activo = 1');
+        while ($r && ($f = $r->fetch_assoc())) {
+            $j = self::json($f['schema_json']);
+            foreach ((array)($j['sections'] ?? []) as $seccion => $cs) {
+                if (!is_array($cs) || in_array($seccion, ['plan', 'tratamiento', 'receta'], true)) continue;
+                foreach ($cs as $clave => $meta) {
+                    if (!is_array($meta) || in_array($clave, ['tratamiento', 'receta', 'diagnosticos', 'template'], true)) continue;
+                    $tipo = strtolower((string)($meta['type'] ?? 'textarea'));
+                    if (!in_array($tipo, ['text', 'textarea'], true) || isset($campos[$clave])) continue;
+                    $auto = self::rolAutomatico((string)$clave);
+                    $campos[$clave] = [
+                        'clave' => (string)$clave,
+                        'etiqueta' => trim((string)($meta['label'] ?? '')) !== '' ? trim((string)$meta['label']) : (string)$clave,
+                        'seccion' => (string)$seccion,
+                        'automatico' => $auto,
+                        'rol' => $mapa[$clave] ?? 'auto',
+                    ];
+                }
+            }
+        }
+        $lista = array_values($campos);
+        // Primero los que ya generan alertas o fueron configurados; luego el resto por nombre.
+        usort($lista, static function ($a, $b) {
+            $pa = ($a['rol'] !== 'auto' || $a['automatico'] !== '') ? 0 : 1;
+            $pb = ($b['rol'] !== 'auto' || $b['automatico'] !== '') ? 0 : 1;
+            return $pa <=> $pb ?: strcmp($a['etiqueta'], $b['etiqueta']);
+        });
+        return $lista;
     }
 
     /**
@@ -325,7 +427,8 @@ class ContextoClinicoPaciente {
     }
 
     /** Antecedentes y alergias detectados en las HC del paciente (la más reciente de cada campo gana). */
-    public static function antecedentesDeHc(\mysqli $conn, int $pacienteId, int $limite = 8): array {
+    public static function antecedentesDeHc(\mysqli $conn, int $pacienteId, int $limite = 8, ?array $mapa = null): array {
+        $mapa = $mapa ?? self::mapaClaves($conn);
         $stmt = $conn->prepare('SELECT h.datos, h.consulta_id, c.fecha FROM historia_clinica h INNER JOIN consultas c ON c.id = h.consulta_id
             WHERE c.paciente_id = ? ORDER BY c.fecha DESC, h.id DESC LIMIT ?');
         if (!$stmt) return [];
@@ -335,7 +438,7 @@ class ContextoClinicoPaciente {
         $stmt->close();
         $porTitulo = [];
         foreach ($filas as $f) {
-            foreach (self::extraerDeHc(self::json($f['datos'])) as $a) {
+            foreach (self::extraerDeHc(self::json($f['datos']), $mapa) as $a) {
                 $clave = $a['tipo'] . '|' . mb_strtolower($a['titulo'], 'UTF-8') . ($a['tipo'] === 'alergia' ? '|' . mb_strtolower($a['detalle'], 'UTF-8') : '');
                 if (isset($porTitulo[$clave])) continue;
                 $a['fecha'] = $f['fecha'];
@@ -433,6 +536,7 @@ class ContextoClinicoPaciente {
             'signos' => $signosAlertas,
             'antecedentes' => $antecedentes,
             'laboratorio' => $laboratorio,
+            'claves_mapa' => self::mapaClaves($conn),
             'tendencia_signos' => $tendencia,
             'categorias' => self::categoriasDisponibles($conn),
         ];

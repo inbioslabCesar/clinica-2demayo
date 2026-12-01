@@ -137,6 +137,54 @@ function TarjetaAlertas({ alertas, readOnly, onFijar, onQuitar, ocupado }) {
   );
 }
 
+const ROLES_CAMPO = [["auto", "Automático"], ["alergia", "Alergias"], ["antecedente", "Antecedentes"], ["ignorar", "No usar"]];
+
+function ConfigCampos({ onCambio }) {
+  const [campos, setCampos] = useState(null);
+  const [error, setError] = useState("");
+  const [abierto, setAbierto] = useState(false);
+  useEffect(() => {
+    if (!abierto || campos) return;
+    authFetch("api_contexto_clinico.php?accion=claves")
+      .then((r) => r.json())
+      .then((d) => (d?.success ? setCampos(d.campos || []) : setError(d?.error || "No se pudo cargar")))
+      .catch(() => setError("Error de red"));
+  }, [abierto, campos]);
+  const cambiar = (clave, rol) => {
+    setCampos((cs) => cs.map((c) => (c.clave === clave ? { ...c, rol } : c)));
+    authFetch("api_contexto_clinico.php?accion=claves_guardar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ claves: { [clave]: rol } }),
+    })
+      .then((r) => r.json())
+      .then((d) => (d?.success ? onCambio() : setError(d?.error || "No se pudo guardar")))
+      .catch(() => setError("Error de red"));
+  };
+  return (
+    <div className="mt-3 border-t border-slate-200 pt-2">
+      <button type="button" onClick={() => setAbierto((v) => !v)} className="text-xs font-semibold text-slate-700 underline">
+        {abierto ? "Ocultar" : "Campos de la HC que generan alertas (toda la clínica)"}
+      </button>
+      {abierto && (
+        <div className="mt-2 space-y-1">
+          <p className="text-[11px] text-slate-500">Elige qué campos de tus plantillas son alergias o antecedentes. “Automático” los reconoce por su nombre.</p>
+          {error && <p className="text-xs text-red-600">{error}</p>}
+          {!campos && !error && <p className="text-xs text-slate-500">Cargando…</p>}
+          {campos?.map((c) => (
+            <div key={c.clave} className="flex items-center gap-2 text-xs">
+              <span className="flex-1 truncate" title={`${c.seccion} / ${c.clave}`}>{c.etiqueta}{c.rol === "auto" && c.automatico ? <em className="ml-1 text-slate-400">({c.automatico})</em> : null}</span>
+              <select value={c.rol} onChange={(e) => cambiar(c.clave, e.target.value)} className="rounded border border-slate-300 px-1 py-0.5">
+                {ROLES_CAMPO.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TarjetaSignos({ tendencia }) {
   if (!tendencia || tendencia.length === 0) return <p className="text-sm text-slate-500">Sin signos vitales registrados.</p>;
   const filas = [...tendencia].reverse(); // más reciente primero
@@ -241,7 +289,7 @@ function TarjetaHistorial({ pacienteId, categoria, abierta }) {
   );
 }
 
-export default function ContextoClinicoPaciente({ pacienteId, consultaId, refrescarKey = "", readOnly = false }) {
+export default function ContextoClinicoPaciente({ pacienteId, consultaId, refrescarKey = "", readOnly = false, onResumen = null }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
   const [abierto, setAbierto] = useState(false);
@@ -259,8 +307,10 @@ export default function ContextoClinicoPaciente({ pacienteId, consultaId, refres
         if (!d?.success) throw new Error(d?.error || "No se pudo cargar el contexto clínico");
         setDatos(d);
         setError("");
+        if (typeof onResumen === "function") onResumen(d);
       })
       .catch((e) => setError(e.message || "Error de red"));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pid, consultaId]);
 
   useEffect(() => { cargarResumen(); }, [cargarResumen, refrescarKey]);
@@ -340,6 +390,7 @@ export default function ContextoClinicoPaciente({ pacienteId, consultaId, refres
                 ))}
               </ul>
               <button type="button" onClick={() => actualizarConfig({ orden: [...CARDS_DEFAULT], ocultas: [] })} className="mt-2 text-xs text-slate-500 underline">Restablecer</button>
+              {!readOnly && <ConfigCampos onCambio={cargarResumen} />}
             </div>
           )}
 

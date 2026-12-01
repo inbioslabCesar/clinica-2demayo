@@ -83,3 +83,27 @@ export function fechaCorta(valor) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(valor || ""));
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
 }
+
+/** Rol de un campo de la HC por su nombre (igual que el servidor): 'alergia', 'antecedente' o ''. */
+export function rolAutomaticoCampo(clave) {
+  const k = String(clave || "").toLowerCase();
+  if (/alerg/.test(k)) return "alergia";
+  if (/comorbilid|antecedente|patolog|enfermedad_?(actual|previa|cronica)|cronic/.test(k) && !/alerg|quirurg|familiar|ginec|obst|menstru/.test(k)) return "antecedente";
+  return "";
+}
+
+/** Rol efectivo: lo configurado por la clínica gana sobre el automático. 'ignorar' devuelve ''. */
+export function rolCampoAlerta(clave, mapa) {
+  const cfg = mapa && typeof mapa === "object" ? mapa[clave] : "";
+  if (cfg === "ignorar") return "";
+  if (cfg === "alergia" || cfg === "antecedente") return cfg;
+  return rolAutomaticoCampo(clave);
+}
+
+/** Datos de la alerta que se fija desde el valor de un campo de la HC. null si no hay nada que fijar. */
+export function alertaDesdeCampo(rol, valor) {
+  const texto = String(valor ?? "").replace(/\s+/g, " ").trim();
+  if (!texto || (rol !== "alergia" && rol !== "antecedente")) return null;
+  if (rol === "alergia") return { texto: `Alergia: ${texto}`.slice(0, 255), tipo: "alergia", severidad: "alta" };
+  return { texto: texto.slice(0, 255), tipo: "enfermedad_cronica", severidad: "media" };
+}

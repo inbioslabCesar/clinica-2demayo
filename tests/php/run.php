@@ -2733,6 +2733,17 @@ prueba('contexto clínico: laboratorio fuera de rango por valor de referencia', 
     iguales(['pagina' => 1, 'por_pagina' => 30, 'offset' => 0], ContextoClinicoPaciente::paginar(0, 999));
 });
 
+prueba('contexto clínico: la clínica corrige qué campos de la HC son alergias o antecedentes (mapa por clave)', function () {
+    $d = ['alergias' => 'Penicilina', 'nota_rara' => 'Alérgico a mariscos', 'otros_datos' => 'Diabetes tipo 2', 'comorbilidades' => 'HTA'];
+    iguales(['Alergia', 'Hipertensión arterial'], array_column(ContextoClinicoPaciente::extraerDeHc($d), 'titulo'), 'sin mapa: por nombre');
+    iguales(['Alergia', 'Alergia', 'Diabetes', 'Hipertensión arterial'], array_column(ContextoClinicoPaciente::extraerDeHc($d, ['nota_rara' => 'alergia', 'otros_datos' => 'antecedente']), 'titulo'), 'campos con nombre raro configurados');
+    iguales(['Hipertensión arterial'], array_column(ContextoClinicoPaciente::extraerDeHc($d, ['alergias' => 'ignorar']), 'titulo'), 'un campo se puede excluir');
+    iguales('alergia', ContextoClinicoPaciente::rolAutomatico('antecedentes_alergicos'));
+    iguales('antecedente', ContextoClinicoPaciente::rolAutomatico('antecedentes_personales'));
+    iguales('', ContextoClinicoPaciente::rolAutomatico('antecedentes_familiares'));
+    iguales('', ContextoClinicoPaciente::rolAutomatico('motivo'));
+});
+
 prueba('contexto clínico (BD): historial transversal por paciente (otro médico, otra fecha), alertas fijadas y resumen', function () {
     global $mysqli;
     $m = $mysqli->query('SELECT id FROM medicos ORDER BY id LIMIT 2')->fetch_all(MYSQLI_ASSOC);
@@ -2801,12 +2812,21 @@ prueba('contexto clínico (BD): historial transversal por paciente (otro médico
         iguales(1, count($r['tendencia_signos']));
         iguales(['laboratorio', 'imagenologia', 'procedimientos'], array_column($r['categorias'], 'clave'));
 
+        // Mapa de campos por clínica (guardar, listar, volver a automático)
+        iguales(true, ContextoClinicoPaciente::guardarMapaClaves($mysqli, $actor, ['phptest_campo_x' => 'alergia'])['ok']);
+        iguales('alergia', ContextoClinicoPaciente::mapaClaves($mysqli)['phptest_campo_x'] ?? '');
+        iguales(false, ContextoClinicoPaciente::guardarMapaClaves($mysqli, $actor, ['phptest_campo_x' => 'inventado'])['ok'], 'rol inválido');
+        iguales(true, ContextoClinicoPaciente::guardarMapaClaves($mysqli, $actor, ['phptest_campo_x' => 'auto'])['ok']);
+        iguales(false, isset(ContextoClinicoPaciente::mapaClaves($mysqli)['phptest_campo_x']), "'auto' borra la configuración");
+        verdadero(is_array(ContextoClinicoPaciente::camposDePlantillas($mysqli)), 'lista los campos de las plantillas');
+
         // Resolver (solo del paciente indicado)
         iguales(false, ContextoClinicoPaciente::resolverAlerta($mysqli, $actor, $a['id'], 999999999), 'no se resuelve con otro paciente');
         iguales(true, ContextoClinicoPaciente::resolverAlerta($mysqli, $actor, $a['id'], $pid));
         iguales(0, count(ContextoClinicoPaciente::alertasFijadas($mysqli, $pid)));
     } finally {
         $mysqli->query("DELETE FROM paciente_alertas_clinicas WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM contexto_clinico_claves WHERE clave LIKE 'phptest_%'");
         if ($det) $mysqli->query("DELETE FROM cotizaciones_detalle WHERE id = $det");
         if ($cot) $mysqli->query("DELETE FROM cotizaciones WHERE id = $cot");
         foreach ($ordenes['img'] as $i) $mysqli->query("DELETE FROM ordenes_imagen WHERE id = $i");

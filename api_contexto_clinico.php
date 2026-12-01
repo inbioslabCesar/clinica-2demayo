@@ -6,6 +6,8 @@
 //   GET  ?accion=historial&paciente_id=X&categoria=laboratorio|imagenologia|procedimientos&pagina=1
 //   POST ?accion=alerta_fijar   {paciente_id, texto, tipo, severidad, consulta_id}
 //   POST ?accion=alerta_resolver {paciente_id, id}
+//   GET  ?accion=claves                      campos de las plantillas y su rol (alergia/antecedente/ignorar/auto)
+//   POST ?accion=claves_guardar {claves:{clave:rol}}
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/modules/SeguimientoClinico.php';
@@ -43,6 +45,16 @@ $entrada = [];
 if ($metodo === 'POST') {
     $entrada = json_decode((string)file_get_contents('php://input'), true);
     if (!is_array($entrada)) cc_responder(400, ['success' => false, 'error' => 'Solicitud inválida']);
+}
+
+// Configuración de campos de la HC que generan alertas (de toda la clínica, no de un paciente).
+if ($metodo === 'GET' && $accion === 'claves') {
+    cc_responder(200, ['success' => true, 'campos' => ContextoClinicoPaciente::camposDePlantillas($conn)]);
+}
+if ($metodo === 'POST' && $accion === 'claves_guardar') {
+    $r = ContextoClinicoPaciente::guardarMapaClaves($conn, $actor, is_array($entrada['claves'] ?? null) ? $entrada['claves'] : []);
+    if (!$r['ok']) cc_responder(422, ['success' => false, 'error' => $r['error']]);
+    cc_responder(200, ['success' => true, 'guardados' => $r['guardados'], 'campos' => ContextoClinicoPaciente::camposDePlantillas($conn)]);
 }
 
 $pacienteId = (int)($metodo === 'POST' ? ($entrada['paciente_id'] ?? 0) : ($_GET['paciente_id'] ?? 0));

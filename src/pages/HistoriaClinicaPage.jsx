@@ -730,6 +730,8 @@ function HistoriaClinicaPage() {
   };
   const [paciente, setPaciente] = useState(null);
   const [triaje, setTriaje] = useState(null);
+  const [clavesAlerta, setClavesAlerta] = useState({});
+  const [ctxRefresco, setCtxRefresco] = useState(0);
   const [triajeMeta, setTriajeMeta] = useState(null);
   const [triajeEditando, setTriajeEditando] = useState(false);
   const [triajeGuardando, setTriajeGuardando] = useState(false);
@@ -3038,6 +3040,27 @@ function HistoriaClinicaPage() {
     consultaActual?.fecha_consulta || consultaActual?.fecha || consultaActual?.created_at || consultaActual?.fecha_hora || fechaConsulta,
     consultaActual?.hora || consultaActual?.hora_consulta || ""
   );
+  // Fija como alerta del paciente el contenido de un campo de antecedentes/alergias de la HC.
+  const fijarAlertaDesdeHc = async (alerta) => {
+    try {
+      const res = await authFetch('api_contexto_clinico.php?accion=alerta_fijar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paciente_id: Number(pacienteId || consultaActual?.paciente_id || 0), consulta_id: Number(consultaId || 0), ...alerta }),
+      });
+      const data = await res.json();
+      if (!data?.success) {
+        setMsg(data?.error || 'No se pudo fijar la alerta.');
+        return false;
+      }
+      setCtxRefresco((n) => n + 1);
+      return true;
+    } catch {
+      setMsg('Error de red al fijar la alerta.');
+      return false;
+    }
+  };
+
   const atencionInicioTexto = textoAtencionInicio(consultaActual);
 
   return (
@@ -3072,8 +3095,9 @@ function HistoriaClinicaPage() {
         <ContextoClinicoPaciente
           pacienteId={Number(pacienteId || consultaActual?.paciente_id || 0)}
           consultaId={Number(consultaId || 0)}
-          refrescarKey={triaje ? JSON.stringify(triaje) : ''}
+          refrescarKey={`${triaje ? JSON.stringify(triaje) : ''}|${ctxRefresco}`}
           readOnly={readOnly}
+          onResumen={(d) => setClavesAlerta(d?.claves_mapa || {})}
         />
         {/* Información sobre firma digital */}
         {medicoInfo && (
@@ -3423,6 +3447,8 @@ function HistoriaClinicaPage() {
               setHc={setHc}
               templateSections={hcTemplateMeta?.sections || {}}
               readOnly={readOnly}
+              clavesAlerta={clavesAlerta}
+              onFijarAlerta={fijarAlertaDesdeHc}
             />
           </div>
           {/* Laboratorio y Apoyo Diagnóstico */}

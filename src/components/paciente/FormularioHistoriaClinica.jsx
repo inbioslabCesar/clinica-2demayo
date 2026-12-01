@@ -1,5 +1,6 @@
 
 import { useState } from "react";
+import { rolCampoAlerta, alertaDesdeCampo } from "../hc/ContextoClinico/contextoClinicoUtils";
 import { gestaExtraVisibleHasta, ordinalGestaExtra, siguienteGestaExtra } from "../../utils/gestasExtra";
 
 // Fields handled by dedicated sections elsewhere on the HC page — skip them here.
@@ -76,7 +77,9 @@ function formatFieldLabel(fieldKey, explicitLabel = "") {
     .join(" ");
 }
 
-export default function FormularioHistoriaClinica({ hc, setHc, templateSections = {}, readOnly = false }) {
+export default function FormularioHistoriaClinica({ hc, setHc, templateSections = {}, readOnly = false, clavesAlerta = null, onFijarAlerta = null }) {
+  // Campos de alergias/antecedentes ya fijados como alerta (clave + texto), para mostrar "Fijada".
+  const [fijados, setFijados] = useState({});
   // Mayor gesta extra (G5, G6 ...) que el médico agregó con el botón, por sección.
   const [gestaAgregada, setGestaAgregada] = useState({});
   const effectiveSections =
@@ -188,6 +191,24 @@ export default function FormularioHistoriaClinica({ hc, setHc, templateSections 
                     }
                   />
                 )}
+                {!readOnly && typeof onFijarAlerta === "function" && (() => {
+                  const rol = rolCampoAlerta(fieldKey, clavesAlerta);
+                  const alerta = alertaDesdeCampo(rol, hc?.[fieldKey]);
+                  if (!alerta) return null;
+                  const marca = `${fieldKey}|${alerta.texto}`;
+                  return fijados[marca] ? (
+                    <span className="mt-1 inline-block text-xs text-green-700">📌 Fijada como alerta</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => Promise.resolve(onFijarAlerta(alerta)).then((ok) => ok && setFijados((cur) => ({ ...cur, [marca]: true })))}
+                      className="mt-1 text-xs font-semibold text-blue-700 underline"
+                      title="Queda visible en las próximas consultas del paciente"
+                    >
+                      📌 Fijar como alerta
+                    </button>
+                  );
+                })()}
               </div>
               ];
 

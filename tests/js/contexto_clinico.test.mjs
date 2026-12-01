@@ -1,7 +1,7 @@
 // node tests/js/contexto_clinico.test.mjs
 import assert from "node:assert/strict";
 import {
-  CARDS_DEFAULT, normalizarConfig, cargarConfig, guardarConfig, moverCard, alternarCard, unirAlertas, clasesSeveridad, fechaCorta,
+  CARDS_DEFAULT, normalizarConfig, cargarConfig, guardarConfig, moverCard, alternarCard, unirAlertas, clasesSeveridad, fechaCorta, rolAutomaticoCampo, rolCampoAlerta, alertaDesdeCampo,
 } from "../../src/components/hc/ContextoClinico/contextoClinicoUtils.js";
 
 let n = 0;
@@ -59,6 +59,21 @@ t("colores por gravedad y fecha sin desfase", () => {
   assert.ok(clasesSeveridad("desconocida").chip.includes("slate"));
   assert.equal(fechaCorta("2026-12-01 23:59:00"), "01/12/2026");
   assert.equal(fechaCorta(null), "");
+});
+
+t("rol de un campo de la HC: automático, configurado por la clínica y alerta a fijar", () => {
+  assert.equal(rolAutomaticoCampo("alergias"), "alergia");
+  assert.equal(rolAutomaticoCampo("antecedentes_alergicos"), "alergia");
+  assert.equal(rolAutomaticoCampo("comorbilidades"), "antecedente");
+  assert.equal(rolAutomaticoCampo("antecedentes_familiares"), "");
+  assert.equal(rolAutomaticoCampo("motivo_de_consulta"), "");
+  assert.equal(rolCampoAlerta("nota_rara", { nota_rara: "alergia" }), "alergia");
+  assert.equal(rolCampoAlerta("alergias", { alergias: "ignorar" }), "");
+  assert.equal(rolCampoAlerta("alergias", null), "alergia");
+  assert.deepEqual(alertaDesdeCampo("alergia", "  Penicilina \n y sulfas "), { texto: "Alergia: Penicilina y sulfas", tipo: "alergia", severidad: "alta" });
+  assert.deepEqual(alertaDesdeCampo("antecedente", "HTA"), { texto: "HTA", tipo: "enfermedad_cronica", severidad: "media" });
+  assert.equal(alertaDesdeCampo("alergia", "   "), null);
+  assert.equal(alertaDesdeCampo("", "algo"), null);
 });
 
 console.log(`\n${n} pruebas pasaron`);
