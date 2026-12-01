@@ -2680,6 +2680,163 @@ prueba('receta HC → cotización de farmacia (BD): una sola cotización por con
     }
 }, true);
 
+require_once $root . '/modules/ContextoClinicoPaciente.php';
+
+prueba('contexto clínico: signos vitales anormales (umbrales de adulto, niños solo fiebre y saturación)', function () {
+    $cod = fn(array $t, ?float $e = 40.0) => array_column(ContextoClinicoPaciente::evaluarSignos($t, $e), 'severidad', 'codigo');
+    iguales([], $cod(['presion_arterial' => '120/80', 'frecuencia_cardiaca' => '72', 'temperatura' => '36.5', 'saturacion' => '97', 'peso' => '70', 'talla' => '1.70']), 'normal: sin alertas');
+    iguales(['pa_alta' => 'alta'], $cod(['presion_arterial' => '150/95']));
+    iguales(['pa_alta' => 'alta'], $cod(['presion_arterial' => '120/90']), 'basta la diastólica');
+    iguales(['pa_critica' => 'critica'], $cod(['presion_arterial' => '190/100']));
+    iguales(['pa_baja' => 'media'], $cod(['presion_arterial' => '85/55']));
+    iguales(['sat_critica' => 'critica'], $cod(['saturacion' => '88']));
+    iguales(['sat_baja' => 'alta'], $cod(['saturacion' => '91']));
+    iguales([], $cod(['saturacion' => '93']), '93 % no alerta');
+    iguales(['temp_fiebre' => 'media'], $cod(['temperatura' => '38,2']), 'acepta coma decimal');
+    iguales(['temp_alta' => 'alta'], $cod(['temperatura' => '39.8']));
+    iguales(['fc_alta' => 'media'], $cod(['frecuencia_cardiaca' => '110']));
+    iguales(['imc_obesidad2' => 'media'], $cod(['peso' => '110', 'talla' => '1,70']), 'talla con coma y en metros');
+    iguales(['imc_bajo' => 'info'], $cod(['peso' => '45', 'talla' => '170']), 'talla en cm');
+    iguales([], $cod(['presion_arterial' => '150/95', 'frecuencia_cardiaca' => '130', 'peso' => '10', 'talla' => '0.8'], 6.0), 'en un niño no se evalúan presión, pulso ni IMC con umbrales de adulto');
+    iguales(['temp_fiebre' => 'media'], $cod(['temperatura' => '38.5'], 6.0), 'pero la fiebre sí');
+    iguales([], $cod(['presion_arterial' => 'abc', 'temperatura' => '', 'saturacion' => null]), 'valores vacíos o ilegibles no generan alertas');
+    iguales(40.0, ContextoClinicoPaciente::edadEnAnios(['edad' => '40', 'edad_unidad' => 'años']));
+    iguales(0.5, ContextoClinicoPaciente::edadEnAnios(['edad' => '6', 'edad_unidad' => 'meses']));
+});
+
+prueba('contexto clínico: alergias y antecedentes de la HC (claves distintas por plantilla, respeta las negaciones)', function () {
+    $r = ContextoClinicoPaciente::extraerDeHc(['alergias' => 'Penicilina y sulfas', 'comorbilidades' => 'HTA desde 2018, diabetes tipo 2']);
+    iguales(['Alergia', 'Hipertensión arterial', 'Diabetes'], array_column($r, 'titulo'));
+    iguales('Penicilina y sulfas', $r[0]['detalle']);
+    iguales([], ContextoClinicoPaciente::extraerDeHc(['alergias' => 'Niega', 'comorbilidades' => 'Niega HTA ni diabetes']), 'niega -> sin alertas');
+    iguales([], ContextoClinicoPaciente::extraerDeHc(['antecedentes_alergicos' => 'Ninguna conocida', 'antecedentes_personales' => 'No refiere']));
+    iguales([], ContextoClinicoPaciente::extraerDeHc(['alergias' => '-', 'comorbilidades' => '   ']));
+    $g = ContextoClinicoPaciente::extraerDeHc(['antecedentes_alergicos' => 'AINES', 'antecedentes_personales' => 'Asma bronquial']);
+    iguales(['Alergia', 'Asma'], array_column($g, 'titulo'), 'plantilla de ginecología de Femcare');
+    iguales([], ContextoClinicoPaciente::extraerDeHc(['antecedentes_familiares' => 'Madre con diabetes', 'quirurgicos' => 'Cesárea']), 'familiares y quirúrgicos no son alertas del paciente');
+    iguales([], ContextoClinicoPaciente::extraerDeHc(['motivo' => 'dolor de cabeza e hipertension', 'receta' => [['nombre' => 'X']]]), 'campos que no son de antecedentes se ignoran');
+});
+
+prueba('contexto clínico: laboratorio fuera de rango por valor de referencia', function () {
+    $f = fn($v, $ref) => ContextoClinicoPaciente::fueraDeRango($v, $ref);
+    iguales(['fuera' => false, 'sentido' => ''], $f('90', '70 - 110'));
+    iguales(['fuera' => true, 'sentido' => 'alto'], $f('145', '70-110'));
+    iguales(['fuera' => true, 'sentido' => 'bajo'], $f('3,2', '3,5 - 5,0'));
+    iguales(['fuera' => true, 'sentido' => 'alto'], $f('240', '< 200'));
+    iguales(['fuera' => false, 'sentido' => ''], $f('150', '<= 150'));
+    iguales(['fuera' => true, 'sentido' => 'bajo'], $f('35', '> 40'));
+    iguales(null, $f('Positivo', '70 - 110'), 'valor no numérico: no se alerta');
+    iguales(null, $f('90', 'Negativo'), 'referencia no interpretable: no se alerta');
+    iguales(null, $f('90', ''), 'sin referencia: no se alerta');
+    iguales('ECOGRAFIA DE PRUEBA', ContextoClinicoPaciente::nombreEstudioImagen('Detalle #6105 - ECOGRAFIA DE PRUEBA | Orden creada desde cotización #3862', 'ecografia'));
+    iguales('Ecografia', ContextoClinicoPaciente::nombreEstudioImagen('', 'ecografia'));
+    iguales(['pagina' => 1, 'por_pagina' => 30, 'offset' => 0], ContextoClinicoPaciente::paginar(0, 999));
+});
+
+prueba('contexto clínico: la clínica corrige qué campos de la HC son alergias o antecedentes (mapa por clave)', function () {
+    $d = ['alergias' => 'Penicilina', 'nota_rara' => 'Alérgico a mariscos', 'otros_datos' => 'Diabetes tipo 2', 'comorbilidades' => 'HTA'];
+    iguales(['Alergia', 'Hipertensión arterial'], array_column(ContextoClinicoPaciente::extraerDeHc($d), 'titulo'), 'sin mapa: por nombre');
+    iguales(['Alergia', 'Alergia', 'Diabetes', 'Hipertensión arterial'], array_column(ContextoClinicoPaciente::extraerDeHc($d, ['nota_rara' => 'alergia', 'otros_datos' => 'antecedente']), 'titulo'), 'campos con nombre raro configurados');
+    iguales(['Hipertensión arterial'], array_column(ContextoClinicoPaciente::extraerDeHc($d, ['alergias' => 'ignorar']), 'titulo'), 'un campo se puede excluir');
+    iguales('alergia', ContextoClinicoPaciente::rolAutomatico('antecedentes_alergicos'));
+    iguales('antecedente', ContextoClinicoPaciente::rolAutomatico('antecedentes_personales'));
+    iguales('', ContextoClinicoPaciente::rolAutomatico('antecedentes_familiares'));
+    iguales('', ContextoClinicoPaciente::rolAutomatico('motivo'));
+    iguales('', ContextoClinicoPaciente::rolAutomatico('enfermedad_actual'), 'la enfermedad actual no es un antecedente');
+});
+
+prueba('contexto clínico (BD): historial transversal por paciente (otro médico, otra fecha), alertas fijadas y resumen', function () {
+    global $mysqli;
+    $m = $mysqli->query('SELECT id FROM medicos ORDER BY id LIMIT 2')->fetch_all(MYSQLI_ASSOC);
+    verdadero(count($m) >= 1, 'se necesita al menos un médico');
+    $med1 = (int)$m[0]['id']; $med2 = (int)($m[1]['id'] ?? $m[0]['id']);
+    $dni = 'T9999971';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo, edad, edad_unidad) VALUES ('CONTEXTO', 'PHPTEST', 'HCCTXPHP1', '$dni', 'F', 52, 'años')");
+    $pid = (int)$mysqli->insert_id;
+    $cons = []; $ordenes = ['lab' => [], 'img' => []]; $cot = 0; $det = 0;
+    try {
+        foreach ([[$med1, '2026-01-10'], [$med2, '2026-06-20']] as [$mid, $f]) {
+            $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pid, $mid, '$f', '09:00:00', 'completada')");
+            $cons[] = (int)$mysqli->insert_id;
+        }
+        // HC con alergia y triaje con presión alta en la consulta más reciente
+        $hc = $mysqli->real_escape_string(json_encode(['alergias' => 'Penicilina', 'comorbilidades' => 'Hipertensión arterial'], JSON_UNESCAPED_UNICODE));
+        $mysqli->query("INSERT INTO historia_clinica (consulta_id, paciente_id, datos) VALUES ({$cons[0]}, $pid, '$hc')");
+        $tri = $mysqli->real_escape_string(json_encode(['presion_arterial' => '152/96', 'saturacion' => '97', 'temperatura' => '36.6']));
+        $mysqli->query("INSERT INTO triaje (consulta_id, datos) VALUES ({$cons[1]}, '$tri')");
+        // Laboratorio: orden vieja de OTRO médico, con resultado fuera de rango; la orden sin paciente_id se resuelve por la consulta
+        $ex = $mysqli->real_escape_string(json_encode([['id' => 7, 'nombre' => 'GLUCOSA', 'valores_referenciales' => [['nombre' => 'Glucosa', 'tipo' => 'Parámetro', 'unidad' => 'mg/dL', 'referencias' => [['valor' => '70 - 110']]]]]], JSON_UNESCAPED_UNICODE));
+        $fechaLab = date('Y-m-d H:i:s', strtotime('-20 days'));
+        $mysqli->query("INSERT INTO ordenes_laboratorio (consulta_id, paciente_id, examenes, fecha, estado) VALUES ({$cons[0]}, NULL, '$ex', '$fechaLab', 'completado')");
+        $ordenes['lab'][] = (int)$mysqli->insert_id;
+        $res = $mysqli->real_escape_string(json_encode(['7__Glucosa' => '148']));
+        $mysqli->query("INSERT INTO resultados_laboratorio (consulta_id, orden_id, tipo_examen, resultados) VALUES ({$cons[0]}, {$ordenes['lab'][0]}, 'GLUCOSA', '$res')");
+        // Imagen de otro médico y otra fecha
+        $mysqli->query("INSERT INTO ordenes_imagen (consulta_id, paciente_id, medico_id, tipo, indicaciones, estado, solicitado_por) VALUES ({$cons[0]}, $pid, $med2, 'ecografia', 'Detalle #1 - ECOGRAFIA PELVICA | Orden de prueba', 'completado', 1)");
+        $ordenes['img'][] = (int)$mysqli->insert_id;
+        // Procedimiento cotizado y realizado
+        $mysqli->query("INSERT INTO cotizaciones (paciente_id, usuario_id, total, estado, observaciones) VALUES ($pid, 1, 50, 'pagado', 'PHPTEST_DELETE_ME ctx')");
+        $cot = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO cotizaciones_detalle (cotizacion_id, servicio_tipo, servicio_id, descripcion, cantidad, precio_unitario, subtotal, consulta_id, medico_id) VALUES ($cot, 'procedimiento', 1, 'CURACION PHPTEST', 1, 50, 50, {$cons[0]}, $med1)");
+        $det = (int)$mysqli->insert_id;
+
+        // Historial: laboratorio aparece aunque la orden no tenga paciente_id y sea de otra consulta/médico
+        $h = ContextoClinicoPaciente::historial($mysqli, $pid, 'laboratorio', 1, 10);
+        iguales(1, $h['total']);
+        iguales('GLUCOSA', $h['items'][0]['titulo']);
+        iguales(true, $h['items'][0]['tiene_resultado']);
+        verdadero(strpos($h['items'][0]['resumen'], '1 fuera de rango') !== false, 'detecta el parámetro fuera de rango: ' . $h['items'][0]['resumen']);
+        verdadero($h['items'][0]['solicito'] !== '', 'muestra el médico solicitante');
+        $h = ContextoClinicoPaciente::historial($mysqli, $pid, 'imagenologia', 1, 10);
+        iguales(['ECOGRAFIA PELVICA', 1], [$h['items'][0]['titulo'], $h['total']]);
+        verdadero($h['items'][0]['realizo'] !== '', 'muestra quién realizó el estudio');
+        $h = ContextoClinicoPaciente::historial($mysqli, $pid, 'procedimientos', 1, 10);
+        iguales(['CURACION PHPTEST', 1], [$h['items'][0]['titulo'], $h['total']]);
+        iguales(null, ContextoClinicoPaciente::historial($mysqli, $pid, 'hospitalizacion', 1, 10), 'categoría inexistente');
+        iguales(0, ContextoClinicoPaciente::historial($mysqli, 999999999, 'laboratorio', 1, 10)['total'], 'otro paciente no ve nada');
+
+        // Alertas fijadas
+        $actor = ['rol' => 'medico', 'admin' => false, 'medico_id' => $med1, 'usuario_id' => 0, 'nombre' => 'Dr PHPTEST'];
+        iguales(false, ContextoClinicoPaciente::fijarAlerta($mysqli, $actor, $pid, ['texto' => 'x'])['ok'], 'texto muy corto');
+        $a = ContextoClinicoPaciente::fijarAlerta($mysqli, $actor, $pid, ['texto' => 'Alergia a la penicilina', 'tipo' => 'alergia', 'severidad' => 'critica']);
+        iguales(true, $a['ok']);
+        iguales($a['id'], ContextoClinicoPaciente::fijarAlerta($mysqli, $actor, $pid, ['texto' => 'alergia a la PENICILINA'])['id'], 'no duplica');
+        iguales(1, count(ContextoClinicoPaciente::alertasFijadas($mysqli, $pid)));
+
+        // Resumen
+        $r = ContextoClinicoPaciente::resumen($mysqli, $pid);
+        iguales(['pa_alta'], array_column($r['signos'], 'codigo'), 'presión alta del último triaje');
+        iguales(['Alergia', 'Hipertensión arterial'], array_column($r['antecedentes'], 'titulo'));
+        iguales(1, count($r['laboratorio']), 'glucosa alta reciente');
+        iguales(1, count($r['fijadas']));
+        iguales(1, count($r['tendencia_signos']));
+        iguales(['laboratorio', 'imagenologia', 'procedimientos'], array_column($r['categorias'], 'clave'));
+
+        // Mapa de campos por clínica (guardar, listar, volver a automático)
+        iguales(true, ContextoClinicoPaciente::guardarMapaClaves($mysqli, $actor, ['phptest_campo_x' => 'alergia'])['ok']);
+        iguales('alergia', ContextoClinicoPaciente::mapaClaves($mysqli)['phptest_campo_x'] ?? '');
+        iguales(false, ContextoClinicoPaciente::guardarMapaClaves($mysqli, $actor, ['phptest_campo_x' => 'inventado'])['ok'], 'rol inválido');
+        iguales(true, ContextoClinicoPaciente::guardarMapaClaves($mysqli, $actor, ['phptest_campo_x' => 'auto'])['ok']);
+        iguales(false, isset(ContextoClinicoPaciente::mapaClaves($mysqli)['phptest_campo_x']), "'auto' borra la configuración");
+        verdadero(is_array(ContextoClinicoPaciente::camposDePlantillas($mysqli)), 'lista los campos de las plantillas');
+
+        // Resolver (solo del paciente indicado)
+        iguales(false, ContextoClinicoPaciente::resolverAlerta($mysqli, $actor, $a['id'], 999999999), 'no se resuelve con otro paciente');
+        iguales(true, ContextoClinicoPaciente::resolverAlerta($mysqli, $actor, $a['id'], $pid));
+        iguales(0, count(ContextoClinicoPaciente::alertasFijadas($mysqli, $pid)));
+    } finally {
+        $mysqli->query("DELETE FROM paciente_alertas_clinicas WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM contexto_clinico_claves WHERE clave LIKE 'phptest_%'");
+        if ($det) $mysqli->query("DELETE FROM cotizaciones_detalle WHERE id = $det");
+        if ($cot) $mysqli->query("DELETE FROM cotizaciones WHERE id = $cot");
+        foreach ($ordenes['img'] as $i) $mysqli->query("DELETE FROM ordenes_imagen WHERE id = $i");
+        foreach ($ordenes['lab'] as $i) { $mysqli->query("DELETE FROM resultados_laboratorio WHERE orden_id = $i"); $mysqli->query("DELETE FROM ordenes_laboratorio WHERE id = $i"); }
+        if ($cons) { $in = implode(',', $cons); $mysqli->query("DELETE FROM triaje WHERE consulta_id IN ($in)"); $mysqli->query("DELETE FROM historia_clinica WHERE consulta_id IN ($in)"); $mysqli->query("DELETE FROM consultas WHERE id IN ($in)"); }
+        $mysqli->query("DELETE FROM pacientes WHERE id = $pid");
+    }
+}, true);
+
 $bd = null;
 if ($conBd) {
     ob_start();
