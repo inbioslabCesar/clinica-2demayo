@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/PaqueteComercialModule.php';
+require_once __DIR__ . '/ReglaRepartoMedicoModule.php';
 // Módulo de Honorarios: lógica para registrar movimiento de honorarios médicos
 class HonorarioModule {
     private static function servicioPermiteHonorario($servicioTipo) {
@@ -707,7 +708,7 @@ class HonorarioModule {
         ];
     }
 
-    private static function calcularDatosMovimiento($detalleConsulta, $tarifa, $servicio_key, $metodo_pago) {
+    private static function calcularDatosMovimiento($detalleConsulta, $tarifa, $servicio_key, $metodo_pago, $conn = null) {
         // Determinar tipo de precio
         $tipo_precio = 'particular';
         if ($metodo_pago === 'seguro') {
@@ -765,6 +766,32 @@ class HonorarioModule {
             $monto_clinica = (float)$repartoManual['monto_clinica'];
             $porcentaje_aplicado_medico = (float)$repartoManual['porcentaje_medico'];
             $porcentaje_aplicado_clinica = (float)$repartoManual['porcentaje_clinica'];
+        }
+
+        // Reglas por médico (una sola tarifa general + reparto configurado en el médico).
+        // Los paquetes y el reparto manual del cobro conservan su prioridad.
+        if ($monto_medico === null && !$esPaquete && !$importeUnico && $conn) {
+            if (ReglaRepartoMedicoModule::medicoEsPorHora($conn, (int)$medico_id)) {
+                // Pago por hora: nada por acto, todo el ingreso es de la clínica.
+                $monto_medico = 0.0;
+                $monto_clinica = $tarifa_total;
+                $porcentaje_aplicado_medico = 0.0;
+                $porcentaje_aplicado_clinica = $tarifa_total > 0 ? 100.0 : 0.0;
+            } else {
+                $reglaMedico = ReglaRepartoMedicoModule::resolverRegla(
+                    $conn,
+                    (int)$medico_id,
+                    (int)($tarifa['id'] ?? 0),
+                    self::normalizarTipoServicioMovimiento($servicio_key)
+                );
+                $repartoRegla = $reglaMedico ? ReglaRepartoMedicoModule::calcular($reglaMedico, $tarifa_total, $cantidadDetalle) : null;
+                if ($repartoRegla) {
+                    $monto_medico = $repartoRegla['monto_medico'];
+                    $monto_clinica = $repartoRegla['monto_clinica'];
+                    $porcentaje_aplicado_medico = $repartoRegla['porcentaje_medico'];
+                    $porcentaje_aplicado_clinica = $repartoRegla['porcentaje_clinica'];
+                }
+            }
         }
 
         if ($monto_medico === null && $esPaquete && $reglaPaquete && in_array($modoHonorarioPaquete, ['monto_fijo_medico_paquete', 'porcentaje_medico_paquete'], true)) {
@@ -908,7 +935,7 @@ class HonorarioModule {
             return null;
         }
 
-        $datos = self::calcularDatosMovimiento($detalleConsulta, $tarifa, $servicio_key, $metodo_pago);
+        $datos = self::calcularDatosMovimiento($detalleConsulta, $tarifa, $servicio_key, $metodo_pago, $conn);
         if (!($datos['success'] ?? false)) {
             return $datos;
         }
@@ -953,7 +980,7 @@ class HonorarioModule {
             ];
         }
 
-        $datos = self::calcularDatosMovimiento($detalleConsulta, $tarifa, $servicio_key, $metodo_pago);
+        $datos = self::calcularDatosMovimiento($detalleConsulta, $tarifa, $servicio_key, $metodo_pago, $conn);
         $datos = self::ajustarDatosPaquetePorObjetivoCotizacion($conn, (int)$cotizacion_id, $detalleConsulta, $tarifa, $servicio_key, $metodo_pago, $datos);
         if (!($datos['success'] ?? false)) {
             return $datos;
