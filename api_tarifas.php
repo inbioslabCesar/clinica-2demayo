@@ -3,6 +3,7 @@ require_once __DIR__ . '/init_api.php';
 require_once "config.php";
 require_once "auth_check.php";
 require_once __DIR__ . '/modules/FusionTarifasModule.php';
+require_once __DIR__ . '/modules/ReglaRepartoMedicoModule.php';
 
 function ensure_medicos_profesional_columns_tarifas($conn) {
     $checks = [
@@ -31,6 +32,31 @@ function getTiposServicio() {
         'procedimientos' => 'Procedimientos Médicos',
         'operacion' => 'Operaciones/Cirugías Mayores'
     ];
+}
+
+/**
+ * Para las tarifas generales (sin médico) adjunta el reparto configurado en la ficha de cada médico
+ * (medico_reglas_reparto), para mostrarlo en Gestión de Tarifas en lugar de un reparto vacío.
+ */
+function adjuntarReglasMedicos($conn, array &$tarifas): void {
+    $ids = [];
+    foreach ($tarifas as $t) {
+        if (empty($t['medico_id'])) $ids[] = (int)$t['id'];
+    }
+    if (!$ids) return;
+    ReglaRepartoMedicoModule::ensureTable($conn);
+    $in = implode(',', $ids);
+    $res = $conn->query("SELECT r.tarifa_id, r.modo, r.valor, TRIM(CONCAT(COALESCE(m.nombre,''), ' ', COALESCE(m.apellido,''))) AS medico
+        FROM medico_reglas_reparto r LEFT JOIN medicos m ON m.id = r.medico_id
+        WHERE r.activo = 1 AND r.tarifa_id IN ($in) ORDER BY medico");
+    $mapa = [];
+    while ($res && ($r = $res->fetch_assoc())) {
+        $mapa[(int)$r['tarifa_id']][] = ['medico' => $r['medico'], 'modo' => $r['modo'], 'valor' => (float)$r['valor']];
+    }
+    foreach ($tarifas as &$t) {
+        if (empty($t['medico_id'])) $t['reglas_medicos'] = $mapa[(int)$t['id']] ?? [];
+    }
+    unset($t);
 }
 
 function obtenerTarifasServiciosGestionables($conn, $tipo = '') {
@@ -105,6 +131,7 @@ function obtenerTarifasServiciosGestionables($conn, $tipo = '') {
     }
 
     $stmt->close();
+    adjuntarReglasMedicos($conn, $tarifas);
     return $tarifas;
 }
 

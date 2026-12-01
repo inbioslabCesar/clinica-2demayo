@@ -3,6 +3,17 @@ import { formatProfesionalName } from "../../utils/profesionalDisplay";
 
 const formatMoney = (value) => `S/ ${Number(value || 0).toFixed(2)}`;
 
+// Tarifa general con reparto definido en la ficha de cada médico.
+const tieneReparto = (tarifa) => !tarifa?.medico_id && Array.isArray(tarifa?.reglas_medicos) && tarifa.reglas_medicos.length > 0;
+
+const describirRepartoRegla = (regla, precio) => {
+  const p = Number(precio || 0);
+  const v = Number(regla.valor || 0);
+  if (regla.modo === "monto_fijo_medico") return `Médico ${formatMoney(v)} · Clínica ${formatMoney(Math.max(0, p - v))}`;
+  if (regla.modo === "monto_fijo_clinica") return `Clínica ${formatMoney(v)} · Médico ${formatMoney(Math.max(0, p - v))}`;
+  return `Médico ${v.toFixed(2)}% · Clínica ${(100 - v).toFixed(2)}%`;
+};
+
 function TarifasTable({ tarifas, obtenerLabelServicio, abrirModal, eliminarTarifa, medicos }) {
   return (
     <div className="bg-white rounded-lg shadow overflow-hidden">
@@ -107,19 +118,35 @@ function TarifasTable({ tarifas, obtenerLabelServicio, abrirModal, eliminarTarif
                     <div className="text-sm font-medium text-gray-900">
                       {tarifa.descripcion}
                     </div>
+                    {tieneReparto(tarifa) && (
+                      <ul className="mt-1 space-y-0.5 text-xs text-gray-500">
+                        {tarifa.reglas_medicos.slice(0, 4).map((r) => (
+                          <li key={`${r.medico}-${r.modo}`}>
+                            <span className="font-medium text-gray-700">{r.medico || "Médico"}:</span> {describirRepartoRegla(r, tarifa.precio_particular)}
+                          </li>
+                        ))}
+                        {tarifa.reglas_medicos.length > 4 && <li>+{tarifa.reglas_medicos.length - 4} médico(s) más</li>}
+                      </ul>
+                    )}
                   </td>
                   <td className="px-3 md:px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                     <div className="font-medium">{formatMoney(tarifa.precio_particular)}</div>
                     <div className="block lg:hidden text-xs text-gray-500 mt-1">
-                      <div>Médico: {formatMoney(tarifa.monto_medico)}</div>
-                      <div>Clínica: {formatMoney(tarifa.monto_clinica)}</div>
+                      {tieneReparto(tarifa) ? (
+                        <div>Reparto según médico ({tarifa.reglas_medicos.length} regla(s))</div>
+                      ) : (
+                        <>
+                          <div>Médico: {formatMoney(tarifa.monto_medico)}</div>
+                          <div>Clínica: {formatMoney(tarifa.monto_clinica)}</div>
+                        </>
+                      )}
                     </div>
                   </td>
                   <td className="hidden lg:table-cell px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                    {formatMoney(tarifa.monto_medico)}
+                    {tieneReparto(tarifa) ? <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-xs font-medium" title="El reparto se define en la ficha de cada médico">Según médico</span> : formatMoney(tarifa.monto_medico)}
                   </td>
                   <td className="hidden lg:table-cell px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                    {formatMoney(tarifa.monto_clinica)}
+                    {tieneReparto(tarifa) ? <span className="text-xs text-gray-500">{tarifa.reglas_medicos.length} regla(s)</span> : formatMoney(tarifa.monto_clinica)}
                   </td>
                   {/* Estado eliminado */}
                   <td className="px-3 md:px-6 py-4 whitespace-nowrap text-sm font-medium">
