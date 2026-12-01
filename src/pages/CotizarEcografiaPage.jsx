@@ -6,6 +6,8 @@ import { BASE_URL, fetchConfigSingleton, getCachedAgendaProgramacionModo } from 
 import { useQuoteCart } from "../context/QuoteCartContext";
 import { aplicarExclusionConsultaDelCarrito, buildAgendaGuardEntriesFromDetalles, detectarCruceConCarrito, secuenciarDetallesPacienteSinCruce, validarAgendaAntesDeCotizar } from "../utils/agendaGuardCotizacion";
 import { getMedicoAccentColor } from "../utils/medicoAccent";
+import useMedicoPorTarifaGeneral from "../hooks/useMedicoPorTarifaGeneral";
+import SelectorMedicoTarifaGeneral from "../components/cotizacion/SelectorMedicoTarifaGeneral";
 import { getReferenceHorarioFromCart, suggestNextHorarioFromCart } from "../utils/cartScheduling";
 import useAgendaAvailabilityByTargets from "../hooks/useAgendaAvailabilityByTargets";
 import useSubmitGuard from "../hooks/useSubmitGuard";
@@ -31,7 +33,7 @@ export default function CotizarEcografiaPage() {
     const navigate = useNavigate();
     const location = useLocation();
     const [paciente, setPaciente] = useState(null);
-    const [tarifas, setTarifas] = useState([]);
+    const [tarifasBase, setTarifas] = useState([]);
     const [medicos, setMedicos] = useState([]);
     const [seleccionados, setSeleccionados] = useState([]);
     const [cantidades, setCantidades] = useState({});
@@ -46,6 +48,7 @@ export default function CotizarEcografiaPage() {
     const [pendingEcoItems, setPendingEcoItems] = useState([]); // items pendientes para mapear contra tarifas
     const [preloadedItems, setPreloadedItems] = useState([]); // líneas exactas precargadas desde cobro/cotización
     const [cotizacionDetallesOriginales, setCotizacionDetallesOriginales] = useState([]);
+    const { tarifas, elegirMedico, faltaMedico } = useMedicoPorTarifaGeneral(tarifasBase, cotizacionDetallesOriginales, "ecografia");
     const [programacionConsultaCotizacion, setProgramacionConsultaCotizacion] = useState(null); // {consultaId, fecha, hora} en edición
     const { saving: isSaving, run: runGuardedSubmit } = useSubmitGuard("cotizacion");
     const { cart, addItems, replaceCart, clearCart, count: cartCount } = useQuoteCart();
@@ -1177,6 +1180,7 @@ export default function CotizarEcografiaPage() {
                     <div className="flex-1">
                       <div className="font-semibold text-gray-800">{tarifa.descripcion || tarifa.nombre}</div>
                       <div className="text-xs mt-1" style={{ color: medicoColor }}>Doctor: {medicoNombre || "Sin doctor"}</div>
+                      <SelectorMedicoTarifaGeneral tarifa={tarifa} medicos={medicos} onChange={elegirMedico} />
                       {coverageStatusByTarifa[Number(tarifa.id)] === 'pending' ? (
                         <div className="text-xs text-slate-500 mt-1">Verificando cobertura...</div>
                       ) : String(getCoberturaTarifa(tarifa.id)?.origen_cobro || '') === 'contrato' ? (
@@ -1203,7 +1207,7 @@ export default function CotizarEcografiaPage() {
                       </>
                     ) : (
                       <button
-                        onClick={() => agregarSeleccion(Number(tarifa.id))}
+                        onClick={() => { if (faltaMedico(tarifa)) { Swal.fire('Selecciona el médico', 'Esta tarifa es general: elige el médico que atenderá el servicio antes de agregarlo.', 'info'); return; } agregarSeleccion(Number(tarifa.id)); }}
                         className="w-10 h-10 flex items-center justify-center rounded-full bg-green-100 hover:bg-green-200 text-green-700 text-xl shadow transition"
                         aria-label="Agregar"
                       >+</button>
