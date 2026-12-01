@@ -1,0 +1,85 @@
+// Lógica pura del contexto clínico (sin React): configuración de tarjetas, unión de alertas y formato. Con pruebas en tests/js.
+
+export const CARDS_DEFAULT = ["alertas", "signos", "laboratorio", "imagenologia", "procedimientos"];
+export const ETIQUETA_CARD = {
+  alertas: "Alertas",
+  signos: "Signos vitales",
+  laboratorio: "Laboratorio",
+  imagenologia: "Imagenología",
+  procedimientos: "Procedimientos",
+};
+const CLAVE_STORAGE = "hc_contexto_clinico_v1";
+
+/** Configuración válida a partir de lo guardado: ignora tarjetas desconocidas y agrega las nuevas al final. */
+export function normalizarConfig(raw) {
+  const orden = [];
+  const guardado = Array.isArray(raw?.orden) ? raw.orden : [];
+  for (const c of guardado) if (typeof c === "string" && !orden.includes(c) && c in ETIQUETA_CARD) orden.push(c);
+  for (const c of CARDS_DEFAULT) if (!orden.includes(c)) orden.push(c);
+  const ocultas = (Array.isArray(raw?.ocultas) ? raw.ocultas : []).filter((c) => orden.includes(c));
+  return { orden, ocultas: [...new Set(ocultas)] };
+}
+
+export function cargarConfig(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  try {
+    return normalizarConfig(JSON.parse(storage?.getItem(CLAVE_STORAGE) || "null"));
+  } catch {
+    return normalizarConfig(null);
+  }
+}
+
+export function guardarConfig(config, storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  try {
+    storage?.setItem(CLAVE_STORAGE, JSON.stringify(normalizarConfig(config)));
+  } catch {
+    /* sin almacenamiento: la preferencia vale solo para esta sesión */
+  }
+}
+
+export function moverCard(config, card, delta) {
+  const orden = [...config.orden];
+  const i = orden.indexOf(card);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= orden.length) return config;
+  [orden[i], orden[j]] = [orden[j], orden[i]];
+  return { ...config, orden };
+}
+
+export function alternarCard(config, card) {
+  const ocultas = config.ocultas.includes(card) ? config.ocultas.filter((c) => c !== card) : [...config.ocultas, card];
+  return { ...config, ocultas };
+}
+
+const PESO = { critica: 0, alta: 1, media: 2, info: 3 };
+
+/** Alertas fijadas + signos + antecedentes + laboratorio, ordenadas por gravedad (las fijadas primero a igual gravedad). */
+export function unirAlertas(datos) {
+  if (!datos) return [];
+  const lista = [];
+  for (const a of datos.fijadas || []) lista.push({ id: a.id, titulo: a.texto, detalle: "", severidad: a.severidad, tipo: a.tipo, fijada: true, origen: "fijada", fecha: a.creado_en, creado_por: a.creado_por });
+  // Lo ya fijado no se repite como sugerencia
+  const fijadasTxt = (datos.fijadas || []).map((a) => String(a.texto || "").toLowerCase());
+  const yaFijada = (a) => fijadasTxt.some((t) => t.includes(String(a.titulo || "").toLowerCase()) && (a.tipo !== "alergia" || t.includes(String(a.detalle || "").toLowerCase().slice(0, 12))));
+  for (const a of datos.signos || []) lista.push({ ...a, fijada: false });
+  for (const a of datos.antecedentes || []) if (!yaFijada(a)) lista.push({ ...a, fijada: false });
+  for (const a of datos.laboratorio || []) lista.push({ ...a, fijada: false });
+  return lista
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => (PESO[x.a.severidad] ?? 9) - (PESO[y.a.severidad] ?? 9) || (y.a.fijada ? 1 : 0) - (x.a.fijada ? 1 : 0) || x.i - y.i)
+    .map(({ a }) => a);
+}
+
+export function clasesSeveridad(sev) {
+  switch (sev) {
+    case "critica": return { chip: "bg-red-600 border-red-700 text-white", caja: "bg-red-50 border-red-300 text-red-900" };
+    case "alta": return { chip: "bg-red-100 border-red-300 text-red-800", caja: "bg-red-50 border-red-200 text-red-900" };
+    case "media": return { chip: "bg-amber-100 border-amber-300 text-amber-900", caja: "bg-amber-50 border-amber-200 text-amber-900" };
+    default: return { chip: "bg-slate-100 border-slate-300 text-slate-700", caja: "bg-slate-50 border-slate-200 text-slate-800" };
+  }
+}
+
+/** "2026-12-01 14:20:00" -> "01/12/2026" (sin pasar por Date para no correr el día por zona horaria). */
+export function fechaCorta(valor) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(valor || ""));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}

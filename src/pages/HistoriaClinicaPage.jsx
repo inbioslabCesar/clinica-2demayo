@@ -21,6 +21,7 @@ import { textoAtencionInicio } from "../utils/atencionInicio";
 import { textoProtocoloTalCual } from "../utils/aplicarProtocoloRecomendaciones";
 import { formatColegiatura, formatProfesionalName } from "../utils/profesionalDisplay";
 import ReevaluacionHcCard from "../components/reevaluacion/ReevaluacionHcCard";
+import ContextoClinicoPaciente from "../components/hc/ContextoClinico/ContextoClinicoPaciente";
 import { DEFAULT_REEVALUACION, buildReevaluacionForm, formatReevaluacionCuando } from "../utils/reevaluacion";
 
 const hcTemplateFlag = String(import.meta.env.VITE_HC_TEMPLATE_ENGINE_READ || "").toLowerCase();
@@ -3067,6 +3068,13 @@ function HistoriaClinicaPage() {
             </div>
           </div>
         </div>
+        {/* Alertas y contexto clínico transversal del paciente (laboratorio, imagenología, procedimientos de cualquier fecha o médico) */}
+        <ContextoClinicoPaciente
+          pacienteId={Number(pacienteId || consultaActual?.paciente_id || 0)}
+          consultaId={Number(consultaId || 0)}
+          refrescarKey={triaje ? JSON.stringify(triaje) : ''}
+          readOnly={readOnly}
+        />
         {/* Información sobre firma digital */}
         {medicoInfo && (
           <div className={`mb-6 p-4 rounded-2xl border ${
