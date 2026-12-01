@@ -2557,6 +2557,129 @@ prueba('HC femcare (BD): el SQL de campos obstétricos agrega Total de gestas, G
     }
 }, true);
 
+prueba('receta HC → cotización de farmacia (BD): una sola cotización por consulta aunque cambie la receta; si ya se cobró, solo se agrega lo nuevo', function () {
+    global $mysqli, $root;
+    // Cargar las funciones hc_* del endpoint sin ejecutarlo
+    if (!function_exists('hc_sincronizar_receta_a_cotizacion')) {
+        $src = file_get_contents($root . '/api_historia_clinica.php');
+        $tokens = token_get_all($src);
+        $codigo = ''; $n = count($tokens);
+        for ($i = 0; $i < $n; $i++) {
+            if (is_array($tokens[$i]) && $tokens[$i][0] === T_FUNCTION) {
+                // solo funciones nombradas de primer nivel (no closures)
+                $j = $i + 1;
+                while ($j < $n && is_array($tokens[$j]) && $tokens[$j][0] === T_WHITESPACE) $j++;
+                if (!(is_array($tokens[$j]) && $tokens[$j][0] === T_STRING)) continue;
+                $nivel = 0; $iniciado = false; $bloque = '';
+                for ($k = $i; $k < $n; $k++) {
+                    $t = $tokens[$k]; $txt = is_array($t) ? $t[1] : $t;
+                    $bloque .= $txt;
+                    if ($txt === '{' || (is_array($t) && in_array($t[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) { $nivel++; $iniciado = true; }
+                    elseif ($txt === '}') { $nivel--; }
+                    if ($iniciado && $nivel === 0) break;
+                }
+                $nombreFn = $tokens[$j][1];
+                if (strpos($nombreFn, 'hc_') === 0) $codigo .= "\n" . $bloque . "\n";
+                $i = $k;
+            }
+        }
+        eval($codigo);
+    }
+    $medicoId = (int)($mysqli->query('SELECT id FROM medicos ORDER BY id LIMIT 1')->fetch_assoc()['id'] ?? 0);
+    verdadero($medicoId > 0, 'se necesita al menos un médico');
+    $dni = 'T9999961';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('RECETA', 'PHPTEST', 'HCRECPHP1', '$dni', 'F')");
+    $pacienteId = (int)$mysqli->insert_id;
+    $mysqli->query("DELETE FROM medicamentos WHERE codigo LIKE 'PHPTESTREC%'");
+    $meds = [];
+    foreach ([['PHPTESTREC1', 'PHPTEST RECETA UNO', 0], ['PHPTESTREC2', 'PHPTEST RECETA DOS', 0], ['PHPTESTREC3', 'PHPTEST RECETA TRES', 12.5]] as [$cod, $nom, $pc]) {
+        $mysqli->query("INSERT INTO medicamentos (codigo, nombre, estado, stock, precio_compra, margen_ganancia) VALUES ('$cod', '$nom', 'activo', 100, $pc, 0)");
+        $meds[$cod] = (int)$mysqli->insert_id;
+    }
+    $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pacienteId, $medicoId, CURDATE(), '09:00:00', 'pendiente')");
+    $consultaId = (int)$mysqli->insert_id;
+    $item = function ($cod, $nom, $dosis = '1 tableta', $dur = '10 dias') { return ['codigo' => $cod, 'nombre' => $nom, 'dosis' => $dosis, 'frecuencia' => 'cada 24 horas', 'duracion' => $dur]; };
+    $sync = function (array $receta) use ($mysqli, $consultaId) {
+        $r = hc_sincronizar_receta_a_cotizacion($mysqli, $consultaId, 1, ['receta' => $receta]);
+        verdadero(!empty($r['success']), 'la sincronización debe ir bien: ' . json_encode($r));
+        return $r;
+    };
+    $cotizaciones = function () use ($mysqli, $consultaId) {
+        $r = $mysqli->query("SELECT DISTINCT cotizacion_id FROM cotizaciones_detalle WHERE consulta_id = $consultaId AND servicio_tipo = 'farmacia' ORDER BY cotizacion_id");
+        $ids = []; while ($x = $r->fetch_assoc()) $ids[] = (int)$x['cotizacion_id'];
+        return $ids;
+    };
+    $detalle = function ($id) use ($mysqli) {
+        $r = $mysqli->query("SELECT servicio_id FROM cotizaciones_detalle WHERE cotizacion_id = $id AND estado_item <> 'eliminado' ORDER BY servicio_id");
+        $o = []; while ($x = $r->fetch_assoc()) $o[] = (int)$x['servicio_id'];
+        return $o;
+    };
+    $limpiar = function () use ($mysqli, $consultaId, $pacienteId) {
+        $ids = [];
+        $r = $mysqli->query("SELECT id FROM cotizaciones WHERE paciente_id = $pacienteId");
+        while ($x = $r->fetch_assoc()) $ids[] = (int)$x['id'];
+        if ($ids) {
+            $in = implode(',', $ids);
+            $mysqli->query("DELETE FROM cotizaciones_detalle WHERE cotizacion_id IN ($in)");
+            $mysqli->query("DELETE FROM cotizaciones WHERE id IN ($in)");
+        }
+        $mysqli->query("DELETE FROM hc_receta_items_estado WHERE consulta_id = $consultaId");
+        $mysqli->query("DELETE FROM hc_receta_cotizacion_items_pendientes WHERE consulta_id = $consultaId");
+        $mysqli->query("DELETE FROM hc_receta_cotizacion_sync WHERE consulta_id = $consultaId");
+        $mysqli->query("DELETE FROM consultas WHERE id = $consultaId");
+        $mysqli->query("DELETE FROM medicamentos WHERE codigo LIKE 'PHPTESTREC%'");
+        $mysqli->query("DELETE FROM pacientes WHERE id = $pacienteId");
+    };
+    try {
+        $m1 = $item('PHPTESTREC1', 'PHPTEST RECETA UNO');
+        $m2 = $item('PHPTESTREC2', 'PHPTEST RECETA DOS');
+        $m3 = $item('PHPTESTREC3', 'PHPTEST RECETA TRES');
+
+        // 1) Precios en 0: el médico guarda varias veces cambiando la receta -> UNA sola cotización
+        $sync([$m1]);
+        $primera = $cotizaciones();
+        iguales(1, count($primera), 'primer guardado: una cotización');
+        $sync([$m1, $m2]);
+        $sync([$m1, $m2]);
+        $sync([$m1, $item('PHPTESTREC2', 'PHPTEST RECETA DOS', '2 tabletas')]);
+        iguales($primera, $cotizaciones(), 'guardar de nuevo / cambiar la dosis NO crea otra cotización');
+        iguales([$meds['PHPTESTREC1'], $meds['PHPTESTREC2']], $detalle($primera[0]), 'queda con los medicamentos actuales');
+
+        // 2) Estado 'pagado' con total 0 y sin pagos (lo que dejó el sistema en producción): se sigue reutilizando
+        $cot = $primera[0];
+        $mysqli->query("UPDATE cotizaciones SET estado = 'pagado', total = 0, total_pagado = 0, saldo_pendiente = 0 WHERE id = $cot");
+        $sync([$m1, $m2, $m3]);
+        iguales([$cot], $cotizaciones(), "una cotización 'pagado' de total 0 sin pagos se reutiliza");
+        iguales(3, count($detalle($cot)));
+
+        // 3) Ya se cobró de verdad: no se toca; si el médico agrega un medicamento, solo ese va a una cotización nueva
+        $mysqli->query("UPDATE cotizaciones SET estado = 'pagado', total_pagado = total, saldo_pendiente = 0 WHERE id = $cot");
+        $total = (float)$mysqli->query("SELECT total FROM cotizaciones WHERE id = $cot")->fetch_assoc()['total'];
+        verdadero($total > 0, 'la cotización tiene un total real (precio del medicamento 3)');
+        $sync([$m1, $m2, $m3]); // sin cambios
+        iguales([$cot], $cotizaciones(), 'sin cambios en la receta no se crea nada');
+        $sync([$m1, $item('PHPTESTREC2', 'PHPTEST RECETA DOS', '3 tabletas'), $m3]); // cambia dosis de un medicamento ya cobrado
+        iguales([$cot], $cotizaciones(), 'cambiar solo la dosis de algo ya cobrado no crea una cotización vacía ni repetida');
+        iguales(0, (int)$mysqli->query("SELECT COUNT(*) n FROM cotizaciones WHERE paciente_id = $pacienteId AND id <> $cot")->fetch_assoc()['n'], 'no queda ninguna cotización vacía');
+        $mysqli->query("INSERT INTO medicamentos (codigo, nombre, estado, stock, precio_compra, margen_ganancia) VALUES ('PHPTESTREC4', 'PHPTEST RECETA CUATRO', 'activo', 100, 8, 0)");
+        $m4Id = (int)$mysqli->insert_id;
+        $sync([$m1, $m2, $m3, $item('PHPTESTREC4', 'PHPTEST RECETA CUATRO')]);
+        $todas = $cotizaciones();
+        iguales(2, count($todas), 'se agregó un medicamento a una receta ya cobrada: una cotización nueva');
+        $nueva = $todas[1];
+        iguales([$m4Id], $detalle($nueva), 'la nueva solo trae el medicamento agregado');
+        iguales($cot, $todas[0], 'la cobrada no se tocó');
+        iguales(3, count($detalle($cot)));
+        // y los siguientes cambios actualizan esa nueva, sin crear otra más
+        $sync([$m1, $m2, $m3, $item('PHPTESTREC4', 'PHPTEST RECETA CUATRO', '2 tabletas')]);
+        iguales($todas, $cotizaciones(), 'los cambios siguientes reutilizan la cotización nueva');
+    } finally {
+        $mysqli->query("DELETE FROM medicamentos WHERE codigo = 'PHPTESTREC4'");
+        $limpiar();
+    }
+}, true);
+
 $bd = null;
 if ($conBd) {
     ob_start();

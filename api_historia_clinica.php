@@ -630,11 +630,15 @@ function hc_buscar_cotizacion_editable_por_consulta($conn, $consultaId) {
     $consultaId = (int)$consultaId;
     if ($consultaId <= 0) return 0;
 
+    // 'pagado' solo cuenta como cerrada si hubo plata de por medio; una cotizacion de total 0 sin pagos
+    // (receta con precios en 0) sigue siendo reutilizable para no generar una cotizacion nueva por cada guardado.
+    $pagadoExpr = hc_column_exists($conn, 'cotizaciones', 'total_pagado') ? 'COALESCE(c.total_pagado, 0)' : '0';
     $sql = 'SELECT c.id, LOWER(TRIM(c.estado)) AS estado
             FROM cotizaciones c
             INNER JOIN cotizaciones_detalle cd ON cd.cotizacion_id = c.id
             WHERE cd.consulta_id = ?
-              AND LOWER(TRIM(c.estado)) NOT IN ("anulado", "anulada", "pagado")
+              AND LOWER(TRIM(c.estado)) NOT IN ("anulado", "anulada")
+              AND (LOWER(TRIM(c.estado)) <> "pagado" OR (COALESCE(c.total, 0) <= 0.00001 AND ' . $pagadoExpr . ' <= 0.00001))
             ORDER BY c.id DESC
             LIMIT 1';
     $stmt = $conn->prepare($sql);
@@ -645,10 +649,52 @@ function hc_buscar_cotizacion_editable_por_consulta($conn, $consultaId) {
     $stmt->close();
 
     $estado = strtolower(trim((string)($row['estado'] ?? '')));
-    if (!in_array($estado, ['pendiente', 'control', 'informativo'], true)) {
+    if (!in_array($estado, ['pendiente', 'control', 'informativo', 'pagado'], true)) {
         return 0;
     }
     return (int)($row['id'] ?? 0);
+}
+
+/**
+ * Se puede seguir llenando esta cotizacion con la receta de la HC?
+ * Si: pendiente/control/informativo, o 'pagado' pero de total 0 y sin pagos (no hubo cobro real).
+ */
+function hc_cotizacion_receta_reutilizable($conn, $cotizacionId) {
+    $cotizacionId = (int)$cotizacionId;
+    if ($cotizacionId <= 0) return false;
+    $pagadoCol = hc_column_exists($conn, 'cotizaciones', 'total_pagado') ? 'COALESCE(total_pagado, 0)' : '0';
+    $stmt = $conn->prepare("SELECT LOWER(TRIM(estado)) AS estado, COALESCE(total, 0) AS total, {$pagadoCol} AS pagado FROM cotizaciones WHERE id = ? LIMIT 1");
+    if (!$stmt) return false;
+    $stmt->bind_param('i', $cotizacionId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$row) return false;
+    $estado = (string)($row['estado'] ?? '');
+    if (in_array($estado, ['pendiente', 'control', 'informativo'], true)) return true;
+    return $estado === 'pagado' && (float)$row['total'] <= 0.00001 && (float)$row['pagado'] <= 0.00001;
+}
+
+/** ids de medicamentos de esta consulta que YA se cobraron (total > 0, pagado/parcial) en otra cotizacion. */
+function hc_medicamentos_ya_cobrados_consulta($conn, $consultaId, $excluirCotizacionId) {
+    $ids = [];
+    if (!hc_column_exists($conn, 'cotizaciones_detalle', 'consulta_id')) return $ids;
+    $filtroEstadoItem = hc_column_exists($conn, 'cotizaciones_detalle', 'estado_item') ? " AND cd.estado_item <> 'eliminado'" : '';
+    $stmt = $conn->prepare(
+        "SELECT DISTINCT cd.servicio_id
+         FROM cotizaciones_detalle cd
+         INNER JOIN cotizaciones c ON c.id = cd.cotizacion_id
+         WHERE cd.consulta_id = ? AND cd.cotizacion_id <> ?
+           AND LOWER(TRIM(cd.servicio_tipo)) = 'farmacia' AND COALESCE(cd.servicio_id, 0) > 0{$filtroEstadoItem}
+           AND COALESCE(c.total, 0) > 0.00001 AND LOWER(TRIM(c.estado)) IN ('pagado', 'parcial')"
+    );
+    if (!$stmt) return $ids;
+    $stmt->bind_param('ii', $consultaId, $excluirCotizacionId);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    while ($r = $res->fetch_assoc()) $ids[(int)$r['servicio_id']] = true;
+    $stmt->close();
+    return $ids;
 }
 
 function hc_crear_cotizacion_receta_auto($conn, $pacienteId, $usuarioId, $consultaId) {
@@ -852,18 +898,11 @@ function hc_sincronizar_receta_a_cotizacion($conn, $consultaId, $hcId, $datos) {
         $cotizacionPreviaId = (int)($syncPrev['cotizacion_id'] ?? 0);
         $cotizacionId = (int)($syncPrev['cotizacion_id'] ?? 0);
         if ($cotizacionId > 0) {
-            $stmtCotEstado = $conn->prepare('SELECT LOWER(TRIM(estado)) AS estado FROM cotizaciones WHERE id = ? LIMIT 1');
-            if ($stmtCotEstado) {
-                $stmtCotEstado->bind_param('i', $cotizacionId);
-                $stmtCotEstado->execute();
-                $rowEstado = $stmtCotEstado->get_result()->fetch_assoc();
-                $stmtCotEstado->close();
-                $estadoCot = strtolower(trim((string)($rowEstado['estado'] ?? '')));
-                if (!in_array($estadoCot, ['pendiente', 'control', 'informativo'], true)) {
-                    $cotizacionId = 0;
-                }
+            if (!hc_cotizacion_receta_reutilizable($conn, $cotizacionId)) {
+                $cotizacionId = 0;
             }
         }
+        $cotizacionNuevaCreada = false;
 
         if ($cotizacionId <= 0) {
             $candidatoId = hc_buscar_cotizacion_editable_por_consulta($conn, $consultaId);
@@ -889,6 +928,7 @@ function hc_sincronizar_receta_a_cotizacion($conn, $consultaId, $hcId, $datos) {
         }
         if ($cotizacionId <= 0) {
             $cotizacionId = hc_crear_cotizacion_receta_auto($conn, $pacienteId, $usuarioId, $consultaId);
+            $cotizacionNuevaCreada = $cotizacionId > 0;
         }
         if ($cotizacionId <= 0) {
             throw new Exception('no_se_pudo_crear_o_resolver_cotizacion');
@@ -1069,6 +1109,10 @@ function hc_sincronizar_receta_a_cotizacion($conn, $consultaId, $hcId, $datos) {
             ];
         }
 
+        // Medicamentos que ya se cobraron en otra cotizacion de esta consulta: no se vuelven a cotizar
+        // (si el medico agrega uno nuevo a una receta ya cobrada, solo ese va a la cotizacion nueva).
+        $yaCobradosMed = hc_medicamentos_ya_cobrados_consulta($conn, $consultaId, $cotizacionId);
+
         $autoExistentesByKey = [];
         $autoExistentesporMedId = []; // para modo protegido: evitar duplicados por servicio_id
         if ($hasMotivo) {
@@ -1160,6 +1204,15 @@ function hc_sincronizar_receta_a_cotizacion($conn, $consultaId, $hcId, $datos) {
                     'sincronizado_auto',
                     'ya_existente_auto',
                     $m['item']
+                );
+                continue;
+            }
+
+            if ((int)$m['med_id'] > 0 && isset($yaCobradosMed[(int)$m['med_id']])) {
+                $sincronizados++;
+                hc_guardar_estado_item_receta(
+                    $conn, $consultaId, $hcId, $cotizacionId, $m['fingerprint'], $m['codigo'], $m['nombre'], $m['cantidad'],
+                    'sincronizado_auto', 'ya_cobrado_en_otra_cotizacion', $m['item']
                 );
                 continue;
             }
@@ -1287,6 +1340,48 @@ function hc_sincronizar_receta_a_cotizacion($conn, $consultaId, $hcId, $datos) {
             );
 
             $sincronizados++;
+        }
+
+        // Si la cotizacion recien creada quedo sin ningun item (todo ya estaba cobrado), no dejarla vacia.
+        if ($cotizacionNuevaCreada) {
+            $stmtN = $conn->prepare('SELECT COUNT(*) AS cnt FROM cotizaciones_detalle WHERE cotizacion_id = ?');
+            $nDet = 0;
+            if ($stmtN) {
+                $stmtN->bind_param('i', $cotizacionId);
+                $stmtN->execute();
+                $nDet = (int)($stmtN->get_result()->fetch_assoc()['cnt'] ?? 0);
+                $stmtN->close();
+            }
+            if ($nDet === 0) {
+                $vaciaId = $cotizacionId;
+                $cotizacionId = $cotizacionPreviaId;
+                $stmtD = $conn->prepare('DELETE FROM cotizaciones WHERE id = ? LIMIT 1');
+                if ($stmtD) { $stmtD->bind_param('i', $vaciaId); $stmtD->execute(); $stmtD->close(); }
+                if (hc_table_exists($conn, 'hc_receta_items_estado')) {
+                    $stmtE = $conn->prepare('UPDATE hc_receta_items_estado SET cotizacion_id = ? WHERE consulta_id = ? AND cotizacion_id = ?');
+                    if ($stmtE) {
+                        $nuevoCot = $cotizacionId > 0 ? $cotizacionId : null;
+                        $stmtE->bind_param('iii', $nuevoCot, $consultaId, $vaciaId);
+                        $stmtE->execute();
+                        $stmtE->close();
+                    }
+                }
+                $estadoSync = empty($pendientes) ? 'ok' : (($sincronizados > 0) ? 'parcial' : 'pendiente_mapeo');
+                hc_guardar_sync_receta_estado($conn, $consultaId, $hcId, $cotizacionId, $recetaHash, $itemsTotal, $sincronizados, count($pendientes), $estadoSync, null);
+                $syncId = hc_obtener_sync_id_receta($conn, $consultaId);
+                hc_guardar_receta_items_pendientes($conn, $consultaId, $hcId, $syncId, $pendientes);
+                $conn->commit();
+                return [
+                    'success' => true,
+                    'cotizacion_id' => $cotizacionId,
+                    'items_total' => $itemsTotal,
+                    'items_sincronizados' => $sincronizados,
+                    'items_pendientes' => count($pendientes),
+                    'items_omitidos' => $omitidos,
+                    'estado' => $estadoSync,
+                    'sin_creacion_cotizacion' => true,
+                ];
+            }
         }
 
         $whereEstado = hc_column_exists($conn, 'cotizaciones_detalle', 'estado_item')
