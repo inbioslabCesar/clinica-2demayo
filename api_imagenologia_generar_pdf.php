@@ -142,6 +142,12 @@ if (!$informe) {
     exit;
 }
 
+if (!$pdfInterno && (int)($informe['medico_id'] ?? 0) <= 0) {
+    http_response_code(422);
+    echo json_encode(['success' => false, 'error' => 'El informe no tiene médico asignado. Selecciona el médico que firma y guarda el informe antes de generar el PDF.']);
+    exit;
+}
+
 $informe['titulo'] = img_fix_mojibake_string((string)($informe['titulo'] ?? ''));
 $informe['nombre'] = img_fix_mojibake_string((string)($informe['nombre'] ?? ''));
 $informe['apellido'] = img_fix_mojibake_string((string)($informe['apellido'] ?? ''));

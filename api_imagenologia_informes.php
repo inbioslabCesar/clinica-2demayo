@@ -387,7 +387,31 @@ if ($method === 'POST') {
     $cotizacionId = (int)($orden['cotizacion_id'] ?? 0);
     $medicoResponsableId = resolver_medico_responsable_informe($mysqli, $orden);
 
-    if ($medicoResponsableId > 0 && (int)($orden['medico_id'] ?? 0) <= 0) {
+    // Médico que firma elegido en el modal (tarifa general: el médico se define al informar).
+    // Solo administrador o recepcionista con privilegio pueden reasignarlo; un médico firma su propia orden.
+    $medicoElegidoId = (int)($input['medico_id'] ?? 0);
+    $medicoReasignado = false;
+    if ($medicoElegidoId > 0 && $rol !== 'medico' && $medicoElegidoId !== $medicoResponsableId) {
+        $stmtMedElegido = $mysqli->prepare('SELECT id FROM medicos WHERE id = ? LIMIT 1');
+        if ($stmtMedElegido) {
+            $stmtMedElegido->bind_param('i', $medicoElegidoId);
+            $stmtMedElegido->execute();
+            $existeMedico = (bool)$stmtMedElegido->get_result()->fetch_assoc();
+            $stmtMedElegido->close();
+            if ($existeMedico) {
+                $medicoResponsableId = $medicoElegidoId;
+                $medicoReasignado = true;
+            }
+        }
+    }
+
+    if ($estado === 'completado' && $medicoResponsableId <= 0) {
+        http_response_code(422);
+        echo json_encode(['success' => false, 'error' => 'Selecciona el médico que firma el informe antes de completarlo.']);
+        exit;
+    }
+
+    if ($medicoResponsableId > 0 && ($medicoReasignado || (int)($orden['medico_id'] ?? 0) <= 0)) {
         $stmtSyncOrden = $mysqli->prepare('UPDATE ordenes_imagen SET medico_id = ? WHERE id = ?');
         if ($stmtSyncOrden) {
             $stmtSyncOrden->bind_param('ii', $medicoResponsableId, $ordenImagenId);
@@ -430,10 +454,11 @@ if ($method === 'POST') {
         // ─ UPDATE: Actualizar informe existente ─────────────────────────────
         $informeId = (int)$existente['id'];
 
-        $stmtActual = $mysqli->prepare('SELECT titulo, contenido_json, estado FROM imagenologia_informes WHERE id = ? LIMIT 1');
+        $stmtActual = $mysqli->prepare('SELECT titulo, contenido_json, estado, medico_id FROM imagenologia_informes WHERE id = ? LIMIT 1');
         $actualTitulo = '';
         $actualContenidoJson = '';
         $actualEstado = '';
+        $actualMedicoId = 0;
         if ($stmtActual) {
             $stmtActual->bind_param('i', $informeId);
             $stmtActual->execute();
@@ -443,6 +468,7 @@ if ($method === 'POST') {
                 $actualTitulo = (string)($actualRow['titulo'] ?? '');
                 $actualContenidoJson = (string)($actualRow['contenido_json'] ?? '');
                 $actualEstado = (string)($actualRow['estado'] ?? '');
+                $actualMedicoId = (int)($actualRow['medico_id'] ?? 0);
             }
         }
 
@@ -451,6 +477,7 @@ if ($method === 'POST') {
         $sinCambios = (
             trim($actualTitulo) === trim((string)$titulo)
             && trim($actualEstado) === trim((string)$estado)
+            && ($medicoResponsableId <= 0 || $actualMedicoId === $medicoResponsableId)
             && (string)$actualContenidoCanon === (string)$nuevoContenidoCanon
         );
 
@@ -603,6 +630,20 @@ if ($method === 'PUT') {
     $accion = trim((string)($input['accion'] ?? ''));
     
     if ($accion === 'completar') {
+        $stmtMedInf = $mysqli->prepare('SELECT medico_id FROM imagenologia_informes WHERE id = ? LIMIT 1');
+        $medicoInf = 0;
+        if ($stmtMedInf) {
+            $stmtMedInf->bind_param('i', $informeId);
+            $stmtMedInf->execute();
+            $medicoInf = (int)($stmtMedInf->get_result()->fetch_assoc()['medico_id'] ?? 0);
+            $stmtMedInf->close();
+        }
+        if ($medicoInf <= 0) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'error' => 'Selecciona el médico que firma el informe antes de completarlo.']);
+            exit;
+        }
+
         $ahora = date('Y-m-d H:i:s');
         $estado = 'completado';
         

@@ -354,8 +354,20 @@ export default function ModalInformeImagenologia({
   const [generandoPdf, setGenerandoPdf] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [tituloEditadoManual, setTituloEditadoManual] = useState(false);
+  const [medicosFirmantes, setMedicosFirmantes] = useState([]);
+  const [medicoSel, setMedicoSel] = useState('');
   const draftTimerRef = useRef(null);
   const medicoMostrado = [informe?.medico_nombre, informe?.medico_apellido].filter(Boolean).join(' ') || medicoNombre;
+  const medicoSelInfo = medicosFirmantes.find((m) => String(m.id) === String(medicoSel)) || null;
+
+  // Médicos que pueden firmar el informe (liviano: incluye solo si tiene firma cargada).
+  useEffect(() => {
+    if (!open) return;
+    authFetch('api_medicos.php?accion=catalogo_certificadores')
+      .then((r) => r.json())
+      .then((d) => setMedicosFirmantes(d?.success && Array.isArray(d.medicos) ? d.medicos : []))
+      .catch(() => setMedicosFirmantes([]));
+  }, [open]);
 
   // ─ Cargar plantillas y informe existente ─────────────────────────────────
   useEffect(() => {
@@ -451,6 +463,7 @@ export default function ModalInformeImagenologia({
           setEstado(draft?.estado ?? 'borrador');
         }
         setDirty(Boolean(draft));
+        setMedicoSel(String(Number(dataInf?.informe?.medico_id || ordenActual?.medico_id || 0) || ''));
       })
       .catch((err) => {
         console.error('Error cargando datos:', err);
@@ -512,6 +525,7 @@ export default function ModalInformeImagenologia({
           titulo: titulo || '',
           contenido_json: contenido,
           plantilla_json: plantillaSeleccionada,
+          medico_id: Number(medicoSel) || 0,
           estado
         })
       });
@@ -544,11 +558,15 @@ export default function ModalInformeImagenologia({
     } finally {
       setSaving(false);
     }
-  }, [ordenImagenId, titulo, contenido, plantillaSeleccionada, estado, onSaved]);
+  }, [ordenImagenId, titulo, contenido, plantillaSeleccionada, estado, medicoSel, onSaved]);
 
   // ─ Cambiar el estado del informe (sin generar PDF) ─────────────────────
   const handleCambiarEstado = useCallback(async (nuevoEstado) => {
     if (!ordenImagenId) return;
+    if (nuevoEstado === 'completado' && !(Number(medicoSel) > 0)) {
+      Swal.fire(swalFrontConfig({ title: 'Falta el médico', text: 'Selecciona el médico que firma el informe antes de completarlo.', icon: 'warning' }));
+      return;
+    }
     setSaving(true);
     try {
       const response = await authFetch('api_imagenologia_informes.php', {
@@ -559,6 +577,7 @@ export default function ModalInformeImagenologia({
           titulo: titulo || '',
           contenido_json: contenido,
           plantilla_json: plantillaSeleccionada,
+          medico_id: Number(medicoSel) || 0,
           estado: nuevoEstado
         })
       });
@@ -585,10 +604,14 @@ export default function ModalInformeImagenologia({
     } finally {
       setSaving(false);
     }
-  }, [ordenImagenId, titulo, contenido, plantillaSeleccionada, onSaved]);
+  }, [ordenImagenId, titulo, contenido, plantillaSeleccionada, medicoSel, onSaved]);
 
   // ─ Generar PDF ──────────────────────────────────────────────────────────
   const handleGenerarPdf = useCallback(async () => {
+    if (!(Number(medicoSel) > 0)) {
+      Swal.fire(swalFrontConfig({ title: 'Falta el médico', text: 'Selecciona el médico que firma el informe antes de generar el PDF.', icon: 'warning' }));
+      return;
+    }
     setGenerandoPdf(true);
     try {
       let informeId = informe?.id || 0;
@@ -605,6 +628,7 @@ export default function ModalInformeImagenologia({
             titulo: titulo || '',
             contenido_json: contenido,
             plantilla_json: plantillaSeleccionada,
+            medico_id: Number(medicoSel) || 0,
             estado
           })
         });
@@ -674,7 +698,7 @@ export default function ModalInformeImagenologia({
     } finally {
       setGenerandoPdf(false);
     }
-  }, [informe, ordenImagenId, titulo, contenido, plantillaSeleccionada, estado, onSaved, dirty]);
+  }, [informe, ordenImagenId, titulo, contenido, plantillaSeleccionada, estado, medicoSel, onSaved, dirty]);
 
   if (!open) return null;
 
@@ -707,12 +731,21 @@ export default function ModalInformeImagenologia({
               <div className="mb-6 grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium mb-1">Médico</label>
-                  <input
-                    type="text"
-                    value={medicoMostrado}
-                    disabled
-                    className="w-full px-3 py-2 bg-gray-100 rounded border opacity-50"
-                  />
+                  <select
+                    value={medicoSel}
+                    onChange={(e) => { setMedicoSel(e.target.value); setDirty(true); }}
+                    className={`w-full px-3 py-2 bg-white rounded border ${medicoSel ? '' : 'border-amber-400 ring-1 ring-amber-300'}`}
+                  >
+                    <option value="">{medicoMostrado ? `${medicoMostrado} (actual)` : 'Seleccionar médico que firma…'}</option>
+                    {medicosFirmantes.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {`${m.nombre || ''} ${m.apellido || ''}`.trim()}{Number(m.tiene_firma) === 1 ? '' : ' (sin firma)'}
+                      </option>
+                    ))}
+                  </select>
+                  {medicoSelInfo && Number(medicoSelInfo.tiene_firma) !== 1 && (
+                    <p className="mt-1 text-xs text-amber-700">Este médico no tiene firma digital cargada: el PDF saldrá sin firma.</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">Título del Informe</label>
