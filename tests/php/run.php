@@ -40,6 +40,7 @@ require_once $root . '/modules/LicenciaSistema.php';
 require_once $root . '/modules/ReglaRepartoMedicoModule.php';
 require_once $root . '/modules/FusionTarifasModule.php';
 require_once $root . '/modules/FusionPaquetesModule.php';
+require_once $root . '/modules/TarifaUsoModule.php';
 require_once $root . '/modules/PaqueteComercialModule.php';
 
 function licFila(array $extra = []): array {
@@ -2406,6 +2407,74 @@ prueba('fusión de paquetes (BD): une solo los idénticos, convierte el médico 
         if ($creados) {
             $mysqli->query("DELETE FROM paquetes_fusion_log WHERE superviviente_id IN (" . implode(',', array_map('intval', $creados)) . ")");
         }
+    }
+}, true);
+
+prueba('candado de tarifas (BD): no se desactiva una tarifa usada por paquetes activos ni la general de una fusión; avisa si hay cotizaciones pendientes', function () {
+    global $mysqli;
+    FusionTarifasModule::ensureColumna($mysqli);
+    $tarifas = [];
+    $paquetes = [];
+    try {
+        $nuevaTarifa = static function (string $desc) use ($mysqli, &$tarifas) {
+            $mysqli->query("INSERT INTO tarifas (servicio_tipo, descripcion, precio_particular, precio_seguro, precio_convenio, medico_id, porcentaje_medico, porcentaje_clinica, monto_medico, monto_clinica) VALUES ('ecografia', '$desc', 90, 0, 0, NULL, 0, 0, 0, 0)");
+            return $tarifas[] = (int)$mysqli->insert_id;
+        };
+        $t = $nuevaTarifa('PHPTEST TARIFA EN USO');
+        $hija = $nuevaTarifa('PHPTEST TARIFA FUSIONADA');
+        $libre = $nuevaTarifa('PHPTEST TARIFA LIBRE');
+
+        iguales(null, TarifaUsoModule::revisarDesactivacion($mysqli, $libre, false), 'una tarifa sin uso se puede desactivar');
+
+        // Paquete activo que usa la tarifa
+        $mysqli->query("INSERT INTO paquetes_perfiles (codigo, nombre, estado, tipo, moneda, precio_global_venta, modo_precio, permite_descuento_adicional) VALUES ('PHPTESTCAND1', 'PHPTEST PAQUETE CANDADO', 'activo', 'paquete', 'PEN', 150, 'fijo_global', 0)");
+        $paq = (int)$mysqli->insert_id;
+        $paquetes[] = $paq;
+        $mysqli->query("INSERT INTO paquetes_perfiles_items (paquete_id, item_orden, source_type, source_id, descripcion_snapshot, cantidad, precio_lista_snapshot, subtotal_snapshot, es_derivado, activo) VALUES ($paq, 1, 'ecografia', $t, 'PHPTEST ECO', 1, 90, 90, 0, 1)");
+
+        $uso = TarifaUsoModule::analizar($mysqli, $t);
+        iguales(1, $uso['n_paquetes'], 'detecta el paquete activo que la usa');
+        $rechazo = TarifaUsoModule::revisarDesactivacion($mysqli, $t, true);
+        verdadero($rechazo !== null && $rechazo['codigo'] === 'tarifa_en_uso', 'se bloquea aunque se confirme: hay un paquete activo');
+        verdadero(strpos($rechazo['error'], 'PHPTEST PAQUETE CANDADO') !== false, 'el mensaje dice qué paquete la usa');
+
+        // Un paquete inactivo ya no bloquea
+        $mysqli->query("UPDATE paquetes_perfiles SET estado = 'inactivo' WHERE id = $paq");
+        iguales(null, TarifaUsoModule::revisarDesactivacion($mysqli, $t, false), 'con el paquete inactivo ya se puede desactivar');
+
+        // Una fusión apunta a esta tarifa general: bloquea
+        $mysqli->query("UPDATE tarifas SET fusionada_en = $t WHERE id = $hija");
+        $rechazo = TarifaUsoModule::revisarDesactivacion($mysqli, $t, true);
+        verdadero($rechazo !== null && $rechazo['codigo'] === 'tarifa_en_uso' && $rechazo['uso']['tarifas_fusionadas'] === 1, 'la tarifa general de una fusión no se desactiva');
+
+        // Los componentes de laboratorio apuntan a otra tabla: el mismo número no debe confundirse con una tarifa
+        $mysqli->query("UPDATE tarifas SET fusionada_en = NULL WHERE id = $hija");
+        $mysqli->query("UPDATE paquetes_perfiles SET estado = 'activo' WHERE id = $paq");
+        $mysqli->query("UPDATE paquetes_perfiles_items SET source_type = 'laboratorio' WHERE paquete_id = $paq");
+        iguales(0, TarifaUsoModule::analizar($mysqli, $t)['n_paquetes'], 'un componente de laboratorio con el mismo número no cuenta');
+    } finally {
+        foreach ($paquetes as $p) {
+            $mysqli->query("DELETE FROM paquetes_perfiles_items WHERE paquete_id = $p");
+            $mysqli->query("DELETE FROM paquetes_perfiles WHERE id = $p");
+        }
+        foreach ($tarifas as $tid) {
+            $mysqli->query("DELETE FROM tarifas WHERE id = $tid");
+        }
+    }
+
+    // Cotizaciones pendientes: se prueba con datos reales de la base de desarrollo si los hay.
+    $r = $mysqli->query("SELECT d.servicio_id FROM cotizaciones c JOIN cotizaciones_detalle d ON d.cotizacion_id = c.id
+        WHERE c.estado IN ('pendiente','parcial') AND LOWER(d.servicio_tipo) IN ('ecografia','consulta','rayosx','procedimiento','procedimientos','operacion')
+          AND d.servicio_id IS NOT NULL AND (d.estado_item IS NULL OR d.estado_item <> 'eliminado')
+          AND NOT EXISTS (SELECT 1 FROM paquetes_perfiles_items i JOIN paquetes_perfiles p ON p.id = i.paquete_id AND p.estado = 'activo' WHERE i.activo = 1 AND i.source_id = d.servicio_id AND LOWER(i.source_type) IN ('consulta','ecografia','rayosx','procedimiento','procedimientos','operacion'))
+          AND NOT EXISTS (SELECT 1 FROM tarifas h WHERE h.fusionada_en = d.servicio_id)
+        LIMIT 1");
+    $fila = $r ? $r->fetch_assoc() : null;
+    if ($fila) {
+        $tid = (int)$fila['servicio_id'];
+        $sinConfirmar = TarifaUsoModule::revisarDesactivacion($mysqli, $tid, false);
+        verdadero($sinConfirmar !== null && $sinConfirmar['codigo'] === 'cotizaciones_pendientes', 'avisa si hay cotizaciones pendientes que la usan');
+        iguales(null, TarifaUsoModule::revisarDesactivacion($mysqli, $tid, true), 'con confirmación explícita se permite');
     }
 }, true);
 

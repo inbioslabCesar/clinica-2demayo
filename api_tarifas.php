@@ -4,6 +4,7 @@ require_once "config.php";
 require_once "auth_check.php";
 require_once __DIR__ . '/modules/FusionTarifasModule.php';
 require_once __DIR__ . '/modules/ReglaRepartoMedicoModule.php';
+require_once __DIR__ . '/modules/TarifaUsoModule.php';
 
 function ensure_medicos_profesional_columns_tarifas($conn) {
     $checks = [
@@ -335,6 +336,22 @@ switch($method) {
             break;
         }
         
+        if ((int)$activo === 0) {
+            $stmtPrev = $conn->prepare("SELECT activo FROM tarifas WHERE id = ? LIMIT 1");
+            $stmtPrev->bind_param("i", $id);
+            $stmtPrev->execute();
+            $previa = $stmtPrev->get_result()->fetch_assoc();
+            $stmtPrev->close();
+            if ($previa && (int)$previa['activo'] === 1) {
+                $rechazo = TarifaUsoModule::revisarDesactivacion($conn, (int)$id, !empty($data['confirmar_pendientes']));
+                if ($rechazo !== null) {
+                    http_response_code(409);
+                    echo json_encode($rechazo);
+                    break;
+                }
+            }
+        }
+
     $stmt = $conn->prepare("UPDATE tarifas SET servicio_tipo = ?, descripcion = ?, precio_particular = ?, precio_seguro = ?, precio_convenio = ?, activo = ?, medico_id = ?, porcentaje_medico = ?, porcentaje_clinica = ?, monto_medico = ?, monto_clinica = ? WHERE id = ?");
     $stmt->bind_param("ssdddiiidddi", $servicio_tipo, $descripcion, $precio_particular, $precio_seguro, $precio_convenio, $activo, $medico_id, $porcentaje_medico, $porcentaje_clinica, $monto_medico, $monto_clinica, $id);
         
@@ -361,6 +378,14 @@ switch($method) {
             break;
         }
         
+        // Candado: no se desactiva una tarifa que usan paquetes activos; avisa si hay cotizaciones pendientes.
+        $rechazo = TarifaUsoModule::revisarDesactivacion($conn, (int)$id, !empty($data['confirmar_pendientes']));
+        if ($rechazo !== null) {
+            http_response_code(409);
+            echo json_encode($rechazo);
+            break;
+        }
+
         $stmt = $conn->prepare("UPDATE tarifas SET activo = 0 WHERE id = ?");
         $stmt->bind_param("i", $id);
         

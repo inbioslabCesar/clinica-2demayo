@@ -72,15 +72,37 @@ export function useTarifasCrud(cargarTarifas, setNuevaTarifa, setTarifaEditando,
     });
     if (result.isConfirmed) {
       try {
-        const response = await authFetch("api_tarifas.php", {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id }),
-        });
-        const data = await response.json();
+        const desactivar = async (confirmarPendientes) => {
+          const response = await authFetch("api_tarifas.php", {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id, confirmar_pendientes: confirmarPendientes }),
+          });
+          return response.json();
+        };
+
+        let data = await desactivar(false);
+
+        // Cotizaciones pendientes que usan la tarifa: se pide una confirmación explícita.
+        if (!data.success && data.codigo === "cotizaciones_pendientes") {
+          const seguir = await Swal.fire({
+            title: "La tarifa está en cotizaciones pendientes",
+            text: data.error,
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonText: "Eliminar igualmente",
+            cancelButtonText: "Cancelar",
+            confirmButtonColor: "#d33",
+          });
+          if (!seguir.isConfirmed) return;
+          data = await desactivar(true);
+        }
+
         if (data.success) {
           Swal.fire("¡Eliminado!", "La tarifa ha sido eliminada", "success");
           cargarTarifas();
+        } else if (data.codigo === "tarifa_en_uso") {
+          Swal.fire("No se puede eliminar: la tarifa está en uso", data.error, "warning");
         } else {
           Swal.fire("Error", data.error || "Error al eliminar la tarifa", "error");
         }
