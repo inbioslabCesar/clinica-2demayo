@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import { authFetch } from "../utils/apiClient";
+import useUsuarioLogueado from "../hooks/useUsuarioLogueado";
+import FusionPaquetesModal from "../components/paquetes/FusionPaquetesModal";
 import {
   MODO_MEDICO_PAQUETE,
   aplicarSelectorMedicoItem,
@@ -176,6 +178,9 @@ function normalizeDraftItem(rawItem) {
 }
 
 export default function PaquetesPerfilesPage() {
+  const usuarioSesion = useUsuarioLogueado();
+  const esAdministrador = usuarioSesion?.rol === "administrador";
+  const [mostrarFusion, setMostrarFusion] = useState(false);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -510,6 +515,17 @@ export default function PaquetesPerfilesPage() {
           <h2 className="text-2xl font-bold" style={{ color: "var(--color-primary-dark)" }}>
             Paquetes y Perfiles
           </h2>
+          <div className="flex items-center gap-2">
+          {esAdministrador && (
+            <button
+              type="button"
+              onClick={() => setMostrarFusion(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-indigo-300 bg-white text-indigo-700 hover:bg-indigo-50 font-semibold transition-colors"
+              title="Unir paquetes idénticos que solo cambian de médico"
+            >
+              🧩 Fusionar idénticos
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -522,6 +538,7 @@ export default function PaquetesPerfilesPage() {
             <span aria-hidden="true">+</span>
             <span>Nuevo paquete</span>
           </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4">
@@ -950,6 +967,7 @@ export default function PaquetesPerfilesPage() {
           <h3 className="text-xl font-semibold">Nuevo paquete/perfil</h3>
         </div>
       )}
+      <FusionPaquetesModal abierto={mostrarFusion} onClose={() => setMostrarFusion(false)} onCambio={loadRows} />
     </div>
   );
 }

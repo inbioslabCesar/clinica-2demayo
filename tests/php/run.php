@@ -39,6 +39,7 @@ require_once $root . '/modules/LaboratorioExamenes.php';
 require_once $root . '/modules/LicenciaSistema.php';
 require_once $root . '/modules/ReglaRepartoMedicoModule.php';
 require_once $root . '/modules/FusionTarifasModule.php';
+require_once $root . '/modules/FusionPaquetesModule.php';
 require_once $root . '/modules/PaqueteComercialModule.php';
 
 function licFila(array $extra = []): array {
@@ -2299,6 +2300,94 @@ prueba('paquetes (BD): el honorario de un componente usa la regla del médico, r
     } finally {
         $mysqli->query("DELETE FROM medico_reglas_reparto WHERE medico_id = $med");
         $mysqli->query("DELETE FROM medico_condiciones_pago WHERE medico_id = $med");
+    }
+}, true);
+
+prueba('fusión de paquetes (BD): une solo los idénticos, convierte el médico variable en "médico del paquete", bloquea consultas, respeta precios distintos y se puede deshacer', function () {
+    global $mysqli;
+    FusionPaquetesModule::ensureLogTable($mysqli);
+    $creados = [];
+    $crear = static function (string $codigo, string $nombre, float $precio, array $items) use ($mysqli, &$creados) {
+        $st = $mysqli->prepare("INSERT INTO paquetes_perfiles (codigo, nombre, estado, tipo, moneda, precio_global_venta, modo_precio, permite_descuento_adicional) VALUES (?, ?, 'activo', 'paquete', 'PEN', ?, 'fijo_global', 0)");
+        $st->bind_param('ssd', $codigo, $nombre, $precio);
+        $st->execute();
+        $id = (int)$st->insert_id;
+        $st->close();
+        $creados[] = $id;
+        foreach ($items as $orden => $it) {
+            $tipo = $it['tipo'];
+            $source = $it['source'];
+            $medico = $it['medico'];
+            $desc = $it['desc'];
+            $pl = (float)$it['precio'];
+            $ord = $orden + 1;
+            $si = $mysqli->prepare("INSERT INTO paquetes_perfiles_items (paquete_id, item_orden, source_type, source_id, medico_id, descripcion_snapshot, cantidad, precio_lista_snapshot, subtotal_snapshot, es_derivado, activo) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 0, 1)");
+            $si->bind_param('iisiisdd', $id, $ord, $tipo, $source, $medico, $desc, $pl, $pl);
+            $si->execute();
+            $itemId = (int)$si->insert_id;
+            $si->close();
+            $monto = (float)$it['monto'];
+            $mysqli->query("INSERT INTO paquetes_perfiles_items_honorario_reglas (paquete_item_id, modo_honorario, monto_fijo_medico, activo) VALUES ($itemId, 'monto_fijo_medico_paquete', $monto, 1)");
+        }
+        return $id;
+    };
+    $eco = static function ($medico, $monto = 50) { return ['tipo' => 'ecografia', 'source' => 3, 'medico' => $medico, 'desc' => 'PHPTEST ECO ABDOMEN', 'precio' => 120, 'monto' => $monto]; };
+    $consulta = static function ($medico) { return ['tipo' => 'consulta', 'source' => 100 + $medico, 'medico' => $medico, 'desc' => 'PHPTEST CONSULTA', 'precio' => 80, 'monto' => 40]; };
+    try {
+        $a = $crear('PHPTESTFP1', 'PHPTEST ECO PACK DR UNO', 150, [$eco(1)]);
+        $b = $crear('PHPTESTFP2', 'PHPTEST ECO PACK DRA DOS', 150, [$eco(12)]);
+        $c = $crear('PHPTESTFP3', 'PHPTEST ECO PACK DR TRES', 150, [$eco(20)]);
+        $distintoPrecio = $crear('PHPTESTFP4', 'PHPTEST ECO PACK DR CUATRO', 160, [$eco(1)]);
+        $distintoMonto = $crear('PHPTESTFP5', 'PHPTEST ECO PACK DR CINCO', 150, [$eco(12, 60)]);
+        $k1 = $crear('PHPTESTFP6', 'PHPTEST CONSULTA PACK DR UNO', 99, [$consulta(1)]);
+        $k2 = $crear('PHPTESTFP7', 'PHPTEST CONSULTA PACK DR DOS', 99, [$consulta(12)]);
+
+        $grupos = FusionPaquetesModule::listarGrupos($mysqli);
+        $gEco = null;
+        $gConsulta = null;
+        foreach ($grupos as $g) {
+            if (in_array($a, $g['ids'], true)) $gEco = $g;
+            if (in_array($k1, $g['ids'], true)) $gConsulta = $g;
+        }
+        verdadero($gEco !== null, 'el grupo de ecografías idénticas se detecta');
+        iguales([$a, $b, $c], $gEco['ids'], 'solo los tres idénticos');
+        verdadero(!in_array($distintoPrecio, $gEco['ids'], true), 'un paquete con otro precio no se mezcla');
+        verdadero(!in_array($distintoMonto, $gEco['ids'], true), 'un paquete con otro monto de honorario no se mezcla');
+        iguales(true, $gEco['fusionable']);
+        iguales('PHPTEST ECO PACK', $gEco['nombre_propuesto'], 'el nombre propuesto no lleva el médico');
+        verdadero($gConsulta !== null && $gConsulta['fusionable'] === false, 'dos paquetes cuya consulta cambia de médico se detectan pero quedan bloqueados');
+        $rechazo = FusionPaquetesModule::fusionar($mysqli, $gConsulta['ids'], '', 1, 'prueba');
+        iguales(false, $rechazo['success'], 'no se fusiona un grupo bloqueado');
+
+        $r = FusionPaquetesModule::fusionar($mysqli, [$a, $b, $c], '', 1, 'prueba');
+        iguales(true, $r['success'], $r['error'] ?? '');
+        iguales(2, $r['paquetes_inactivados']);
+        $item = $mysqli->query("SELECT medico_id, reglas_json FROM paquetes_perfiles_items WHERE paquete_id = $a")->fetch_assoc();
+        iguales(null, $item['medico_id'], 'el componente queda sin médico fijo');
+        iguales('paquete', json_decode($item['reglas_json'], true)['medico_modo'] ?? null, 'y en modo médico del paquete');
+        iguales('inactivo', $mysqli->query("SELECT estado FROM paquetes_perfiles WHERE id = $b")->fetch_assoc()['estado']);
+        iguales('activo', $mysqli->query("SELECT estado FROM paquetes_perfiles WHERE id = $a")->fetch_assoc()['estado']);
+        iguales('PHPTEST ECO PACK', $mysqli->query("SELECT nombre FROM paquetes_perfiles WHERE id = $a")->fetch_assoc()['nombre']);
+        iguales('activo', $mysqli->query("SELECT estado FROM paquetes_perfiles WHERE id = $distintoPrecio")->fetch_assoc()['estado'], 'el de otro precio no se toca');
+
+        $log = FusionPaquetesModule::historial($mysqli, 1)[0];
+        $u = FusionPaquetesModule::deshacer($mysqli, (int)$log['id']);
+        iguales(true, $u['success'], $u['error'] ?? '');
+        $item = $mysqli->query("SELECT medico_id, reglas_json FROM paquetes_perfiles_items WHERE paquete_id = $a")->fetch_assoc();
+        iguales(1, (int)$item['medico_id'], 'deshacer devuelve el médico fijo');
+        iguales(null, $item['reglas_json']);
+        iguales('activo', $mysqli->query("SELECT estado FROM paquetes_perfiles WHERE id = $b")->fetch_assoc()['estado'], 'y reactiva los paquetes');
+        iguales('PHPTEST ECO PACK DR UNO', $mysqli->query("SELECT nombre FROM paquetes_perfiles WHERE id = $a")->fetch_assoc()['nombre'], 'y el nombre original');
+        iguales(false, FusionPaquetesModule::deshacer($mysqli, (int)$log['id'])['success'], 'no se deshace dos veces');
+    } finally {
+        foreach ($creados as $id) {
+            $mysqli->query("DELETE FROM paquetes_perfiles_items_honorario_reglas WHERE paquete_item_id IN (SELECT id FROM paquetes_perfiles_items WHERE paquete_id = $id)");
+            $mysqli->query("DELETE FROM paquetes_perfiles_items WHERE paquete_id = $id");
+            $mysqli->query("DELETE FROM paquetes_perfiles WHERE id = $id");
+        }
+        if ($creados) {
+            $mysqli->query("DELETE FROM paquetes_fusion_log WHERE superviviente_id IN (" . implode(',', array_map('intval', $creados)) . ")");
+        }
     }
 }, true);
 
