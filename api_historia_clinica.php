@@ -203,7 +203,9 @@ function hc_obtener_tarifa_consulta($conn, $medicoId) {
         return null;
     }
 
-    $stmt = $conn->prepare('SELECT id, precio_particular, descripcion FROM tarifas WHERE medico_id = ? AND servicio_tipo = "consulta" AND activo = 1 ORDER BY id DESC LIMIT 1');
+    require_once __DIR__ . '/modules/FusionTarifasModule.php';
+    FusionTarifasModule::ensureColumna($conn);
+    $stmt = $conn->prepare('SELECT id, precio_particular, descripcion FROM tarifas WHERE medico_id = ? AND servicio_tipo = "consulta" AND activo = 1 AND fusionada_en IS NULL ORDER BY id DESC LIMIT 1');
     if (!$stmt) {
         return null;
     }

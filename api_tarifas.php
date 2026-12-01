@@ -46,12 +46,12 @@ function adjuntarReglasMedicos($conn, array &$tarifas): void {
     if (!$ids) return;
     ReglaRepartoMedicoModule::ensureTable($conn);
     $in = implode(',', $ids);
-    $res = $conn->query("SELECT r.tarifa_id, r.modo, r.valor, TRIM(CONCAT(COALESCE(m.nombre,''), ' ', COALESCE(m.apellido,''))) AS medico
+    $res = $conn->query("SELECT r.tarifa_id, r.medico_id, r.modo, r.valor, TRIM(CONCAT(COALESCE(m.nombre,''), ' ', COALESCE(m.apellido,''))) AS medico
         FROM medico_reglas_reparto r LEFT JOIN medicos m ON m.id = r.medico_id
         WHERE r.activo = 1 AND r.tarifa_id IN ($in) ORDER BY medico");
     $mapa = [];
     while ($res && ($r = $res->fetch_assoc())) {
-        $mapa[(int)$r['tarifa_id']][] = ['medico' => $r['medico'], 'modo' => $r['modo'], 'valor' => (float)$r['valor']];
+        $mapa[(int)$r['tarifa_id']][] = ['medico_id' => (int)$r['medico_id'], 'medico' => $r['medico'], 'modo' => $r['modo'], 'valor' => (float)$r['valor']];
     }
     foreach ($tarifas as &$t) {
         if (empty($t['medico_id'])) $t['reglas_medicos'] = $mapa[(int)$t['id']] ?? [];

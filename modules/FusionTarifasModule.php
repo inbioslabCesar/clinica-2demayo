@@ -12,8 +12,9 @@ require_once __DIR__ . '/ReglaRepartoMedicoModule.php';
 
 class FusionTarifasModule
 {
-    // 'consulta' queda fuera: el agendado de consultas elige la tarifa por médico (tarifa.medico_id) y aún no admite tarifas generales.
-    private const TIPOS = ['ecografia', 'rayosx', 'procedimientos', 'operacion'];
+    // Las consultas también se fusionan: el agendado expande la tarifa general en una entrada por médico (AgendarConsulta)
+    // y los resolvedores del backend usan la tarifa visible o la general.
+    private const TIPOS = ['consulta', 'ecografia', 'rayosx', 'procedimientos', 'operacion'];
 
     /** Columna que marca una tarifa como fusionada (oculta de las listas de selección). Idempotente y barata. */
     public static function ensureColumna($conn): void
@@ -262,7 +263,7 @@ class FusionTarifasModule
         // Si la tarifa general la creó esta fusión y ya se usó en cotizaciones, deshacer dejaría esos cobros sin sus reglas de reparto.
         $usos = 0;
         if ((int)$log['general_creada'] === 1) {
-            $rUso = $conn->query("SELECT COUNT(*) AS n FROM cotizaciones_detalle WHERE servicio_id = $generalId AND servicio_tipo IN ('ecografia','rayosx','procedimiento','procedimientos','operacion')");
+            $rUso = $conn->query("SELECT COUNT(*) AS n FROM cotizaciones_detalle WHERE servicio_id = $generalId AND servicio_tipo IN ('consulta','ecografia','rayosx','procedimiento','procedimientos','operacion')");
             $usos = $rUso ? (int)$rUso->fetch_assoc()['n'] : 0;
         }
         if ($usos > 0) {

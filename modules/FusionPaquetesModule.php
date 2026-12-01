@@ -10,15 +10,15 @@
  * a "médico del paquete" (se elige al cotizar). Los demás paquetes se inactivan (no se borran: hay cotizaciones que los
  * referencian) y todo queda en paquetes_fusion_log para poder deshacerlo.
  *
- * Bloqueo de seguridad: si lo que cambia de un paquete a otro es una CONSULTA u OPERACIÓN (médico o tarifa propia de cada
- * médico), no se fusiona: esos flujos aún eligen la tarifa por médico y no admiten tarifas generales.
+ * Seguridad: un componente cuyo médico o tarifa varía solo se convierte si el honorario no depende de la tarifa propia de
+ * un médico: o existe una tarifa general equivalente (se fusionaron antes las tarifas), o el honorario está escrito en el
+ * paquete (monto fijo / porcentaje). Si no, el grupo se muestra bloqueado con el motivo.
  */
 require_once __DIR__ . '/FusionTarifasModule.php';
 
 class FusionPaquetesModule
 {
-    private const TIPOS_CLINICOS_SIN_TARIFA_GENERAL = ['consulta', 'operacion'];
-    private const TIPOS_IMAGEN_PROC = ['ecografia', 'rayosx', 'procedimiento'];
+    private const TIPOS_CLINICOS = ['consulta', 'operacion', 'ecografia', 'rayosx', 'procedimiento'];
 
     public static function ensureLogTable($conn): void
     {
@@ -66,7 +66,7 @@ class FusionPaquetesModule
     private static function firmaItem(array $it): string
     {
         $tipo = self::tipoItem((string)$it['source_type']);
-        $clinico = in_array($tipo, array_merge(self::TIPOS_CLINICOS_SIN_TARIFA_GENERAL, self::TIPOS_IMAGEN_PROC), true);
+        $clinico = in_array($tipo, self::TIPOS_CLINICOS, true);
         return implode('~', [
             $tipo,
             self::normalizar((string)$it['descripcion_snapshot']),
@@ -161,15 +161,19 @@ class FusionPaquetesModule
                 $tipo = self::tipoItem((string)$it0['source_type']);
                 $varia = count($medicos) > 1 || count($fuentes) > 1;
                 if (!$varia) continue;
-                if (in_array($tipo, self::TIPOS_CLINICOS_SIN_TARIFA_GENERAL, true)) {
-                    $bloqueos[] = 'Tiene "' . trim((string)$it0['descripcion_snapshot']) . '" (' . $tipo . ') con médico o tarifa distinto en cada paquete: aún no se pueden unir porque ese flujo elige la tarifa por médico.';
-                } elseif (in_array($tipo, self::TIPOS_IMAGEN_PROC, true)) {
-                    $aConvertir[] = [
-                        'item_id' => (int)$it0['id'],
-                        'descripcion' => trim((string)$it0['descripcion_snapshot']),
-                        'tipo' => $tipo,
-                        'tarifa_general_id' => self::tarifaGeneralPara($conn, $tipo, (string)$it0['descripcion_snapshot'], (float)$it0['precio_lista_snapshot']),
-                    ];
+                if (in_array($tipo, self::TIPOS_CLINICOS, true)) {
+                    $generalId = self::tarifaGeneralPara($conn, $tipo, (string)$it0['descripcion_snapshot'], (float)$it0['precio_lista_snapshot']);
+                    $explicito = in_array((string)($it0['modo_honorario'] ?? 'usar_configuracion_medico'), ['monto_fijo_medico_paquete', 'porcentaje_medico_paquete'], true);
+                    if ($generalId <= 0 && !$explicito) {
+                        $bloqueos[] = 'Primero fusiona las tarifas de "' . trim((string)$it0['descripcion_snapshot']) . '" (' . $tipo . '): hoy cada médico tiene su tarifa con su propio reparto y este paquete usa ese reparto.';
+                    } else {
+                        $aConvertir[] = [
+                            'item_id' => (int)$it0['id'],
+                            'descripcion' => trim((string)$it0['descripcion_snapshot']),
+                            'tipo' => $tipo,
+                            'tarifa_general_id' => $generalId,
+                        ];
+                    }
                 } else {
                     $bloqueos[] = 'El componente "' . trim((string)$it0['descripcion_snapshot']) . '" difiere entre los paquetes.';
                 }

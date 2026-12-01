@@ -2303,7 +2303,7 @@ prueba('paquetes (BD): el honorario de un componente usa la regla del médico, r
     }
 }, true);
 
-prueba('fusión de paquetes (BD): une solo los idénticos, convierte el médico variable en "médico del paquete", bloquea consultas, respeta precios distintos y se puede deshacer', function () {
+prueba('fusión de paquetes (BD): une solo los idénticos, convierte el médico variable en "médico del paquete", bloquea si el honorario depende de la tarifa del médico, respeta precios distintos y se puede deshacer', function () {
     global $mysqli;
     FusionPaquetesModule::ensureLogTable($mysqli);
     $creados = [];
@@ -2326,13 +2326,17 @@ prueba('fusión de paquetes (BD): une solo los idénticos, convierte el médico 
             $si->execute();
             $itemId = (int)$si->insert_id;
             $si->close();
-            $monto = (float)$it['monto'];
-            $mysqli->query("INSERT INTO paquetes_perfiles_items_honorario_reglas (paquete_item_id, modo_honorario, monto_fijo_medico, activo) VALUES ($itemId, 'monto_fijo_medico_paquete', $monto, 1)");
+            if (($it['modo'] ?? 'explicito') === 'usar') {
+                $mysqli->query("INSERT INTO paquetes_perfiles_items_honorario_reglas (paquete_item_id, modo_honorario, activo) VALUES ($itemId, 'usar_configuracion_medico', 1)");
+            } else {
+                $monto = (float)$it['monto'];
+                $mysqli->query("INSERT INTO paquetes_perfiles_items_honorario_reglas (paquete_item_id, modo_honorario, monto_fijo_medico, activo) VALUES ($itemId, 'monto_fijo_medico_paquete', $monto, 1)");
+            }
         }
         return $id;
     };
     $eco = static function ($medico, $monto = 50) { return ['tipo' => 'ecografia', 'source' => 3, 'medico' => $medico, 'desc' => 'PHPTEST ECO ABDOMEN', 'precio' => 120, 'monto' => $monto]; };
-    $consulta = static function ($medico) { return ['tipo' => 'consulta', 'source' => 100 + $medico, 'medico' => $medico, 'desc' => 'PHPTEST CONSULTA', 'precio' => 80, 'monto' => 40]; };
+    $consulta = static function ($medico, $modo = 'explicito', $desc = 'PHPTEST CONSULTA') { return ['tipo' => 'consulta', 'source' => 100 + $medico, 'medico' => $medico, 'desc' => $desc, 'precio' => 80, 'monto' => 40, 'modo' => $modo]; };
     try {
         $a = $crear('PHPTESTFP1', 'PHPTEST ECO PACK DR UNO', 150, [$eco(1)]);
         $b = $crear('PHPTESTFP2', 'PHPTEST ECO PACK DRA DOS', 150, [$eco(12)]);
@@ -2341,6 +2345,8 @@ prueba('fusión de paquetes (BD): une solo los idénticos, convierte el médico 
         $distintoMonto = $crear('PHPTESTFP5', 'PHPTEST ECO PACK DR CINCO', 150, [$eco(12, 60)]);
         $k1 = $crear('PHPTESTFP6', 'PHPTEST CONSULTA PACK DR UNO', 99, [$consulta(1)]);
         $k2 = $crear('PHPTESTFP7', 'PHPTEST CONSULTA PACK DR DOS', 99, [$consulta(12)]);
+        $u1 = $crear('PHPTESTFP8', 'PHPTEST CONSULTA USAR DR UNO', 77, [$consulta(1, 'usar', 'PHPTEST CONSULTA USAR REGLAS')]);
+        $u2 = $crear('PHPTESTFP9', 'PHPTEST CONSULTA USAR DR DOS', 77, [$consulta(12, 'usar', 'PHPTEST CONSULTA USAR REGLAS')]);
 
         $grupos = FusionPaquetesModule::listarGrupos($mysqli);
         $gEco = null;
@@ -2355,9 +2361,11 @@ prueba('fusión de paquetes (BD): une solo los idénticos, convierte el médico 
         verdadero(!in_array($distintoMonto, $gEco['ids'], true), 'un paquete con otro monto de honorario no se mezcla');
         iguales(true, $gEco['fusionable']);
         iguales('PHPTEST ECO PACK', $gEco['nombre_propuesto'], 'el nombre propuesto no lleva el médico');
-        verdadero($gConsulta !== null && $gConsulta['fusionable'] === false, 'dos paquetes cuya consulta cambia de médico se detectan pero quedan bloqueados');
-        $rechazo = FusionPaquetesModule::fusionar($mysqli, $gConsulta['ids'], '', 1, 'prueba');
-        iguales(false, $rechazo['success'], 'no se fusiona un grupo bloqueado');
+        verdadero($gConsulta !== null && $gConsulta['fusionable'] === true, 'dos paquetes cuya consulta cambia de médico SÍ se fusionan si el honorario está escrito en el paquete');
+        $gUsar = null;
+        foreach ($grupos as $g) { if (in_array($u1, $g['ids'], true)) $gUsar = $g; }
+        verdadero($gUsar !== null && $gUsar['fusionable'] === false, 'si el honorario sale de la tarifa propia de cada médico y no hay tarifa general, el grupo se detecta pero queda bloqueado');
+        iguales(false, FusionPaquetesModule::fusionar($mysqli, $gUsar['ids'], '', 1, 'prueba')['success'], 'no se fusiona un grupo bloqueado');
 
         $r = FusionPaquetesModule::fusionar($mysqli, [$a, $b, $c], '', 1, 'prueba');
         iguales(true, $r['success'], $r['error'] ?? '');
@@ -2379,6 +2387,16 @@ prueba('fusión de paquetes (BD): une solo los idénticos, convierte el médico 
         iguales('activo', $mysqli->query("SELECT estado FROM paquetes_perfiles WHERE id = $b")->fetch_assoc()['estado'], 'y reactiva los paquetes');
         iguales('PHPTEST ECO PACK DR UNO', $mysqli->query("SELECT nombre FROM paquetes_perfiles WHERE id = $a")->fetch_assoc()['nombre'], 'y el nombre original');
         iguales(false, FusionPaquetesModule::deshacer($mysqli, (int)$log['id'])['success'], 'no se deshace dos veces');
+
+        $rc = FusionPaquetesModule::fusionar($mysqli, [$k1, $k2], '', 1, 'prueba');
+        iguales(true, $rc['success'], $rc['error'] ?? '');
+        $itemC = $mysqli->query("SELECT medico_id, reglas_json FROM paquetes_perfiles_items WHERE paquete_id = $k1")->fetch_assoc();
+        iguales(null, $itemC['medico_id'], 'la consulta queda sin médico fijo');
+        iguales('paquete', json_decode($itemC['reglas_json'], true)['medico_modo'] ?? null, 'y en modo médico del paquete (se elige al cotizar)');
+        iguales('inactivo', $mysqli->query("SELECT estado FROM paquetes_perfiles WHERE id = $k2")->fetch_assoc()['estado']);
+        $logC = FusionPaquetesModule::historial($mysqli, 1)[0];
+        iguales(true, FusionPaquetesModule::deshacer($mysqli, (int)$logC['id'])['success']);
+        iguales(1, (int)$mysqli->query("SELECT medico_id FROM paquetes_perfiles_items WHERE paquete_id = $k1")->fetch_assoc()['medico_id'], 'deshacer devuelve el médico de la consulta');
     } finally {
         foreach ($creados as $id) {
             $mysqli->query("DELETE FROM paquetes_perfiles_items_honorario_reglas WHERE paquete_item_id IN (SELECT id FROM paquetes_perfiles_items WHERE paquete_id = $id)");
