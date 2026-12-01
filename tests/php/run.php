@@ -37,6 +37,9 @@ require_once $root . '/modules/LaboratorioProtocolos.php';
 require_once $root . '/modules/RankingExamenesLab.php';
 require_once $root . '/modules/LaboratorioExamenes.php';
 require_once $root . '/modules/LicenciaSistema.php';
+require_once $root . '/modules/ReglaRepartoMedicoModule.php';
+require_once $root . '/modules/FusionTarifasModule.php';
+require_once $root . '/modules/PaqueteComercialModule.php';
 
 function licFila(array $extra = []): array {
     return $extra + ['activa' => 1, 'proximo_vencimiento' => '2026-12-31', 'dias_aviso' => 10, 'dias_gracia' => 5, 'prorroga_hasta' => null];
@@ -2226,6 +2229,78 @@ prueba('foto de medicamento: rechaza archivos que no son imagen (PHP disfrazado,
         @rmdir($raiz . '/uploads/medicamentos'); @rmdir($raiz . '/uploads'); @rmdir($raiz);
     }
 });
+
+prueba('reglas de reparto por médico: monto fijo para la clínica, monto fijo para el médico y porcentaje; nunca superan el precio', function () {
+    $r = ReglaRepartoMedicoModule::calcular(['modo' => 'monto_fijo_clinica', 'valor' => 30], 100, 1);
+    iguales([70.0, 30.0], [$r['monto_medico'], $r['monto_clinica']], 'clínica 30 fijos sobre 100');
+    $r = ReglaRepartoMedicoModule::calcular(['modo' => 'monto_fijo_clinica', 'valor' => 30], 200, 2);
+    iguales([140.0, 60.0], [$r['monto_medico'], $r['monto_clinica']], 'el monto fijo se multiplica por la cantidad');
+    $r = ReglaRepartoMedicoModule::calcular(['modo' => 'monto_fijo_medico', 'valor' => 70], 100, 1);
+    iguales([70.0, 30.0], [$r['monto_medico'], $r['monto_clinica']]);
+    $r = ReglaRepartoMedicoModule::calcular(['modo' => 'porcentaje_medico', 'valor' => 60], 100, 1);
+    iguales([60.0, 40.0], [$r['monto_medico'], $r['monto_clinica']]);
+    $r = ReglaRepartoMedicoModule::calcular(['modo' => 'monto_fijo_clinica', 'valor' => 150], 100, 1);
+    iguales([0.0, 100.0], [$r['monto_medico'], $r['monto_clinica']], 'si la clínica pide más que el precio, el médico queda en 0');
+    iguales(null, ReglaRepartoMedicoModule::calcular(['modo' => 'inventado', 'valor' => 5], 100, 1));
+});
+
+prueba('fusión de tarifas: el reparto propio de cada tarifa por médico pasa a regla y avisa si no suma el precio', function () {
+    $x = FusionTarifasModule::reglaDesdeTarifa(['monto_medico' => 40, 'monto_clinica' => 0, 'porcentaje_medico' => 0], 90);
+    iguales(['modo' => 'monto_fijo_medico', 'valor' => 40.0], $x['regla']);
+    iguales([], $x['advertencias']);
+    $x = FusionTarifasModule::reglaDesdeTarifa(['monto_medico' => 0, 'monto_clinica' => 30, 'porcentaje_medico' => 0], 100);
+    iguales(['modo' => 'monto_fijo_clinica', 'valor' => 30.0], $x['regla']);
+    $x = FusionTarifasModule::reglaDesdeTarifa(['monto_medico' => 0, 'monto_clinica' => 0, 'porcentaje_medico' => 60], 100);
+    iguales(['modo' => 'porcentaje_medico', 'valor' => 60.0], $x['regla']);
+    $x = FusionTarifasModule::reglaDesdeTarifa(['monto_medico' => 40, 'monto_clinica' => 30, 'porcentaje_medico' => 0], 100);
+    iguales(1, count($x['advertencias']), 'médico + clínica no suman el precio: se avisa');
+    $x = FusionTarifasModule::reglaDesdeTarifa(['monto_medico' => 0, 'monto_clinica' => 0, 'porcentaje_medico' => 0], 100);
+    iguales(null, $x['regla'], 'una tarifa sin reparto propio no genera regla');
+});
+
+prueba('paquetes: un componente "médico del paquete" sin médico se rechaza; con médico o con médico fijo se expande', function () {
+    $tarifa = ['id' => 3, 'monto_medico' => 50, 'precio_particular' => 120, 'porcentaje_medico' => 0];
+    $norm = static function ($t) { $t = strtolower(trim((string)$t)); return $t === 'procedimientos' ? 'procedimiento' : $t; };
+    $paquete = static function ($medico, $modo) {
+        $comp = ['servicio_tipo' => 'consulta', 'servicio_id' => 1, 'descripcion' => 'Consulta', 'cantidad' => 1, 'precio_lista_snapshot' => 80, 'medico_id' => $medico];
+        if ($modo !== null) $comp['medico_modo'] = $modo;
+        return [['servicio_tipo' => 'paquete', 'servicio_id' => 15, 'descripcion' => 'Paquete', 'cantidad' => 1, 'subtotal' => 200, 'precio_unitario' => 200, 'componentes' => [$comp]]];
+    };
+    $resolver = static function () use ($tarifa) { return $tarifa; };
+    $lanzo = false;
+    try { PaqueteComercialModule::expandir($paquete(null, 'paquete'), $norm, $resolver); } catch (InvalidArgumentException $e) { $lanzo = true; }
+    verdadero($lanzo, 'sin médico elegido debe rechazar');
+    iguales(2, count(PaqueteComercialModule::expandir($paquete(1, 'paquete'), $norm, $resolver)), 'con médico se expande (cargo + componente)');
+    iguales(2, count(PaqueteComercialModule::expandir($paquete(20, null), $norm, $resolver)), 'un paquete clásico con médico fijo no cambia');
+});
+
+prueba('paquetes (BD): el honorario de un componente usa la regla del médico, respeta lo escrito en el paquete y es 0 si el médico es por hora', function () {
+    global $mysqli;
+    ReglaRepartoMedicoModule::ensureTable($mysqli);
+    $med = 987654;
+    $mysqli->query("DELETE FROM medico_reglas_reparto WHERE medico_id = $med");
+    $mysqli->query("DELETE FROM medico_condiciones_pago WHERE medico_id = $med");
+    $tarifa = ['id' => 3, 'monto_medico' => 50, 'precio_particular' => 120, 'porcentaje_medico' => 0];
+    $comp = static function ($regla) use ($med) {
+        return ['servicio_tipo' => 'ecografia', 'medico_id' => $med, 'cantidad' => 1, 'subtotal_referencial' => 120.0, 'honorario_regla' => $regla];
+    };
+    $usar = ['modo_honorario' => 'usar_configuracion_medico'];
+    $fijo = ['modo_honorario' => 'monto_fijo_medico_paquete', 'monto_fijo_medico' => 60];
+    try {
+        iguales(null, PaqueteComercialModule::repartoMedico($mysqli, $comp($usar), $tarifa), 'sin regla: se usa el tarifario');
+        $mysqli->query("INSERT INTO medico_reglas_reparto (medico_id, tarifa_id, servicio_tipo, modo, valor) VALUES ($med, 0, 'ecografia', 'monto_fijo_clinica', 30)");
+        iguales(90.0, PaqueteComercialModule::repartoMedico($mysqli, $comp($usar), $tarifa), 'regla por tipo: 120 - 30');
+        $mysqli->query("INSERT INTO medico_reglas_reparto (medico_id, tarifa_id, servicio_tipo, modo, valor) VALUES ($med, 3, '', 'porcentaje_medico', 50)");
+        iguales(60.0, PaqueteComercialModule::repartoMedico($mysqli, $comp($usar), $tarifa), 'la regla por servicio gana a la de tipo');
+        iguales(null, PaqueteComercialModule::repartoMedico($mysqli, $comp($fijo), $tarifa), 'lo escrito en el paquete se respeta');
+        $mysqli->query("INSERT INTO medico_condiciones_pago (medico_id, modalidad_pago, monto_hora, activo) VALUES ($med, 'hora', 80, 1)");
+        iguales(0.0, PaqueteComercialModule::repartoMedico($mysqli, $comp($usar), $tarifa), 'por hora: 0');
+        iguales(0.0, PaqueteComercialModule::repartoMedico($mysqli, $comp($fijo), $tarifa), 'por hora: 0 incluso con monto fijo en el paquete');
+    } finally {
+        $mysqli->query("DELETE FROM medico_reglas_reparto WHERE medico_id = $med");
+        $mysqli->query("DELETE FROM medico_condiciones_pago WHERE medico_id = $med");
+    }
+}, true);
 
 $bd = null;
 if ($conBd) {

@@ -221,6 +221,9 @@ class CobroModule
             static function ($tipo) { return self::normalizarServicioTipo($tipo); },
             static function (array $item) use ($conn): array {
                 return PaqueteComercialModule::tarifa($conn, $item);
+            },
+            static function (array $comp, array $tarifa) use ($conn): ?float {
+                return PaqueteComercialModule::repartoMedico($conn, $comp, $tarifa);
             }
         );
     }

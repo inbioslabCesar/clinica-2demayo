@@ -726,7 +726,7 @@ export default function PaquetesPerfilesPage() {
             Si no eliges del catalogo, completa manualmente descripcion, cantidad y precio unitario.
             El precio del componente es referencial: no se suma ni se prorratea para cobrar el paquete.
             El monto fijo es el honorario por unidad; el porcentaje usa ese precio referencial.
-            Con configuracion normal se aplica el honorario del tarifario.
+            Con "Usar reglas del médico" se aplica el reparto configurado en la ficha del médico y, si no tiene, el honorario del tarifario. Un médico pagado por hora no genera honorario por acto.
           </div>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-2 mb-2">
             <div className="flex flex-col gap-1">
@@ -828,7 +828,7 @@ export default function PaquetesPerfilesPage() {
                   }))
                 }
               >
-                <option value="usar_configuracion_medico">Usar configuracion normal</option>
+                <option value="usar_configuracion_medico">Usar reglas del médico (o tarifario)</option>
                 <option value="monto_fijo_medico_paquete">Monto fijo en paquete</option>
                 <option value="porcentaje_medico_paquete">Porcentaje en paquete</option>
               </select>
