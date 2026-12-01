@@ -3,6 +3,7 @@
 // procedimientos por paciente, sin depender de la consulta actual). Médico o administrador. Cada apertura queda registrada en
 // seguimiento_clinico_accesos (si no se puede registrar, no se entrega). Ver modules/ContextoClinicoPaciente.php.
 //   GET  ?accion=resumen&paciente_id=X
+//   GET  ?accion=precarga&paciente_id=X&consulta_id=Y&claves=a,b   antecedentes sugeridos para una consulta nueva
 //   GET  ?accion=historial&paciente_id=X&categoria=laboratorio|imagenologia|procedimientos&pagina=1
 //   POST ?accion=alerta_fijar   {paciente_id, texto, tipo, severidad, consulta_id}
 //   POST ?accion=alerta_resolver {paciente_id, id}
@@ -19,6 +20,22 @@ function cc_responder(int $codigo, array $payload): void {
     http_response_code($codigo);
     echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
+}
+
+
+/** Registra el acceso a datos clínicos; la misma persona y paciente no genera otro registro de la misma acción en 10 minutos. */
+function cc_registrar_acceso(mysqli $conn, array $actor, int $pacienteId, ?int $consultaId, string $accion, string $ip): bool {
+    if (!SeguimientoClinico::asegurarTablaAccesos($conn)) return false;
+    $medId = (int)$actor['medico_id']; $usrId = (int)$actor['usuario_id'];
+    $st = $conn->prepare("SELECT 1 FROM seguimiento_clinico_accesos WHERE paciente_id = ? AND accion = ? AND COALESCE(medico_id, 0) = ? AND COALESCE(usuario_id, 0) = ? AND fecha_hora >= (NOW() - INTERVAL 10 MINUTE) LIMIT 1");
+    if ($st) {
+        $st->bind_param('isii', $pacienteId, $accion, $medId, $usrId);
+        $st->execute();
+        $ya = (bool)$st->get_result()->fetch_assoc();
+        $st->close();
+        if ($ya) return true;
+    }
+    return SeguimientoClinico::registrarAcceso($conn, $actor, $pacienteId, $consultaId, $accion, $ip);
 }
 
 if (!isset($_SESSION['usuario']) && !isset($_SESSION['medico_id'])) {
@@ -62,21 +79,22 @@ if ($pacienteId <= 0 || ContextoClinicoPaciente::paciente($conn, $pacienteId) ==
     cc_responder(404, ['success' => false, 'error' => 'Paciente no encontrado']);
 }
 
+// Precarga de antecedentes (alergias, quirúrgicos, comorbilidades) en una consulta nueva. Solo lectura.
+if ($metodo === 'GET' && $accion === 'precarga') {
+    $consultaId = (int)($_GET['consulta_id'] ?? 0);
+    if ($consultaId <= 0 || SeguimientoClinico::pacienteDeConsulta($conn, $consultaId) !== $pacienteId) {
+        cc_responder(404, ['success' => false, 'error' => 'La consulta no corresponde al paciente']);
+    }
+    if (!cc_registrar_acceso($conn, $actor, $pacienteId, $consultaId, 'precarga_hc', $ip)) {
+        cc_responder(500, ['success' => false, 'error' => 'No se pudo registrar el acceso; no se entrega la precarga']);
+    }
+    $claves = array_slice(array_filter(array_map('trim', explode(',', (string)($_GET['claves'] ?? '')))), 0, 60);
+    cc_responder(200, ['success' => true, 'campos' => (object)ContextoClinicoPaciente::precarga($conn, $pacienteId, $consultaId, $claves)]);
+}
+
 if ($metodo === 'GET' && $accion === 'resumen') {
     // Una apertura de la HC = un registro de acceso (el historial por categoría ya no se vuelve a registrar).
-    // Las actualizaciones (por ejemplo al guardar el triaje) dentro de 10 minutos no generan otro registro.
-    $yaRegistrado = false;
-    if (SeguimientoClinico::asegurarTablaAccesos($conn)) {
-        $medId = (int)$actor['medico_id']; $usrId = (int)$actor['usuario_id'];
-        $st = $conn->prepare("SELECT 1 FROM seguimiento_clinico_accesos WHERE paciente_id = ? AND accion = 'contexto_hc' AND COALESCE(medico_id, 0) = ? AND COALESCE(usuario_id, 0) = ? AND fecha_hora >= (NOW() - INTERVAL 10 MINUTE) LIMIT 1");
-        if ($st) {
-            $st->bind_param('iii', $pacienteId, $medId, $usrId);
-            $st->execute();
-            $yaRegistrado = (bool)$st->get_result()->fetch_assoc();
-            $st->close();
-        }
-    }
-    if (!$yaRegistrado && !SeguimientoClinico::registrarAcceso($conn, $actor, $pacienteId, (int)($_GET['consulta_id'] ?? 0) ?: null, 'contexto_hc', $ip)) {
+    if (!cc_registrar_acceso($conn, $actor, $pacienteId, (int)($_GET['consulta_id'] ?? 0) ?: null, 'contexto_hc', $ip)) {
         cc_responder(500, ['success' => false, 'error' => 'No se pudo registrar el acceso; no se entrega el contexto clínico']);
     }
     cc_responder(200, ['success' => true] + ContextoClinicoPaciente::resumen($conn, $pacienteId));
