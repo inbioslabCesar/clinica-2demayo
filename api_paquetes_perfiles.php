@@ -195,12 +195,20 @@ function pp_validate_item(array $item): array {
 
     $subtotal = isset($item['subtotal_snapshot']) ? (float)$item['subtotal_snapshot'] : round($cantidad * $precio, 2);
 
+    // "Médico del paquete": el componente no fija médico; se elige al cotizar (reglas_json.medico_modo = 'paquete').
+    $reglasItem = $item['reglas_json'] ?? null;
+    if (is_string($reglasItem)) {
+        $decodificado = json_decode($reglasItem, true);
+        $reglasItem = is_array($decodificado) ? $decodificado : null;
+    }
+    $usaMedicoPaquete = is_array($reglasItem) && (($reglasItem['medico_modo'] ?? '') === 'paquete');
+
     return [
         'item_orden' => (int)($item['item_orden'] ?? 1),
         'source_type' => $sourceType,
         'source_id' => isset($item['source_id']) && $item['source_id'] !== '' ? (int)$item['source_id'] : null,
         'examen_version_id' => isset($item['examen_version_id']) && $item['examen_version_id'] !== '' ? (int)$item['examen_version_id'] : null,
-        'medico_id' => isset($item['medico_id']) && $item['medico_id'] !== '' ? (int)$item['medico_id'] : null,
+        'medico_id' => (!$usaMedicoPaquete && isset($item['medico_id']) && $item['medico_id'] !== '') ? (int)$item['medico_id'] : null,
         'descripcion_snapshot' => $descripcion,
         'cantidad' => $cantidad,
         'precio_lista_snapshot' => $precio,
@@ -209,7 +217,7 @@ function pp_validate_item(array $item): array {
         'laboratorio_referencia' => isset($item['laboratorio_referencia']) ? trim((string)$item['laboratorio_referencia']) : null,
         'tipo_derivacion' => isset($item['tipo_derivacion']) && $item['tipo_derivacion'] !== '' ? (string)$item['tipo_derivacion'] : null,
         'valor_derivacion' => isset($item['valor_derivacion']) && $item['valor_derivacion'] !== '' ? (float)$item['valor_derivacion'] : null,
-        'reglas_json' => isset($item['reglas_json']) ? json_encode($item['reglas_json'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
+        'reglas_json' => (is_array($reglasItem) && $reglasItem) ? json_encode($reglasItem, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
         'honorario_regla' => is_array($item['honorario_regla'] ?? null) ? $item['honorario_regla'] : null,
     ];
 }

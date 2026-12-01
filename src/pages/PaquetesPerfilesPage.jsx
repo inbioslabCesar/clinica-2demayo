@@ -1,6 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import { authFetch } from "../utils/apiClient";
+import {
+  MODO_MEDICO_PAQUETE,
+  aplicarSelectorMedicoItem,
+  esTipoClinico,
+  itemUsaMedicoPaquete,
+  parseReglasItem,
+  valorSelectorMedicoItem,
+} from "../utils/paqueteMedico";
 
 const SOURCE_TYPES = [
   { value: "consulta", label: "Consulta" },
@@ -155,6 +163,7 @@ function normalizeDraftItem(rawItem) {
     laboratorio_referencia: base.laboratorio_referencia ?? "",
     tipo_derivacion: base.tipo_derivacion ?? "",
     valor_derivacion: base.valor_derivacion ?? "",
+    reglas_json: Object.keys(parseReglasItem(base)).length ? parseReglasItem(base) : null,
     honorario_regla: {
       ...EMPTY_ITEM.honorario_regla,
       ...reglaBase,
@@ -180,6 +189,14 @@ export default function PaquetesPerfilesPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [editorOpen, setEditorOpen] = useState(false);
   const [itemDraft, setItemDraft] = useState(EMPTY_ITEM);
+  const [medicosCatalogo, setMedicosCatalogo] = useState([]);
+
+  useEffect(() => {
+    authFetch("api_medicos.php?accion=catalogo_certificadores")
+      .then((r) => r.json())
+      .then((d) => setMedicosCatalogo(d?.success && Array.isArray(d.medicos) ? d.medicos : []))
+      .catch(() => setMedicosCatalogo([]));
+  }, []);
   const [editingItemIndex, setEditingItemIndex] = useState(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogQ, setCatalogQ] = useState("");
@@ -297,6 +314,7 @@ export default function PaquetesPerfilesPage() {
   };
 
   const pickCatalogItem = (it) => {
+    const tarifaSinMedico = !it.medico_id && esTipoClinico(it.source_type);
     const next = recalcItem({
       ...itemDraft,
       source_type: it.source_type,
@@ -305,6 +323,8 @@ export default function PaquetesPerfilesPage() {
       medico_nombre_snapshot: it.medico_nombre || "",
       descripcion_snapshot: it.descripcion,
       precio_lista_snapshot: it.precio,
+      // Tarifa general (sin médico): por defecto el médico se elige al cotizar el paquete.
+      reglas_json: tarifaSinMedico ? { medico_modo: MODO_MEDICO_PAQUETE } : null,
     });
     setItemDraft(next);
   };
@@ -756,8 +776,22 @@ export default function PaquetesPerfilesPage() {
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium text-gray-700">Medico ID (opcional)</label>
-              <input className="border rounded px-2 py-2" placeholder="Ej. 12" value={itemDraft.medico_id} onChange={(e) => setItemDraft((p) => ({ ...p, medico_id: e.target.value }))} />
+              <label className="text-xs font-medium text-gray-700">Médico del componente</label>
+              <select
+                className="border rounded px-2 py-2"
+                value={valorSelectorMedicoItem(itemDraft)}
+                onChange={(e) => setItemDraft((p) => aplicarSelectorMedicoItem(p, e.target.value))}
+                title="Fijo: siempre este médico. Del paquete: se elige al cotizar y aplica a todos los componentes marcados así."
+              >
+                <option value="">Sin médico</option>
+                <option value={MODO_MEDICO_PAQUETE}>Médico del paquete (se elige al cotizar)</option>
+                {itemDraft.medico_id && !medicosCatalogo.some((m) => String(m.id) === String(itemDraft.medico_id)) && (
+                  <option value={String(itemDraft.medico_id)}>{itemDraft.medico_nombre_snapshot || `Médico #${itemDraft.medico_id}`} (fijo)</option>
+                )}
+                {medicosCatalogo.map((m) => (
+                  <option key={m.id} value={String(m.id)}>{`${m.nombre || ""} ${m.apellido || ""}`.replace(/\s+/g, " ").trim()} (fijo)</option>
+                ))}
+              </select>
             </div>
             <div className="flex flex-col gap-1">
               <label className="text-xs font-medium text-gray-700">Laboratorio tercerizado</label>
@@ -886,7 +920,7 @@ export default function PaquetesPerfilesPage() {
                 <tr key={`${it.source_type}-${it.source_id || idx}-${idx}`} className="border-t">
                   <td className="px-2 py-2">{it.source_type}</td>
                   <td className="px-2 py-2">{it.descripcion_snapshot}</td>
-                  <td className="px-2 py-2">{it.medico_nombre_snapshot || (it.medico_id ? `ID ${it.medico_id}` : "-")}</td>
+                  <td className="px-2 py-2">{itemUsaMedicoPaquete(it) ? "Médico del paquete" : (it.medico_nombre_snapshot || (it.medico_id ? `ID ${it.medico_id}` : "-"))}</td>
                   <td className="px-2 py-2 text-right">{Number(it.cantidad).toFixed(2)}</td>
                   <td className="px-2 py-2 text-right">{Number(it.precio_lista_snapshot).toFixed(2)}</td>
                   <td className="px-2 py-2 text-right">{Number(it.subtotal_snapshot).toFixed(2)}</td>

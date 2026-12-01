@@ -155,6 +155,15 @@ class PaqueteComercialModule
                 $cantidad = max(1, (int)($comp['cantidad'] ?? 1));
                 $comp['servicio_tipo'] = $itemTipo;
                 $comp['servicio_id'] = (int)($comp['servicio_id'] ?? $comp['source_id'] ?? 0);
+                // Componente cuyo médico se elige al cotizar el paquete: debe llegar con médico.
+                $modoMedico = (string)($comp['medico_modo'] ?? '');
+                if ($modoMedico === 'paquete'
+                    && in_array($itemTipo, ['consulta', 'ecografia', 'rayosx', 'procedimiento', 'operacion', 'tomografia'], true)
+                    && (int)($comp['medico_id'] ?? 0) <= 0) {
+                    throw new InvalidArgumentException(
+                        'Selecciona el médico del paquete para: ' . trim((string)($comp['descripcion'] ?? $comp['descripcion_snapshot'] ?? $itemTipo))
+                    );
+                }
                 $comp['descripcion'] = (string)($comp['descripcion'] ?? $comp['descripcion_snapshot'] ?? '');
                 $comp['cantidad'] = $cantidad * $cantidadPaquete;
                 $comp['subtotal_referencial'] = round((float)($comp['precio_lista_snapshot'] ?? $comp['precio_unitario'] ?? 0) * $comp['cantidad'], 2);

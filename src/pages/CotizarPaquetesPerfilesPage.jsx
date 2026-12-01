@@ -8,6 +8,7 @@ import { aplicarExclusionConsultaDelCarrito as aplicarExclusionConsultaDelCarrit
 import { getReferenceHorarioFromCart, suggestNextHorarioFromCart } from "../utils/cartScheduling";
 import useAgendaAvailabilityByTargets from "../hooks/useAgendaAvailabilityByTargets";
 import useSubmitGuard from "../hooks/useSubmitGuard";
+import { itemUsaMedicoPaquete, paqueteConMedico } from "../utils/paqueteMedico";
 import BotonVolverServicio from "../components/comunes/BotonVolverServicio";
 import { getLimaDate, getLimaTime as getDefaultTime, normalizeAgendaProgramacionModo, normalizeDateYmd, normalizeHourHm } from "../utils/dateTime";
 
@@ -168,6 +169,7 @@ function buildPackageComponents(pkg, cotizacionId) {
         tipo_derivacion: String(it.tipo_derivacion || ""),
         valor_derivacion: Number(it.valor_derivacion || 0),
         medico_id: Number(it.medico_id || 0) || null,
+        medico_modo: itemUsaMedicoPaquete(it) ? "paquete" : "fijo",
         honorario_regla: it.honorario_regla || null,
         paquete_monto_clinica_fijo: montoClinicaFijo > 0 ? Number(montoClinicaFijo.toFixed(2)) : null,
         cotizacion_id: Number(cotizacionId || 0) || null,
@@ -257,7 +259,13 @@ export default function CotizarPaquetesPerfilesPage() {
   const { cart, addItems, count: cartCount } = useQuoteCart();
 
   const [paciente, setPaciente] = useState(null);
-  const [rows, setRows] = useState([]);
+  const [rowsBase, setRows] = useState([]);
+  const [medicoPorPaquete, setMedicoPorPaquete] = useState({});
+  // Paquetes con el médico elegido inyectado en los componentes "médico del paquete" (agenda, honorarios y carrito lo usan sin más cambios).
+  const rows = useMemo(
+    () => rowsBase.map((pkg) => paqueteConMedico(pkg, medicoPorPaquete[Number(pkg.id)])),
+    [rowsBase, medicoPorPaquete]
+  );
   const [selected, setSelected] = useState([]);
   const [quantities, setQuantities] = useState({});
   const [search, setSearch] = useState("");
@@ -671,6 +679,12 @@ export default function CotizarPaquetesPerfilesPage() {
   const addToCart = async () => {
     if (selectedRows.length === 0) {
       Swal.fire("Atencion", "Selecciona al menos un paquete/perfil.", "info");
+      return;
+    }
+
+    const sinMedico = selectedRows.filter((r) => r.requiere_medico_paquete && !(r.medico_paquete_id > 0));
+    if (sinMedico.length > 0) {
+      Swal.fire("Falta el médico", `Selecciona el médico del paquete: ${sinMedico.map((r) => r.nombre).join(", ")}.`, "warning");
       return;
     }
 
@@ -1256,6 +1270,23 @@ export default function CotizarPaquetesPerfilesPage() {
                           )}
                         </div>
                       </div>
+                      {isChecked && row.requiere_medico_paquete && (
+                        <label className="flex flex-col text-[11px] text-gray-600">
+                          <span className="font-semibold">Médico del paquete</span>
+                          <select
+                            value={row.medico_paquete_id > 0 ? String(row.medico_paquete_id) : ""}
+                            onChange={(e) => setMedicoPorPaquete((prev) => ({ ...prev, [Number(row.id)]: Number(e.target.value) || 0 }))}
+                            className={`border rounded-lg px-2 py-1 bg-white max-w-[220px] text-sm ${row.medico_paquete_id > 0 ? "border-gray-300" : "border-amber-400 ring-1 ring-amber-300"}`}
+                          >
+                            <option value="">Seleccionar médico…</option>
+                            {medicos.map((m) => (
+                              <option key={m.id} value={String(m.id)}>
+                                {`${m.nombres || m.nombre || ""} ${m.apellidos || m.apellido || ""}`.replace(/\s+/g, " ").trim()}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
                       <div className="font-bold text-green-700">S/ {Number(row.precio_global_venta || 0).toFixed(2)}</div>
                       {isChecked && (
                         <input
