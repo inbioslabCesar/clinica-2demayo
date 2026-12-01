@@ -17,6 +17,7 @@
  */
 require_once __DIR__ . '/ReglaRepartoMedicoModule.php';
 require_once __DIR__ . '/HonorarioModule.php';
+require_once __DIR__ . '/PaqueteComercialModule.php';
 
 class AsignacionMedicoServicioModule
 {
@@ -137,6 +138,11 @@ class AsignacionMedicoServicioModule
             if (!in_array($tipo, self::TIPOS_PERMITIDOS, true)) {
                 return ['success' => false, 'error' => 'Solo se puede asignar médico a ecografías, rayos X, tomografías y procedimientos'];
             }
+            // Un componente de paquete no se reasigna solo: el paquete se atiende con un mismo médico.
+            $snapDetalle = self::snapshotDe($detalle);
+            if (($snapDetalle['paquete_rol'] ?? '') === 'componente' && !empty($snapDetalle['paquete_grupo'])) {
+                return self::asignarPaquete($conn, $cotizacionId, (string)$snapDetalle['paquete_grupo'], $medicoId, $usuarioId, $usuarioNombre, $confirmarFirma);
+            }
         }
 
         // Órdenes de imagen afectadas: la indicada y las ligadas a ese detalle.
@@ -176,30 +182,7 @@ class AsignacionMedicoServicioModule
         $advertencias = [];
         $conn->begin_transaction();
         try {
-            if ($detalleId > 0 && self::columnaExiste($conn, 'cotizaciones_detalle', 'medico_id')) {
-                self::ejecutar($conn, 'UPDATE cotizaciones_detalle SET medico_id = ? WHERE id = ?', 'ii', [$medicoId, $detalleId]);
-            }
-            if ($detalleId > 0 && self::tablaExiste($conn, 'agenda_servicios_cotizacion') && self::columnaExiste($conn, 'agenda_servicios_cotizacion', 'medico_id')) {
-                self::ejecutar($conn, 'UPDATE agenda_servicios_cotizacion SET medico_id = ? WHERE cotizacion_detalle_id = ?', 'ii', [$medicoId, $detalleId]);
-            }
-            foreach ($ordenIds as $oid) {
-                self::ejecutar($conn, 'UPDATE ordenes_imagen SET medico_id = ? WHERE id = ?', 'ii', [$medicoId, $oid]);
-                if (self::tablaExiste($conn, 'imagenologia_informes')) {
-                    self::ejecutar($conn, 'UPDATE imagenologia_informes SET medico_id = ? WHERE orden_imagen_id = ?', 'ii', [$medicoId, $oid]);
-                }
-            }
-
-            if ($detalle && $cotizacionId > 0) {
-                self::reasignarHonorarios($conn, $cotizacionId, $detalle, $medicoAnterior, $medicoId, $advertencias);
-            }
-
-            self::ejecutar(
-                $conn,
-                'INSERT INTO asignacion_medico_servicio_log (cotizacion_id, cotizacion_detalle_id, orden_imagen_id, medico_anterior_id, medico_nuevo_id, usuario_id, usuario_nombre, advertencias)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                'iiiiiiss',
-                [$cotizacionId, $detalleId, (int)($ordenIds[0] ?? 0), $medicoAnterior, $medicoId, $usuarioId, mb_substr($usuarioNombre, 0, 150), $advertencias ? implode(' | ', $advertencias) : null]
-            );
+            self::aplicar($conn, $cotizacionId, $detalleId, $detalle, $ordenIds, $medicoAnterior, $medicoId, $usuarioId, $usuarioNombre, $advertencias, false);
             $conn->commit();
         } catch (Throwable $e) {
             $conn->rollback();
@@ -215,6 +198,228 @@ class AsignacionMedicoServicioModule
         ];
     }
 
+    private static function snapshotDe(array $row): array
+    {
+        $raw = $row['snapshot_json'] ?? null;
+        if (is_array($raw)) return $raw;
+        if (is_string($raw) && trim($raw) !== '') {
+            $dec = json_decode($raw, true);
+            if (is_array($dec)) return $dec;
+        }
+        return [];
+    }
+
+    /** Órdenes de imagen ligadas a un detalle de cotización. */
+    private static function ordenesDeDetalle($conn, int $cotizacionId, int $detalleId): array
+    {
+        $ids = [];
+        if ($cotizacionId > 0 && $detalleId > 0) {
+            $regex = 'Detalle #' . $detalleId . '([^0-9]|$)';
+            foreach (self::filas($conn, 'SELECT id FROM ordenes_imagen WHERE cotizacion_id = ? AND indicaciones REGEXP ?', 'is', [$cotizacionId, $regex]) as $o) {
+                $ids[(int)$o['id']] = true;
+            }
+        }
+        return array_keys($ids);
+    }
+
+    /** Actualiza detalle, agenda, órdenes, informes y honorarios de UN servicio. Debe ejecutarse dentro de una transacción. */
+    private static function aplicar($conn, int $cotizacionId, int $detalleId, ?array $detalle, array $ordenIds, int $medicoAnterior, int $medicoId, int $usuarioId, string $usuarioNombre, array &$advertencias, bool $esPaquete): void
+    {
+        if ($detalleId > 0 && self::columnaExiste($conn, 'cotizaciones_detalle', 'medico_id')) {
+            self::ejecutar($conn, 'UPDATE cotizaciones_detalle SET medico_id = ? WHERE id = ?', 'ii', [$medicoId, $detalleId]);
+        }
+        if ($detalleId > 0 && self::tablaExiste($conn, 'agenda_servicios_cotizacion') && self::columnaExiste($conn, 'agenda_servicios_cotizacion', 'medico_id')) {
+            self::ejecutar($conn, 'UPDATE agenda_servicios_cotizacion SET medico_id = ? WHERE cotizacion_detalle_id = ?', 'ii', [$medicoId, $detalleId]);
+        }
+        foreach ($ordenIds as $oid) {
+            self::ejecutar($conn, 'UPDATE ordenes_imagen SET medico_id = ? WHERE id = ?', 'ii', [$medicoId, $oid]);
+            if (self::tablaExiste($conn, 'imagenologia_informes')) {
+                self::ejecutar($conn, 'UPDATE imagenologia_informes SET medico_id = ? WHERE orden_imagen_id = ?', 'ii', [$medicoId, $oid]);
+            }
+        }
+
+        $advLocal = [];
+        if ($detalle && $cotizacionId > 0) {
+            self::reasignarHonorarios($conn, $cotizacionId, $detalle, $medicoAnterior, $medicoId, $advLocal, $esPaquete);
+        }
+        foreach ($advLocal as $a) $advertencias[] = $a;
+
+        self::ejecutar(
+            $conn,
+            'INSERT INTO asignacion_medico_servicio_log (cotizacion_id, cotizacion_detalle_id, orden_imagen_id, medico_anterior_id, medico_nuevo_id, usuario_id, usuario_nombre, advertencias)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            'iiiiiiss',
+            [$cotizacionId, $detalleId, (int)($ordenIds[0] ?? 0), $medicoAnterior, $medicoId, $usuarioId, mb_substr($usuarioNombre, 0, 150), $advLocal ? implode(' | ', $advLocal) : null]
+        );
+    }
+
+    /**
+     * Asigna el médico a TODOS los componentes de imagen/procedimiento de un paquete cotizado, en una sola transacción.
+     * Las consultas y otros componentes conservan su médico (la consulta está ligada a la historia clínica).
+     */
+    public static function asignarPaquete($conn, int $cotizacionId, string $grupo, int $medicoId, int $usuarioId, string $usuarioNombre, bool $confirmarFirma = false): array
+    {
+        self::ensureLogTable($conn);
+        if ($cotizacionId <= 0 || $grupo === '') return ['success' => false, 'error' => 'Paquete no identificado'];
+        if (!self::fila($conn, 'SELECT id FROM medicos WHERE id = ? LIMIT 1', 'i', [$medicoId])) {
+            return ['success' => false, 'error' => 'Médico no encontrado'];
+        }
+
+        $cargo = null;
+        $comps = [];
+        foreach (self::filas($conn, 'SELECT * FROM cotizaciones_detalle WHERE cotizacion_id = ? ORDER BY id ASC', 'i', [$cotizacionId]) as $row) {
+            $snap = self::snapshotDe($row);
+            if (($snap['paquete_grupo'] ?? '') !== $grupo) continue;
+            if (($snap['paquete_rol'] ?? '') === 'cargo') $cargo = $row;
+            elseif (($snap['paquete_rol'] ?? '') === 'componente') $comps[] = $row;
+        }
+        if (!$cargo || !$comps) return ['success' => false, 'error' => 'No se encontró el paquete en la cotización'];
+
+        $elegibles = [];
+        $advertencias = [];
+        foreach ($comps as $c) {
+            $tipo = strtolower(trim((string)($c['servicio_tipo'] ?? '')));
+            if (in_array($tipo, self::TIPOS_PERMITIDOS, true)) {
+                $elegibles[] = $c;
+            } elseif (in_array($tipo, ['consulta', 'operacion'], true) && (int)($c['medico_id'] ?? 0) > 0 && (int)$c['medico_id'] !== $medicoId) {
+                $advertencias[] = 'El componente "' . trim((string)($c['descripcion'] ?? $tipo)) . '" conserva su médico: una consulta u operación no se reasigna desde aquí.';
+            }
+        }
+        if (!$elegibles) {
+            return ['success' => false, 'error' => 'Este paquete no tiene ecografías, rayos X, tomografías ni procedimientos a los que asignar médico'];
+        }
+
+        // Órdenes y confirmación de firma ANTES de cambiar nada.
+        $ordenesPorDetalle = [];
+        $todasOrdenes = [];
+        foreach ($elegibles as $c) {
+            $ids = self::ordenesDeDetalle($conn, $cotizacionId, (int)$c['id']);
+            $ordenesPorDetalle[(int)$c['id']] = $ids;
+            foreach ($ids as $oid) $todasOrdenes[$oid] = true;
+        }
+        if ($todasOrdenes) {
+            $in = implode(',', array_map('intval', array_keys($todasOrdenes)));
+            foreach (self::filas($conn, "SELECT id, medico_id FROM imagenologia_informes WHERE orden_imagen_id IN ($in) AND LOWER(estado) = 'completado'", '', []) as $inf) {
+                if ((int)$inf['medico_id'] !== $medicoId && !$confirmarFirma) {
+                    return [
+                        'success' => false,
+                        'codigo' => 'confirmar_firma',
+                        'error' => 'Hay informes completados en este paquete. Cambiar el médico cambia el nombre y la firma de esos informes; confirma para continuar.',
+                    ];
+                }
+            }
+        }
+
+        $cobrado = false;
+        if (self::tablaExiste($conn, 'cotizacion_movimientos')) {
+            $cobrado = (bool)self::fila($conn, 'SELECT id FROM cotizacion_movimientos WHERE cotizacion_id = ? AND cobro_id > 0 LIMIT 1', 'i', [$cotizacionId]);
+        }
+
+        $conn->begin_transaction();
+        try {
+            foreach ($elegibles as $c) {
+                $anterior = (int)($c['medico_id'] ?? 0);
+                $ordenIds = $ordenesPorDetalle[(int)$c['id']];
+                if ($anterior <= 0 && $ordenIds) {
+                    $o = self::fila($conn, 'SELECT medico_id FROM ordenes_imagen WHERE id = ? LIMIT 1', 'i', [$ordenIds[0]]);
+                    $anterior = (int)($o['medico_id'] ?? 0);
+                }
+                self::aplicar($conn, $cotizacionId, (int)$c['id'], $c, $ordenIds, $anterior, $medicoId, $usuarioId, $usuarioNombre, $advertencias, true);
+            }
+            self::actualizarSnapshotsPaquete($conn, $cargo, $comps, array_map(static function ($c) { return (int)$c['id']; }, $elegibles), $medicoId, !$cobrado, $advertencias);
+            $conn->commit();
+        } catch (Throwable $e) {
+            $conn->rollback();
+            return ['success' => false, 'error' => 'No se pudo reasignar el médico del paquete: ' . $e->getMessage()];
+        }
+
+        return [
+            'success' => true,
+            'alcance' => 'paquete',
+            'medico_id' => $medicoId,
+            'componentes_actualizados' => count($elegibles),
+            'ordenes_actualizadas' => count($todasOrdenes),
+            'advertencias' => array_values(array_unique($advertencias)),
+        ];
+    }
+
+    /**
+     * Mantiene coherentes los snapshots del paquete tras cambiar el médico:
+     *  - copia del médico en el snapshot del cargo (paquete_componentes);
+     *  - si todavía no se cobró, recalcula el honorario de los componentes cambiados (reglas del nuevo médico, o 0 si es por hora)
+     *    y el remanente de la clínica, porque el cobro leerá esos importes del snapshot.
+     */
+    private static function actualizarSnapshotsPaquete($conn, array $cargo, array $comps, array $idsCambiados, int $medicoId, bool $recalcular, array &$adv): void
+    {
+        $snapCargo = self::snapshotDe($cargo);
+        $snaps = [];
+        foreach ($comps as $c) $snaps[(int)$c['id']] = self::snapshotDe($c);
+        $tocados = [];
+
+        if ($recalcular) {
+            $portadorId = 0;
+            foreach ($comps as $c) {
+                $id = (int)$c['id'];
+                if (!empty($snaps[$id]['paquete_portador_remanente'])) $portadorId = $id;
+                if (!in_array($id, $idsCambiados, true)) continue;
+                try {
+                    $tarifa = PaqueteComercialModule::tarifa($conn, [
+                        'servicio_id' => (int)($c['servicio_id'] ?? 0),
+                        'servicio_tipo' => (string)($c['servicio_tipo'] ?? ''),
+                        'descripcion' => (string)($c['descripcion'] ?? ''),
+                    ]);
+                } catch (Throwable $e) {
+                    $adv[] = 'No se pudo recalcular el honorario de "' . trim((string)($c['descripcion'] ?? '')) . '": se conserva el importe original.';
+                    continue;
+                }
+                $comp = [
+                    'servicio_tipo' => (string)($c['servicio_tipo'] ?? ''),
+                    'medico_id' => $medicoId,
+                    'cantidad' => max(1, (int)($c['cantidad'] ?? 1)),
+                    'honorario_regla' => is_array($snaps[$id]['honorario_regla'] ?? null) ? $snaps[$id]['honorario_regla'] : [],
+                    'subtotal_referencial' => (float)($snaps[$id]['paquete_base_honorario'] ?? 0),
+                ];
+                $monto = PaqueteComercialModule::honorario($comp, $tarifa);
+                $reparto = PaqueteComercialModule::repartoMedico($conn, $comp, $tarifa);
+                if ($reparto !== null) $monto = round(max(0.0, $reparto), 2);
+                $snaps[$id]['paquete_honorario_medico'] = $monto;
+                $tocados[$id] = true;
+            }
+
+            $total = (float)($snapCargo['paquete_total'] ?? $cargo['subtotal'] ?? 0);
+            if ($portadorId > 0 && $total > 0 && $tocados) {
+                $suma = 0.0;
+                foreach ($snaps as $sn) $suma += (float)($sn['paquete_honorario_medico'] ?? 0);
+                $remanente = round($total - $suma, 2);
+                $snaps[$portadorId]['paquete_honorario_clinica'] = max(0.0, $remanente);
+                $snaps[$portadorId]['paquete_clinica_absorbe'] = $remanente < 0 ? round(-$remanente, 2) : 0.0;
+                $tocados[$portadorId] = true;
+            }
+            foreach (array_keys($tocados) as $id) {
+                self::ejecutar($conn, 'UPDATE cotizaciones_detalle SET snapshot_json = ? WHERE id = ?', 'si',
+                    [json_encode($snaps[$id], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $id]);
+            }
+        }
+
+        // Copia dentro del cargo: el i-ésimo elemento corresponde al i-ésimo componente.
+        $copia = $snapCargo['paquete_componentes'] ?? null;
+        if (is_array($copia) && count($copia) === count($comps)) {
+            foreach (array_values($comps) as $i => $c) {
+                $id = (int)$c['id'];
+                if (!in_array($id, $idsCambiados, true)) continue;
+                $copia[$i]['medico_id'] = $medicoId;
+                if (isset($tocados[$id]) || isset($copia[$i]['snapshot_json'])) {
+                    $copia[$i]['snapshot_json'] = $snaps[$id];
+                }
+            }
+            $snapCargo['paquete_componentes'] = $copia;
+            self::ejecutar($conn, 'UPDATE cotizaciones_detalle SET snapshot_json = ? WHERE id = ?', 'si',
+                [json_encode($snapCargo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), (int)$cargo['id']]);
+        } elseif (is_array($copia)) {
+            $adv[] = 'No se pudo actualizar la copia del médico en el resumen del paquete (distinta cantidad de componentes).';
+        }
+    }
+
     /** Reparto que corresponde al nuevo médico, o null si no hay reglas (se conservan los importes). */
     private static function repartoNuevo($conn, int $medicoId, int $tarifaId, string $tipo, float $total, float $cantidad): ?array
     {
@@ -225,7 +430,21 @@ class AsignacionMedicoServicioModule
         return $regla ? ReglaRepartoMedicoModule::calcular($regla, $total, $cantidad) : null;
     }
 
-    private static function reasignarHonorarios($conn, int $cotizacionId, array $detalle, int $anterior, int $nuevo, array &$adv): void
+    /** En un paquete el importe lo define el paquete: solo cambia si el nuevo médico es por hora (todo pasa a la clínica en la misma fila). */
+    private static function repartoPaqueteHora($conn, int $medicoId, array $fila): ?array
+    {
+        if (!ReglaRepartoMedicoModule::medicoEsPorHora($conn, $medicoId)) return null;
+        $total = (float)($fila['tarifa_total'] ?? 0);
+        $clinica = round((float)($fila['monto_clinica'] ?? 0) + (float)($fila['monto_medico'] ?? 0), 2);
+        return [
+            'monto_medico' => 0.0,
+            'monto_clinica' => $clinica,
+            'porcentaje_medico' => 0.0,
+            'porcentaje_clinica' => $total > 0 ? round($clinica * 100 / $total, 2) : 0.0,
+        ];
+    }
+
+    private static function reasignarHonorarios($conn, int $cotizacionId, array $detalle, int $anterior, int $nuevo, array &$adv, bool $esPaquete = false): void
     {
         $detalleId = (int)$detalle['id'];
         $servicioId = (int)($detalle['servicio_id'] ?? 0);
@@ -239,7 +458,9 @@ class AsignacionMedicoServicioModule
             foreach ($rows as $hpc) {
                 $tocoAlgo = true;
                 if ((int)$hpc['medico_id'] === $nuevo && (string)$hpc['estado_consolidacion'] === 'pendiente') continue;
-                $reparto = self::repartoNuevo($conn, $nuevo, (int)($hpc['tarifa_id'] ?? 0), (string)($hpc['tipo_servicio'] ?? ''), (float)$hpc['tarifa_total'], $cantidad);
+                $reparto = $esPaquete
+                    ? self::repartoPaqueteHora($conn, $nuevo, $hpc)
+                    : self::repartoNuevo($conn, $nuevo, (int)($hpc['tarifa_id'] ?? 0), (string)($hpc['tipo_servicio'] ?? ''), (float)$hpc['tarifa_total'], $cantidad);
 
                 if ((string)$hpc['estado_consolidacion'] === 'pendiente') {
                     if ($reparto) {
@@ -263,12 +484,14 @@ class AsignacionMedicoServicioModule
         // 2) Cobro directo (sin "por cobrar"): movimiento del médico anterior para esta tarifa.
         if ($anterior > 0 && $servicioId > 0 && self::tablaExiste($conn, 'honorarios_medicos_movimientos') && self::tablaExiste($conn, 'cotizacion_movimientos')) {
             $mov = self::fila($conn,
-                "SELECT hm.id, hm.tarifa_total, hm.tipo_servicio FROM honorarios_medicos_movimientos hm
+                "SELECT hm.id, hm.tarifa_total, hm.tipo_servicio, hm.monto_medico, hm.monto_clinica FROM honorarios_medicos_movimientos hm
                  WHERE hm.cobro_id IN (SELECT cobro_id FROM cotizacion_movimientos WHERE cotizacion_id = ? AND cobro_id > 0)
                    AND hm.tarifa_id = ? AND hm.medico_id = ? ORDER BY hm.id ASC LIMIT 1",
                 'iii', [$cotizacionId, $servicioId, $anterior]);
             if ($mov) {
-                $reparto = self::repartoNuevo($conn, $nuevo, $servicioId, (string)$mov['tipo_servicio'], (float)$mov['tarifa_total'], $cantidad);
+                $reparto = $esPaquete
+                    ? self::repartoPaqueteHora($conn, $nuevo, $mov)
+                    : self::repartoNuevo($conn, $nuevo, $servicioId, (string)$mov['tipo_servicio'], (float)$mov['tarifa_total'], $cantidad);
                 self::moverMovimiento($conn, (int)$mov['id'], $nuevo, $reparto, $adv);
                 return;
             }
@@ -279,6 +502,10 @@ class AsignacionMedicoServicioModule
         $cobro = self::fila($conn, 'SELECT cobro_id FROM cotizacion_movimientos WHERE cotizacion_id = ? AND cobro_id > 0 ORDER BY id ASC LIMIT 1', 'i', [$cotizacionId]);
         if (!$cobro) {
             $adv[] = 'El servicio aún no se cobró: el honorario se generará al cobrar con el nuevo médico.';
+            return;
+        }
+        if ($esPaquete) {
+            $adv[] = 'El componente "' . trim((string)($detalle['descripcion'] ?? '')) . '" del paquete ya se cobró sin honorario para este servicio: regularízalo manualmente.';
             return;
         }
         $tarifa = $servicioId > 0 ? self::fila($conn, 'SELECT * FROM tarifas WHERE id = ? LIMIT 1', 'i', [$servicioId]) : null;

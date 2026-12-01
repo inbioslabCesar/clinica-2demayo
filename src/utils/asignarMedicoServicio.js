@@ -117,7 +117,9 @@ export async function asignarMedicoServicioFlujo({ ordenImagenId = 0, cotizacion
       icon: avisos.length ? "warning" : "success",
       html: avisos.length
         ? `<div style="text-align:left;font-size:13px">${avisos.map((a) => `<p style="margin:4px 0">• ${esc(a)}</p>`).join("")}</div>`
-        : "El servicio quedó asignado al médico seleccionado.",
+        : (data.alcance === "paquete"
+          ? `Se actualizaron ${Number(data.componentes_actualizados || 0)} componente(s) del paquete con el médico seleccionado.`
+          : "El servicio quedó asignado al médico seleccionado."),
     });
     return { medicoId, medico };
   }
