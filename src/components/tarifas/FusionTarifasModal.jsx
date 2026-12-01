@@ -55,7 +55,7 @@ export default function FusionTarifasModal({ abierto, onClose, onCambio }) {
     if (lista.length === 0) return;
     const ok = await Swal.fire({
       title: lista.length === 1 ? "¿Fusionar esta tarifa?" : `¿Fusionar ${lista.length} grupos?`,
-      html: "Se creará una tarifa general por grupo y cada médico conservará su reparto como regla.<br/>Las tarifas por médico se <b>desactivan</b> (no se borran) y puedes deshacerlo.",
+      html: "Se creará una tarifa general por grupo y cada médico conservará su reparto como regla.<br/>Las tarifas por médico se <b>ocultan de las listas</b> (no se borran ni se desactivan): cotizaciones, paquetes y contratos antiguos siguen funcionando. Puedes deshacerlo.",
       icon: "question",
       showCancelButton: true,
       confirmButtonText: "Fusionar",
@@ -80,7 +80,7 @@ export default function FusionTarifasModal({ abierto, onClose, onCambio }) {
   const deshacer = async (item) => {
     const ok = await Swal.fire({
       title: "¿Deshacer fusión?",
-      text: `Se reactivarán las tarifas por médico de "${item.descripcion}" y se quitarán las reglas creadas.`,
+      text: `Se mostrarán de nuevo las tarifas por médico de "${item.descripcion}" y se quitarán las reglas creadas.`,
       icon: "warning",
       showCancelButton: true,
       confirmButtonText: "Deshacer",

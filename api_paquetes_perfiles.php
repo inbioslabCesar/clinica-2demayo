@@ -5,6 +5,7 @@ if (!defined('SKIP_MYSQLI_INIT')) {
 }
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/auth_check.php';
+require_once __DIR__ . '/modules/FusionTarifasModule.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -107,11 +108,12 @@ function pp_fetch_catalog(PDO $pdo, string $sourceType, string $q, int $limit): 
         $tiposServicio = array_values(array_unique(array_map('strtolower', $tiposServicio)));
         $placeholders = implode(',', array_fill(0, count($tiposServicio), '?'));
 
+        FusionTarifasModule::ensureColumnaPdo($pdo);
         $stmt = $pdo->prepare(
             "SELECT t.id, t.descripcion, t.precio_particular, t.medico_id, COALESCE(m.nombre, '') AS medico_nombre, COALESCE(m.apellido, '') AS medico_apellido
              FROM tarifas t
              LEFT JOIN medicos m ON m.id = t.medico_id
-             WHERE t.activo = 1 AND LOWER(t.servicio_tipo) IN ({$placeholders}) AND t.descripcion LIKE ?
+             WHERE t.activo = 1 AND t.fusionada_en IS NULL AND LOWER(t.servicio_tipo) IN ({$placeholders}) AND t.descripcion LIKE ?
              ORDER BY t.descripcion ASC
              LIMIT {$limit}"
         );

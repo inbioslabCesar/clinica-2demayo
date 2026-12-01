@@ -4,8 +4,9 @@
  *
  * Detecta servicios con la misma descripción y el mismo precio repetidos para varios médicos y los convierte en
  * UNA tarifa general + una regla de reparto por médico (medico_reglas_reparto). Las tarifas específicas no se
- * borran: se desactivan, porque cotizaciones y honorarios antiguos siguen apuntando a ellas. Todo queda en
- * tarifas_fusion_log y se puede deshacer.
+ * borran ni se desactivan: solo se OCULTAN de las listas de selección (columna tarifas.fusionada_en), de modo que
+ * cotizaciones, cobros, paquetes y contratos antiguos que las buscan por id siguen funcionando igual.
+ * Todo queda en tarifas_fusion_log y se puede deshacer.
  */
 require_once __DIR__ . '/ReglaRepartoMedicoModule.php';
 
@@ -14,8 +15,32 @@ class FusionTarifasModule
     // 'consulta' queda fuera: el agendado de consultas elige la tarifa por médico (tarifa.medico_id) y aún no admite tarifas generales.
     private const TIPOS = ['ecografia', 'rayosx', 'procedimientos', 'operacion'];
 
+    /** Columna que marca una tarifa como fusionada (oculta de las listas de selección). Idempotente y barata. */
+    public static function ensureColumna($conn): void
+    {
+        static $hecho = false;
+        if ($hecho) return;
+        $r = $conn->query("SHOW COLUMNS FROM tarifas LIKE 'fusionada_en'");
+        if ($r && $r->num_rows === 0) {
+            $conn->query("ALTER TABLE tarifas ADD COLUMN fusionada_en INT NULL DEFAULT NULL, ADD INDEX idx_tarifas_fusionada_en (fusionada_en)");
+        }
+        $hecho = true;
+    }
+
+    public static function ensureColumnaPdo(PDO $pdo): void
+    {
+        static $hecho = false;
+        if ($hecho) return;
+        $existe = $pdo->query("SHOW COLUMNS FROM tarifas LIKE 'fusionada_en'")->fetch();
+        if (!$existe) {
+            $pdo->exec("ALTER TABLE tarifas ADD COLUMN fusionada_en INT NULL DEFAULT NULL, ADD INDEX idx_tarifas_fusionada_en (fusionada_en)");
+        }
+        $hecho = true;
+    }
+
     public static function ensureLogTable($conn): void
     {
+        self::ensureColumna($conn);
         $conn->query("CREATE TABLE IF NOT EXISTS tarifas_fusion_log (
             id INT AUTO_INCREMENT PRIMARY KEY,
             general_id INT NOT NULL,
@@ -60,12 +85,13 @@ class FusionTarifasModule
 
     public static function listarGrupos($conn): array
     {
+        self::ensureColumna($conn);
         ReglaRepartoMedicoModule::ensureTable($conn);
         $tipos = "'" . implode("','", array_merge(self::TIPOS, ['procedimiento'])) . "'";
         $res = $conn->query("SELECT t.id, t.servicio_tipo, t.descripcion, t.precio_particular, t.medico_id,
                 t.porcentaje_medico, t.porcentaje_clinica, t.monto_medico, t.monto_clinica, m.nombre AS medico_nombre, m.apellido AS medico_apellido
             FROM tarifas t LEFT JOIN medicos m ON m.id = t.medico_id
-            WHERE t.activo = 1 AND t.servicio_tipo IN ($tipos) ORDER BY t.servicio_tipo, t.descripcion, t.id");
+            WHERE t.activo = 1 AND t.fusionada_en IS NULL AND t.servicio_tipo IN ($tipos) ORDER BY t.servicio_tipo, t.descripcion, t.id");
         $usos = [];
         $resUso = $conn->query("SELECT servicio_id, COUNT(*) AS n FROM cotizaciones_detalle WHERE servicio_id IS NOT NULL AND servicio_tipo IN ($tipos, 'procedimiento') GROUP BY servicio_id");
         while ($resUso && ($u = $resUso->fetch_assoc())) $usos[(int)$u['servicio_id']] = (int)$u['n'];
@@ -187,7 +213,7 @@ class FusionTarifasModule
 
             if ($desactivadas) {
                 $in = implode(',', array_map('intval', $desactivadas));
-                $conn->query("UPDATE tarifas SET activo = 0 WHERE id IN ($in)");
+                $conn->query("UPDATE tarifas SET fusionada_en = $generalId WHERE id IN ($in)");
             }
 
             $stL = $conn->prepare('INSERT INTO tarifas_fusion_log (general_id, general_creada, tarifas_desactivadas, reglas_creadas, descripcion, usuario_id, usuario_nombre) VALUES (?, ?, ?, ?, ?, ?, ?)');
@@ -233,19 +259,23 @@ class FusionTarifasModule
         $reglas = array_map('intval', (array)json_decode((string)$log['reglas_creadas'], true));
         $generalId = (int)$log['general_id'];
 
+        // Si la tarifa general la creó esta fusión y ya se usó en cotizaciones, deshacer dejaría esos cobros sin sus reglas de reparto.
+        $usos = 0;
+        if ((int)$log['general_creada'] === 1) {
+            $rUso = $conn->query("SELECT COUNT(*) AS n FROM cotizaciones_detalle WHERE servicio_id = $generalId AND servicio_tipo IN ('ecografia','rayosx','procedimiento','procedimientos','operacion')");
+            $usos = $rUso ? (int)$rUso->fetch_assoc()['n'] : 0;
+        }
+        if ($usos > 0) {
+            return ['success' => false, 'error' => "No se puede deshacer: la tarifa general ya se usó en $usos cotización(es). Ajusta las reglas de los médicos en su ficha."];
+        }
+
         $conn->begin_transaction();
         try {
-            if ($tarifas) $conn->query('UPDATE tarifas SET activo = 1 WHERE id IN (' . implode(',', $tarifas) . ')');
+            if ($tarifas) $conn->query('UPDATE tarifas SET fusionada_en = NULL WHERE id IN (' . implode(',', $tarifas) . ')');
             if ($reglas) $conn->query('DELETE FROM medico_reglas_reparto WHERE id IN (' . implode(',', $reglas) . ')');
             if ((int)$log['general_creada'] === 1) {
-                $r = $conn->query("SELECT COUNT(*) AS n FROM cotizaciones_detalle WHERE servicio_id = $generalId");
-                $usos = $r ? (int)$r->fetch_assoc()['n'] : 0;
-                if ($usos === 0) {
-                    $conn->query("DELETE FROM medico_reglas_reparto WHERE tarifa_id = $generalId");
-                    $conn->query("DELETE FROM tarifas WHERE id = $generalId");
-                } else {
-                    $conn->query("UPDATE tarifas SET activo = 0 WHERE id = $generalId");
-                }
+                $conn->query("DELETE FROM medico_reglas_reparto WHERE tarifa_id = $generalId");
+                $conn->query("DELETE FROM tarifas WHERE id = $generalId");
             }
             $conn->query("UPDATE tarifas_fusion_log SET deshecho_at = NOW() WHERE id = $logId");
             $conn->commit();
