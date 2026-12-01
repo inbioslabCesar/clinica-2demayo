@@ -88,7 +88,7 @@ export function fechaCorta(valor) {
 export function rolAutomaticoCampo(clave) {
   const k = String(clave || "").toLowerCase();
   if (/alerg/.test(k)) return "alergia";
-  if (/comorbilid|antecedente|patolog|enfermedad_?(actual|previa|cronica)|cronic/.test(k) && !/alerg|quirurg|familiar|ginec|obst|menstru/.test(k)) return "antecedente";
+  if (/comorbilid|antecedente|patolog|enfermedad_?(previa|cronica)|cronic/.test(k) && !/alerg|quirurg|familiar|ginec|obst|menstru/.test(k)) return "antecedente";
   return "";
 }
 

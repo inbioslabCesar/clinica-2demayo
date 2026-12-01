@@ -2742,6 +2742,7 @@ prueba('contexto clínico: la clínica corrige qué campos de la HC son alergias
     iguales('antecedente', ContextoClinicoPaciente::rolAutomatico('antecedentes_personales'));
     iguales('', ContextoClinicoPaciente::rolAutomatico('antecedentes_familiares'));
     iguales('', ContextoClinicoPaciente::rolAutomatico('motivo'));
+    iguales('', ContextoClinicoPaciente::rolAutomatico('enfermedad_actual'), 'la enfermedad actual no es un antecedente');
 });
 
 prueba('contexto clínico (BD): historial transversal por paciente (otro médico, otra fecha), alertas fijadas y resumen', function () {

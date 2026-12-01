@@ -67,6 +67,7 @@ t("rol de un campo de la HC: automático, configurado por la clínica y alerta a
   assert.equal(rolAutomaticoCampo("comorbilidades"), "antecedente");
   assert.equal(rolAutomaticoCampo("antecedentes_familiares"), "");
   assert.equal(rolAutomaticoCampo("motivo_de_consulta"), "");
+  assert.equal(rolAutomaticoCampo("enfermedad_actual"), "");
   assert.equal(rolCampoAlerta("nota_rara", { nota_rara: "alergia" }), "alergia");
   assert.equal(rolCampoAlerta("alergias", { alergias: "ignorar" }), "");
   assert.equal(rolCampoAlerta("alergias", null), "alergia");

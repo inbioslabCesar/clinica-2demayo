@@ -114,7 +114,7 @@ class ContextoClinicoPaciente {
     public static function rolAutomatico(string $clave): string {
         $k = mb_strtolower($clave, 'UTF-8');
         if (preg_match('/alerg/u', $k)) return 'alergia';
-        if (preg_match('/comorbilid|antecedente|patolog|enfermedad_?(actual|previa|cronica)|cronic/u', $k) && !preg_match('/alerg|quirurg|familiar|ginec|obst|menstru/u', $k)) return 'antecedente';
+        if (preg_match('/comorbilid|antecedente|patolog|enfermedad_?(previa|cronica)|cronic/u', $k) && !preg_match('/alerg|quirurg|familiar|ginec|obst|menstru/u', $k)) return 'antecedente';
         return '';
     }
 
