@@ -6,9 +6,10 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import QuickAccessNav from "../components/comunes/QuickAccessNav";
 import CotizadorRapido from "../components/cotizaciones/CotizadorRapido";
-import { FiEye, FiSlash, FiDollarSign, FiEdit2, FiCamera, FiFileText, FiBookOpen, FiPrinter, FiMessageCircle, FiRepeat } from "react-icons/fi";
+import { FiEye, FiSlash, FiDollarSign, FiEdit2, FiCamera, FiFileText, FiBookOpen, FiPrinter, FiMessageCircle, FiRepeat, FiUserCheck } from "react-icons/fi";
 import { authFetch } from "../utils/apiClient";
 import { puedeAnularEliminar } from "../config/recepcionPermisos";
+import { asignarMedicoServicioFlujo, puedeAsignarMedicoServicio } from "../utils/asignarMedicoServicio";
 import { BASE_URL } from "../config/config";
 import { evaluarRegistroPaciente, textoMotivosRegistroIncompleto } from "../utils/pacienteRegistroEstado";
 
@@ -774,7 +775,7 @@ function badgeMetodoPago(row) {
 
 // ─── Fila de cotización memoizada ──────────────────────────────────────────────
 // Solo re-renderiza cuando cambian los datos de la fila o los callbacks
-const CotizacionRow = memo(function CotizacionRow({ row, canAnular, onCobrar, onAnular, onNavigate, onPrintTicket, onSendWhatsApp, onToggleAnticipado, onQuitarLabUrgente, onMigrarPlan, badgeEstado, labelEstado, anticipadoInfo, canAutorizarAnticipado, correlativoFechaAtencion, correlativosServicios, eventosAgenda, relacionSolicitud }) {
+const CotizacionRow = memo(function CotizacionRow({ row, canAnular, onCobrar, onAnular, onNavigate, onPrintTicket, onSendWhatsApp, onToggleAnticipado, onQuitarLabUrgente, onMigrarPlan, onAsignarMedico, canAsignarMedico, badgeEstado, labelEstado, anticipadoInfo, canAutorizarAnticipado, correlativoFechaAtencion, correlativosServicios, eventosAgenda, relacionSolicitud }) {
   const hcProximaProgramada = useMemo(() => esCotizacionHcProximaProgramada(row), [row]);
   const saldoOperativo = useMemo(() => (
     Number.isFinite(Number(row?.saldo_pendiente_operativo))
@@ -1359,6 +1360,16 @@ const CotizacionRow = memo(function CotizacionRow({ row, canAnular, onCobrar, on
               <span className="text-sm font-bold">⚡</span>
             </button>
           )}
+          {canAsignarMedico && estadoRow !== "anulada" && (servicios.some((s) => ["ecografia", "rayosx", "tomografia", "procedimiento"].includes(s))) && (
+            <button
+              onClick={() => onAsignarMedico(row)}
+              className={`${ACTION_BTN_BASE} bg-teal-100 text-teal-700 border-teal-200 hover:bg-teal-200`}
+              title="Asignar / cambiar médico del servicio"
+              aria-label="Asignar médico"
+            >
+              <FiUserCheck className="text-sm" />
+            </button>
+          )}
           {estadoRow !== "anulada" && (
             <button
               onClick={() => onMigrarPlan(row)}
@@ -1434,6 +1445,7 @@ const CotizacionRow = memo(function CotizacionRow({ row, canAnular, onCobrar, on
 
 export default function CotizacionesPage({ usuario }) {
   const puedeAnular = puedeAnularEliminar(usuario);
+  const puedeAsignarMedico = puedeAsignarMedicoServicio(usuario);
   const navigate = useNavigate();
   const location = useLocation();
   const autoAnularRef = useRef(false);
@@ -2411,6 +2423,55 @@ export default function CotizacionesPage({ usuario }) {
     }
   }, [cargar]);
 
+  // Asigna / reasigna el médico de un servicio de imagen o procedimiento (detalle + agenda + orden + informe + honorarios).
+  const asignarMedicoCotizacion = useCallback(async (row) => {
+    try {
+      const cotizacionId = Number(row?.id || 0);
+      if (cotizacionId <= 0) return;
+      const res = await authFetch(`api_cotizaciones.php?cotizacion_id=${cotizacionId}&_t=${Date.now()}`, { cache: "no-store" });
+      const data = await res.json();
+      const detalles = (Array.isArray(data?.cotizacion?.detalles) ? data.cotizacion.detalles : []).filter((d) => {
+        const tipo = normalizarServicioTipo(d?.servicio_tipo);
+        return ["ecografia", "rayosx", "tomografia", "procedimiento"].includes(tipo)
+          && String(d?.estado_item || "").toLowerCase() !== "eliminado";
+      });
+      if (detalles.length === 0) {
+        Swal.fire("Sin servicios asignables", "Esta atención no tiene ecografías, rayos X, tomografías ni procedimientos.", "info");
+        return;
+      }
+
+      let detalle = detalles[0];
+      if (detalles.length > 1) {
+        const opciones = {};
+        detalles.forEach((d) => {
+          const medico = String(d?.medico_nombre_completo || "").trim() || "sin médico";
+          opciones[String(d.id)] = `${String(d?.descripcion || "Servicio").slice(0, 60)} — ${medico}`;
+        });
+        const elegido = await Swal.fire({
+          title: "¿A qué servicio?",
+          input: "select",
+          inputOptions: opciones,
+          inputPlaceholder: "Seleccionar servicio…",
+          inputValidator: (v) => (v ? undefined : "Selecciona un servicio"),
+          showCancelButton: true,
+          confirmButtonText: "Continuar",
+          cancelButtonText: "Cancelar",
+        });
+        if (!elegido.isConfirmed) return;
+        detalle = detalles.find((d) => String(d.id) === String(elegido.value)) || detalles[0];
+      }
+
+      const r = await asignarMedicoServicioFlujo({
+        cotizacionDetalleId: Number(detalle.id),
+        medicoActualId: Number(detalle.medico_id || 0),
+        servicio: String(detalle.descripcion || ""),
+      });
+      if (r) cargar();
+    } catch (err) {
+      Swal.fire("Error", err?.message || "No se pudo asignar el médico", "error");
+    }
+  }, [cargar]);
+
   const migrarPlanCotizacion = useCallback((cotizacion) => {
     const pacienteId = Number(cotizacion?.paciente_id || 0);
     const nombre = String(cotizacion?.nombre || "").trim();
@@ -2996,6 +3057,8 @@ export default function CotizacionesPage({ usuario }) {
                     onToggleAnticipado={toggleAnticipado}
                     onQuitarLabUrgente={quitarLabUrgente}
                     onMigrarPlan={migrarPlanCotizacion}
+                    onAsignarMedico={asignarMedicoCotizacion}
+                    canAsignarMedico={puedeAsignarMedico}
                     badgeEstado={badgeEstado}
                     labelEstado={labelEstado}
                     anticipadoInfo={anticipadoByCotizacion[String(row.id)] || anticipadoByCotizacion[row.id] || null}

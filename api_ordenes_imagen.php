@@ -2275,6 +2275,10 @@ if ($method === 'GET') {
                                 WHERE a.cotizacion_id = oi.cotizacion_id
                                     AND a.medico_id = $medico_id
                         AND {$agendaTipoMatchExpr}
+                        AND (
+                            oi.indicaciones NOT LIKE '%Detalle #%'
+                            OR a.cotizacion_detalle_id = CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(oi.indicaciones, 'Detalle #', -1), ' ', 1) AS UNSIGNED)
+                        )
                         )
                             ) $wheresTipo $whereCotizacionVigente $whereEstadoPanel $wherePagoPanel $whereSemaforoPanel $whereFechaPanel $whereBusquedaPanel";
         $res = $conn->query("SELECT oi.* FROM ordenes_imagen oi WHERE $whereMedico ORDER BY DATE({$fechaOperativaExpr}) DESC, oi.fecha DESC");

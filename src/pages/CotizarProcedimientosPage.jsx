@@ -31,7 +31,7 @@ export default function CotizarProcedimientosPage() {
   const [cotizacionDetallesOriginales, setCotizacionDetallesOriginales] = useState([]);
   const [programacionConsultaCotizacion, setProgramacionConsultaCotizacion] = useState(null); // {consultaId, fecha, hora}
   const [medicos, setMedicos] = useState([]);
-  const { tarifas: procedimientos, elegirMedico, faltaMedico } = useMedicoPorTarifaGeneral(procedimientosBase, cotizacionDetallesOriginales, "procedimientos");
+  const { tarifas: procedimientos, elegirMedico } = useMedicoPorTarifaGeneral(procedimientosBase, cotizacionDetallesOriginales, "procedimientos");
   const [programacionPorProcedimiento, setProgramacionPorProcedimiento] = useState({});
   const [manualProgramacionByProcedimiento, setManualProgramacionByProcedimiento] = useState({});
   const [agendaProgramacionModo, setAgendaProgramacionModo] = useState(() => getCachedAgendaProgramacionModo());
@@ -932,7 +932,7 @@ export default function CotizarProcedimientosPage() {
                             </span>
                           );
                         })()}
-                        <SelectorMedicoTarifaGeneral tarifa={proc} medicos={medicos} onChange={elegirMedico} />
+                        <SelectorMedicoTarifaGeneral tarifa={proc} medicos={medicos} onChange={elegirMedico} opcional />
                       </div>
                       <div className="min-w-[110px] text-right">
                         <div className="font-bold text-green-700 text-lg leading-none">S/ {Number(proc.precio_particular || 0).toFixed(2)}</div>
@@ -954,7 +954,7 @@ export default function CotizarProcedimientosPage() {
                         </>
                       ) : (
                         <button
-                          onClick={() => { if (faltaMedico(proc)) { Swal.fire('Selecciona el médico', 'Esta tarifa es general: elige el médico que atenderá el servicio antes de agregarlo.', 'info'); return; } agregarSeleccion(proc.id); }}
+                          onClick={() => agregarSeleccion(proc.id)}
                           className="w-10 h-10 flex items-center justify-center rounded-full bg-green-100 hover:bg-green-200 text-green-700 text-xl shadow transition"
                           aria-label="Agregar"
                         >+</button>

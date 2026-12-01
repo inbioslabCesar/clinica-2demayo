@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { FiX, FiDownload, FiSave, FiLoader } from 'react-icons/fi';
 import Swal from 'sweetalert2';
 import { authFetch, resolveAppUrl } from '../../utils/apiClient';
+import useUsuarioLogueado from '../../hooks/useUsuarioLogueado';
+import { asignarMedicoServicioFlujo, puedeAsignarMedicoServicio } from '../../utils/asignarMedicoServicio';
 
 const PLANTILLAS_CACHE_TTL_MS = 5 * 60 * 1000;
 let plantillasCache = {
@@ -356,6 +358,8 @@ export default function ModalInformeImagenologia({
   const [tituloEditadoManual, setTituloEditadoManual] = useState(false);
   const [medicosFirmantes, setMedicosFirmantes] = useState([]);
   const [medicoSel, setMedicoSel] = useState('');
+  const usuarioSesion = useUsuarioLogueado();
+  const puedeAsignarMedico = puedeAsignarMedicoServicio(usuarioSesion);
   const draftTimerRef = useRef(null);
   const medicoMostrado = [informe?.medico_nombre, informe?.medico_apellido].filter(Boolean).join(' ') || medicoNombre;
   const medicoSelInfo = medicosFirmantes.find((m) => String(m.id) === String(medicoSel)) || null;
@@ -511,6 +515,24 @@ export default function ModalInformeImagenologia({
     }));
   }, []);
 
+  // Reasigna el médico del servicio completo (Atenciones, agenda, orden, informe y honorarios).
+  const handleAsignarMedico = useCallback(async () => {
+    const r = await asignarMedicoServicioFlujo({
+      ordenImagenId,
+      medicoActualId: Number(medicoSel) || 0,
+      servicio: titulo || tipoExamen || '',
+    });
+    if (!r) return;
+    setMedicoSel(String(r.medicoId));
+    setInforme((prev) => (prev ? {
+      ...prev,
+      medico_id: r.medicoId,
+      medico_nombre: r.medico?.nombre?.trim() || prev.medico_nombre,
+      medico_apellido: r.medico?.apellido?.trim() || prev.medico_apellido,
+    } : prev));
+    if (onSaved) onSaved({ refreshListado: true, informeId: informe?.id || null, estado });
+  }, [ordenImagenId, medicoSel, titulo, tipoExamen, onSaved, informe, estado]);
+
   // ─ Guardar informe ──────────────────────────────────────────────────────
   const handleGuardar = useCallback(async () => {
     if (!ordenImagenId) return;
@@ -525,7 +547,6 @@ export default function ModalInformeImagenologia({
           titulo: titulo || '',
           contenido_json: contenido,
           plantilla_json: plantillaSeleccionada,
-          medico_id: Number(medicoSel) || 0,
           estado
         })
       });
@@ -558,7 +579,7 @@ export default function ModalInformeImagenologia({
     } finally {
       setSaving(false);
     }
-  }, [ordenImagenId, titulo, contenido, plantillaSeleccionada, estado, medicoSel, onSaved]);
+  }, [ordenImagenId, titulo, contenido, plantillaSeleccionada, estado, onSaved]);
 
   // ─ Cambiar el estado del informe (sin generar PDF) ─────────────────────
   const handleCambiarEstado = useCallback(async (nuevoEstado) => {
@@ -577,7 +598,6 @@ export default function ModalInformeImagenologia({
           titulo: titulo || '',
           contenido_json: contenido,
           plantilla_json: plantillaSeleccionada,
-          medico_id: Number(medicoSel) || 0,
           estado: nuevoEstado
         })
       });
@@ -628,7 +648,6 @@ export default function ModalInformeImagenologia({
             titulo: titulo || '',
             contenido_json: contenido,
             plantilla_json: plantillaSeleccionada,
-            medico_id: Number(medicoSel) || 0,
             estado
           })
         });
@@ -731,18 +750,26 @@ export default function ModalInformeImagenologia({
               <div className="mb-6 grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium mb-1">Médico</label>
-                  <select
-                    value={medicoSel}
-                    onChange={(e) => { setMedicoSel(e.target.value); setDirty(true); }}
-                    className={`w-full px-3 py-2 bg-white rounded border ${medicoSel ? '' : 'border-amber-400 ring-1 ring-amber-300'}`}
-                  >
-                    <option value="">{medicoMostrado ? `${medicoMostrado} (actual)` : 'Seleccionar médico que firma…'}</option>
-                    {medicosFirmantes.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {`${m.nombre || ''} ${m.apellido || ''}`.trim()}{Number(m.tiene_firma) === 1 ? '' : ' (sin firma)'}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={medicoSelInfo ? `${medicoSelInfo.nombre || ''} ${medicoSelInfo.apellido || ''}`.trim() : (medicoMostrado || 'Sin médico asignado')}
+                      disabled
+                      className={`w-full px-3 py-2 bg-gray-100 rounded border ${medicoSel ? 'opacity-70' : 'border-amber-400 ring-1 ring-amber-300'}`}
+                    />
+                    {puedeAsignarMedico && (
+                      <button
+                        type="button"
+                        onClick={handleAsignarMedico}
+                        className="px-3 py-2 text-sm rounded border border-purple-300 text-purple-700 bg-white hover:bg-purple-50 whitespace-nowrap"
+                      >
+                        {medicoSel ? 'Cambiar' : 'Asignar'}
+                      </button>
+                    )}
+                  </div>
+                  {!medicoSel && !puedeAsignarMedico && (
+                    <p className="mt-1 text-xs text-amber-700">Este servicio no tiene médico. Pide a recepción o administración que lo asigne.</p>
+                  )}
                   {medicoSelInfo && Number(medicoSelInfo.tiene_firma) !== 1 && (
                     <p className="mt-1 text-xs text-amber-700">Este médico no tiene firma digital cargada: el PDF saldrá sin firma.</p>
                   )}

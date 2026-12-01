@@ -387,23 +387,8 @@ if ($method === 'POST') {
     $cotizacionId = (int)($orden['cotizacion_id'] ?? 0);
     $medicoResponsableId = resolver_medico_responsable_informe($mysqli, $orden);
 
-    // Médico que firma elegido en el modal (tarifa general: el médico se define al informar).
-    // Solo administrador o recepcionista con privilegio pueden reasignarlo; un médico firma su propia orden.
-    $medicoElegidoId = (int)($input['medico_id'] ?? 0);
-    $medicoReasignado = false;
-    if ($medicoElegidoId > 0 && $rol !== 'medico' && $medicoElegidoId !== $medicoResponsableId) {
-        $stmtMedElegido = $mysqli->prepare('SELECT id FROM medicos WHERE id = ? LIMIT 1');
-        if ($stmtMedElegido) {
-            $stmtMedElegido->bind_param('i', $medicoElegidoId);
-            $stmtMedElegido->execute();
-            $existeMedico = (bool)$stmtMedElegido->get_result()->fetch_assoc();
-            $stmtMedElegido->close();
-            if ($existeMedico) {
-                $medicoResponsableId = $medicoElegidoId;
-                $medicoReasignado = true;
-            }
-        }
-    }
+    // El médico del servicio se cambia SOLO con api_asignar_medico_servicio.php (actualiza detalle, agenda,
+    // orden, informe y honorarios a la vez). Aquí se respeta el que ya tiene la orden.
 
     if ($estado === 'completado' && $medicoResponsableId <= 0) {
         http_response_code(422);
@@ -411,7 +396,7 @@ if ($method === 'POST') {
         exit;
     }
 
-    if ($medicoResponsableId > 0 && ($medicoReasignado || (int)($orden['medico_id'] ?? 0) <= 0)) {
+    if ($medicoResponsableId > 0 && (int)($orden['medico_id'] ?? 0) <= 0) {
         $stmtSyncOrden = $mysqli->prepare('UPDATE ordenes_imagen SET medico_id = ? WHERE id = ?');
         if ($stmtSyncOrden) {
             $stmtSyncOrden->bind_param('ii', $medicoResponsableId, $ordenImagenId);
