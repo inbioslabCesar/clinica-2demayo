@@ -426,6 +426,100 @@ class ContextoClinicoPaciente {
         return $out;
     }
 
+    // ---------------- Precarga de antecedentes en una consulta nueva ----------------
+
+    /**
+     * Concepto de antecedente que se precarga para un campo de la HC: 'alergias', 'quirurgicos', 'comorbilidades' o ''.
+     * Se reconoce por el nombre de la clave (como en las alertas) y la clínica puede corregirlo con el mapa
+     * (alergia -> alergias, antecedente -> comorbilidades, ignorar -> no se precarga). Familiares, ginecológicos y los
+     * campos propios de la atención (motivo, enfermedad actual, examen físico...) nunca se precargan.
+     * @param array<string,string> $mapa
+     */
+    public static function categoriaPrecarga(string $clave, array $mapa = []): string {
+        $cfg = $mapa[$clave] ?? '';
+        if ($cfg === 'ignorar') return '';
+        if ($cfg === 'alergia') return 'alergias';
+        if ($cfg === 'antecedente') return 'comorbilidades';
+        $k = mb_strtolower($clave, 'UTF-8');
+        if (preg_match('/familiar|ginec|obst|menstru|gesta|fur\b/u', $k)) return '';
+        if (preg_match('/alerg/u', $k)) return 'alergias';
+        if (preg_match('/quirurg/u', $k)) return 'quirurgicos';
+        if (preg_match('/comorbilid|antecedentes?_?personales|patolog/u', $k)) return 'comorbilidades';
+        return '';
+    }
+
+    /** ¿El texto de la alerta fijada ya está dentro del texto del campo? (sin distinguir mayúsculas ni el prefijo "Alergia:") */
+    private static function textoYaIncluye(string $campo, string $alerta): bool {
+        $limpia = trim(preg_replace('/^alergia\s*:\s*/iu', '', trim($alerta)));
+        if ($limpia === '') return true;
+        return mb_stripos($campo, $limpia, 0, 'UTF-8') !== false;
+    }
+
+    /**
+     * Valores sugeridos para los campos de antecedentes de una consulta nueva.
+     * Por cada campo de la plantilla actual: el último valor no vacío de ese concepto en las HC previas del paciente
+     * (no de la consulta actual) y, en alergias y comorbilidades, las alertas fijadas vigentes que el texto aún no incluya.
+     * @param array<int,string> $claves claves de los campos de texto de la plantilla actual
+     * @return array<string,array{texto:string,fecha:?string,origen:string}> solo los campos con algo que sugerir
+     */
+    public static function precarga(\mysqli $conn, int $pacienteId, int $consultaActualId, array $claves): array {
+        $mapa = self::mapaClaves($conn);
+        $objetivo = [];
+        foreach ($claves as $c) {
+            $c = (string)$c;
+            if (!preg_match('/^[A-Za-z0-9_\-]{1,80}$/', $c)) continue;
+            $cat = self::categoriaPrecarga($c, $mapa);
+            if ($cat !== '') $objetivo[$c] = $cat;
+        }
+        if (!$objetivo) return [];
+
+        $stmt = $conn->prepare('SELECT h.datos, c.fecha, c.id AS consulta_id FROM historia_clinica h INNER JOIN consultas c ON c.id = h.consulta_id
+            WHERE c.paciente_id = ? AND c.id <> ? ORDER BY c.fecha DESC, c.hora DESC, h.id DESC LIMIT 25');
+        if (!$stmt) return [];
+        $stmt->bind_param('ii', $pacienteId, $consultaActualId);
+        $stmt->execute();
+        $hcs = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        $hcs = array_map(static fn($h) => ['datos' => self::json($h['datos']), 'fecha' => $h['fecha']], $hcs);
+
+        $fijadas = self::alertasFijadas($conn, $pacienteId);
+        $out = [];
+        foreach ($objetivo as $clave => $cat) {
+            $texto = ''; $fecha = null; $origen = '';
+            foreach ($hcs as $h) {
+                // Primero la misma clave; si no, otro campo del mismo concepto (otra plantilla / otra especialidad).
+                $candidatas = array_merge([$clave], array_keys($h['datos']));
+                foreach ($candidatas as $k) {
+                    $v = $h['datos'][$k] ?? null;
+                    if (!is_string($v) || trim($v) === '' || trim($v) === '-') continue;
+                    if (self::categoriaPrecarga((string)$k, $mapa) !== $cat) continue;
+                    $texto = trim($v); $fecha = $h['fecha']; $origen = 'hc';
+                    break 2;
+                }
+            }
+            $tipoAlerta = $cat === 'alergias' ? 'alergia' : ($cat === 'comorbilidades' ? 'enfermedad_cronica' : '');
+            if ($tipoAlerta !== '') {
+                $extras = [];
+                foreach ($fijadas as $a) {
+                    if ($a['tipo'] !== $tipoAlerta) continue;
+                    $t = trim(preg_replace('/^alergia\s*:\s*/iu', '', (string)$a['texto']));
+                    if ($t !== '' && !self::textoYaIncluye($texto, (string)$a['texto'])) $extras[] = $t;
+                    $fechaAlerta = substr((string)$a['creado_en'], 0, 10);
+                    if ($fecha === null && $t !== '') $fecha = $fechaAlerta;
+                }
+                if ($extras) {
+                    // "Niega" junto a una alergia fijada sería contradictorio: manda lo fijado.
+                    $texto = ($texto === '' || self::esNegacion($texto)) ? implode('; ', $extras) : $texto . '; ' . implode('; ', $extras);
+                    if ($origen === '') $origen = 'alertas';
+                }
+            }
+            if (trim($texto) !== '') {
+                $out[$clave] = ['texto' => mb_substr($texto, 0, 2000, 'UTF-8'), 'fecha' => $fecha ? substr((string)$fecha, 0, 10) : null, 'origen' => $origen ?: 'hc'];
+            }
+        }
+        return $out;
+    }
+
     /** Antecedentes y alergias detectados en las HC del paciente (la más reciente de cada campo gana). */
     public static function antecedentesDeHc(\mysqli $conn, int $pacienteId, int $limite = 8, ?array $mapa = null): array {
         $mapa = $mapa ?? self::mapaClaves($conn);

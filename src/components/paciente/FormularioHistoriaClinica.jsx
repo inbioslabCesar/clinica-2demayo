@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { rolCampoAlerta, alertaDesdeCampo } from "../hc/ContextoClinico/contextoClinicoUtils";
+import { rolCampoAlerta, alertaDesdeCampo, etiquetaPrecarga } from "../hc/ContextoClinico/contextoClinicoUtils";
 import { gestaExtraVisibleHasta, ordinalGestaExtra, siguienteGestaExtra } from "../../utils/gestasExtra";
 
 // Fields handled by dedicated sections elsewhere on the HC page — skip them here.
@@ -77,7 +77,7 @@ function formatFieldLabel(fieldKey, explicitLabel = "") {
     .join(" ");
 }
 
-export default function FormularioHistoriaClinica({ hc, setHc, templateSections = {}, readOnly = false, clavesAlerta = null, onFijarAlerta = null }) {
+export default function FormularioHistoriaClinica({ hc, setHc, templateSections = {}, readOnly = false, clavesAlerta = null, onFijarAlerta = null, precargados = null }) {
   // Campos de alergias/antecedentes ya fijados como alerta (clave + texto), para mostrar "Fijada".
   const [fijados, setFijados] = useState({});
   // Mayor gesta extra (G5, G6 ...) que el médico agregó con el botón, por sección.
@@ -190,6 +190,9 @@ export default function FormularioHistoriaClinica({ hc, setHc, templateSections 
                       setHc((current) => ({ ...current, [fieldKey]: e.target.value }))
                     }
                   />
+                )}
+                {!readOnly && etiquetaPrecarga(precargados, fieldKey, hc?.[fieldKey]) && (
+                  <span className="mt-1 block text-[11px] text-slate-500">{etiquetaPrecarga(precargados, fieldKey, hc?.[fieldKey])}</span>
                 )}
                 {!readOnly && typeof onFijarAlerta === "function" && (() => {
                   const rol = rolCampoAlerta(fieldKey, clavesAlerta);

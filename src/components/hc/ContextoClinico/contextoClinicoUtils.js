@@ -107,3 +107,56 @@ export function alertaDesdeCampo(rol, valor) {
   if (rol === "alergia") return { texto: `Alergia: ${texto}`.slice(0, 255), tipo: "alergia", severidad: "alta" };
   return { texto: texto.slice(0, 255), tipo: "enfermedad_cronica", severidad: "media" };
 }
+
+// ---------------- Precarga de antecedentes en una consulta nueva ----------------
+
+const SECCIONES_SIN_CAMPOS = new Set(["plan", "tratamiento", "receta"]);
+const CAMPOS_ESPECIALES = new Set(["tratamiento", "receta", "diagnosticos", "template"]);
+
+/** Claves de los campos de texto de la plantilla actual (las que el servidor evalúa para precargar). Máximo 60. */
+export function clavesTextoDePlantilla(sections) {
+  const claves = [];
+  for (const [seccion, campos] of Object.entries(sections || {})) {
+    if (SECCIONES_SIN_CAMPOS.has(seccion) || !campos || typeof campos !== "object" || Array.isArray(campos)) continue;
+    for (const [clave, meta] of Object.entries(campos)) {
+      if (CAMPOS_ESPECIALES.has(clave) || claves.includes(clave)) continue;
+      const tipo = String(meta?.type || "textarea").toLowerCase();
+      if (tipo === "text" || tipo === "textarea") claves.push(clave);
+    }
+  }
+  return claves.slice(0, 60);
+}
+
+/** ¿Corresponde precargar? Solo en una consulta sin HC guardada, sin borrador del médico y fuera de modo lectura. */
+export function debeAplicarPrecarga({ readOnly, hcGuardada, hayBorrador, yaIntentada }) {
+  return !readOnly && !hcGuardada && !hayBorrador && !yaIntentada;
+}
+
+const vacio = (v) => String(v ?? "").trim() === "";
+
+/**
+ * Pone los antecedentes sugeridos solo en los campos que siguen vacíos (nunca pisa lo que el médico escribió).
+ * @param {object} hc valores actuales de la HC
+ * @param {Record<string,{texto:string,fecha:?string}>} campos respuesta del servidor
+ * @returns {{hc:object, precargados:Record<string,{fecha:?string,valor:string}>}} hc es el mismo objeto si no hubo cambios
+ */
+export function aplicarPrecarga(hc, campos) {
+  const actual = hc && typeof hc === "object" ? hc : {};
+  const nuevo = { ...actual };
+  const precargados = {};
+  for (const [clave, info] of Object.entries(campos || {})) {
+    const texto = String(info?.texto ?? "").trim();
+    if (!texto || !vacio(actual[clave])) continue;
+    nuevo[clave] = texto;
+    precargados[clave] = { fecha: info?.fecha || null, valor: texto };
+  }
+  return { hc: Object.keys(precargados).length ? nuevo : actual, precargados };
+}
+
+/** Etiqueta "Precargado de ..." mientras el campo conserve exactamente el texto precargado; al modificarlo desaparece. */
+export function etiquetaPrecarga(precargados, clave, valorActual) {
+  const p = precargados?.[clave];
+  if (!p || String(valorActual ?? "").trim() !== p.valor) return "";
+  const f = fechaCorta(p.fecha);
+  return f ? `Precargado de la consulta del ${f} · revisa y edita` : "Precargado de consultas anteriores · revisa y edita";
+}

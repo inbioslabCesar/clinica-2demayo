@@ -22,6 +22,7 @@ import { textoProtocoloTalCual } from "../utils/aplicarProtocoloRecomendaciones"
 import { formatColegiatura, formatProfesionalName } from "../utils/profesionalDisplay";
 import ReevaluacionHcCard from "../components/reevaluacion/ReevaluacionHcCard";
 import ContextoClinicoPaciente from "../components/hc/ContextoClinico/ContextoClinicoPaciente";
+import { aplicarPrecarga, clavesTextoDePlantilla, debeAplicarPrecarga } from "../components/hc/ContextoClinico/contextoClinicoUtils";
 import { DEFAULT_REEVALUACION, buildReevaluacionForm, formatReevaluacionCuando } from "../utils/reevaluacion";
 
 const hcTemplateFlag = String(import.meta.env.VITE_HC_TEMPLATE_ENGINE_READ || "").toLowerCase();
@@ -731,6 +732,12 @@ function HistoriaClinicaPage() {
   const [paciente, setPaciente] = useState(null);
   const [triaje, setTriaje] = useState(null);
   const [clavesAlerta, setClavesAlerta] = useState({});
+  // Precarga de antecedentes (alergias, quirúrgicos, comorbilidades) desde consultas previas del paciente.
+  const [precargados, setPrecargados] = useState({});
+  const hcGuardadaRef = useRef(false);
+  const borradorRef = useRef(false);
+  const precargaIntentadaRef = useRef('');
+  const serverSnapshotRef = useRef('');
   const [ctxRefresco, setCtxRefresco] = useState(0);
   const [triajeMeta, setTriajeMeta] = useState(null);
   const [triajeEditando, setTriajeEditando] = useState(false);
@@ -860,16 +867,22 @@ function HistoriaClinicaPage() {
     () => buildHcSnapshot({ hc, diagnosticos }),
     [hc, diagnosticos]
   );
+  serverSnapshotRef.current = serverSnapshot;
 
   useEffect(() => {
     if (!consultaId) return;
     const templateQuery = HC_TEMPLATE_ENGINE_READ ? '&include_template=1' : '';
     setDraftHydrated(false);
+    hcGuardadaRef.current = false;
+    borradorRef.current = false;
+    precargaIntentadaRef.current = '';
+    setPrecargados({});
     authFetch(`api_historia_clinica.php?consulta_id=${consultaId}${templateQuery}`, {
       cache: 'no-store',
     })
       .then((res) => res.json())
       .then((data) => {
+        hcGuardadaRef.current = Boolean(data?.success && data?.datos);
         let fromApiHc = normalizeHistoriaData(data.success && data.datos ? data.datos : {});
         if (!readOnly) {
           fromApiHc = enforceManualProximaSelection(fromApiHc);
@@ -934,6 +947,7 @@ function HistoriaClinicaPage() {
                 }
                 const draftSnapshot = buildHcSnapshot(draftModel);
                 if (draftSnapshot && draftSnapshot !== apiSnapshot) {
+                  borradorRef.current = true;
                   setHc(normalizeHistoriaData(draftModel.hc || {}));
                   setDiagnosticos(Array.isArray(draftModel.diagnosticos) ? draftModel.diagnosticos : []);
                 } else if (draftSnapshot === apiSnapshot) {
@@ -956,6 +970,41 @@ function HistoriaClinicaPage() {
         setDraftHydrated(true);
       });
   }, [consultaId, draftKey, readOnly]);
+
+  // Precarga única de antecedentes al abrir una consulta sin HC guardada y sin borrador. No queda como "cambio sin guardar"
+  // si el médico no tocó nada, y nunca pisa un campo que ya tenga texto.
+  useEffect(() => {
+    if (!draftHydrated || !consultaId) return;
+    const sections = hcTemplateMeta?.sections;
+    if (!sections || Object.keys(sections).length === 0) return;
+    if (!debeAplicarPrecarga({
+      readOnly,
+      hcGuardada: hcGuardadaRef.current,
+      hayBorrador: borradorRef.current,
+      yaIntentada: precargaIntentadaRef.current === String(consultaId),
+    })) return;
+    const pid = Number(pacienteId || consultaActual?.paciente_id || 0);
+    const claves = clavesTextoDePlantilla(sections);
+    if (pid <= 0 || claves.length === 0) return;
+    precargaIntentadaRef.current = String(consultaId);
+    let cancelado = false;
+    authFetch(`api_contexto_clinico.php?accion=precarga&paciente_id=${pid}&consulta_id=${Number(consultaId)}&claves=${encodeURIComponent(claves.join(','))}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelado || !data?.success) return;
+        const actual = hcRef.current || {};
+        const antes = buildHcSnapshot({ hc: actual, diagnosticos: diagnosticosRef.current });
+        const sinTocar = antes === serverSnapshotRef.current;
+        const resultado = aplicarPrecarga(actual, data.campos);
+        if (Object.keys(resultado.precargados).length === 0) return;
+        setHc(resultado.hc);
+        setPrecargados(resultado.precargados);
+        // Si el médico aún no había tocado nada, la precarga cuenta como estado base (no pide "guardar cambios").
+        if (sinTocar) setServerSnapshot(buildHcSnapshot({ hc: resultado.hc, diagnosticos: diagnosticosRef.current }));
+      })
+      .catch(() => {});
+    return () => { cancelado = true; };
+  }, [draftHydrated, hcTemplateMeta, consultaId, pacienteId, consultaActual?.paciente_id, readOnly]);
 
   useEffect(() => {
     if (readOnly || !draftHydrated || !draftKey) return;
@@ -3449,6 +3498,7 @@ function HistoriaClinicaPage() {
               readOnly={readOnly}
               clavesAlerta={clavesAlerta}
               onFijarAlerta={fijarAlertaDesdeHc}
+              precargados={precargados}
             />
           </div>
           {/* Laboratorio y Apoyo Diagnóstico */}

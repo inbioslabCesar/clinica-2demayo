@@ -2745,6 +2745,92 @@ prueba('contexto clínico: la clínica corrige qué campos de la HC son alergias
     iguales('', ContextoClinicoPaciente::rolAutomatico('enfermedad_actual'), 'la enfermedad actual no es un antecedente');
 });
 
+prueba('precarga de antecedentes: categoría por concepto (familiares y ginecológicos fuera) y mapa de la clínica', function () {
+    $c = fn($k, $m = []) => ContextoClinicoPaciente::categoriaPrecarga($k, $m);
+    foreach (['alergias', 'antecedentes_alergicos'] as $k) iguales('alergias', $c($k), $k);
+    foreach (['quirurgicos', 'antecedente_quirurgico', 'antecedentes_quirurgicos'] as $k) iguales('quirurgicos', $c($k), $k);
+    foreach (['comorbilidades', 'antecedentes_personales'] as $k) iguales('comorbilidades', $c($k), $k);
+    foreach (['antecedentes_familiares', 'antecedentes_ginecologicos', 'fur', 'gestas_total', 'g_obst', 'motivo_de_consulta', 'enfermedad_actual', 'examen_fisico', 'relato', 'receta'] as $k) iguales('', $c($k), "no se precarga $k");
+    iguales('alergias', $c('nota_rara', ['nota_rara' => 'alergia']), 'configurado como alergia');
+    iguales('comorbilidades', $c('otros', ['otros' => 'antecedente']));
+    iguales('', $c('alergias', ['alergias' => 'ignorar']), 'la clínica puede excluirlo');
+});
+
+prueba('precarga de antecedentes (BD): último valor del concepto entre plantillas, alertas fijadas sin duplicar, nunca la consulta actual ni campos de la atención', function () {
+    global $mysqli;
+    $m = (int)($mysqli->query('SELECT id FROM medicos ORDER BY id LIMIT 1')->fetch_assoc()['id'] ?? 0);
+    verdadero($m > 0, 'se necesita un médico');
+    $dni = 'T9999972';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('PRECARGA', 'PHPTEST', 'HCPREPHP1', '$dni', 'F')");
+    $pid = (int)$mysqli->insert_id;
+    $cons = [];
+    try {
+        foreach (['2026-01-10', '2026-06-20', '2026-12-01'] as $f) {
+            $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pid, $m, '$f', '09:00:00', 'completada')");
+            $cons[] = (int)$mysqli->insert_id;
+        }
+        $hc = function ($cid, array $d) use ($mysqli, $pid) {
+            $j = $mysqli->real_escape_string(json_encode($d, JSON_UNESCAPED_UNICODE));
+            $mysqli->query("INSERT INTO historia_clinica (consulta_id, paciente_id, datos) VALUES ($cid, $pid, '$j')");
+        };
+        $hc($cons[0], ['antecedentes_alergicos' => 'Penicilina', 'antecedentes_quirurgicos' => 'Cesárea 2019', 'comorbilidades' => 'HTA', 'motivo' => 'dolor viejo', 'antecedentes_familiares' => 'Madre diabética']);
+        $hc($cons[1], ['alergias' => '', 'antecedentes_personales' => 'HTA, Diabetes tipo 2', 'quirurgicos' => '  ', 'motivo' => 'control']);
+        $hc($cons[2], ['comorbilidades' => 'ESTO ES DE LA CONSULTA ACTUAL']); // la consulta que se está abriendo: no es fuente
+        $claves = ['alergias', 'quirurgicos', 'comorbilidades', 'motivo', 'antecedentes_familiares', 'enfermedad_actual', 'clave inválida!'];
+
+        $r = ContextoClinicoPaciente::precarga($mysqli, $pid, $cons[2], $claves);
+        iguales(['alergias', 'quirurgicos', 'comorbilidades'], array_keys($r), 'solo los tres conceptos; motivo, familiares y enfermedad actual no');
+        iguales('Penicilina', $r['alergias']['texto'], 'alergia: la HC más reciente tiene el campo vacío, se toma la anterior no vacía (otra clave del mismo concepto)');
+        iguales('Cesárea 2019', $r['quirurgicos']['texto'], 'quirúrgicos: se salta el valor en blanco más reciente');
+        iguales('HTA, Diabetes tipo 2', $r['comorbilidades']['texto'], 'comorbilidades: otra plantilla (antecedentes_personales) más reciente');
+        iguales('2026-06-20', $r['comorbilidades']['fecha']);
+        iguales('2026-01-10', $r['alergias']['fecha']);
+        iguales('hc', $r['alergias']['origen']);
+
+        // Alertas fijadas: se agregan si el texto no las incluye; no se duplican; quirúrgicos no usa alertas
+        $actor = ['rol' => 'medico', 'admin' => false, 'medico_id' => $m, 'usuario_id' => 0, 'nombre' => 'Dr PHPTEST'];
+        ContextoClinicoPaciente::fijarAlerta($mysqli, $actor, $pid, ['texto' => 'Alergia: Sulfas', 'tipo' => 'alergia', 'severidad' => 'alta']);
+        ContextoClinicoPaciente::fijarAlerta($mysqli, $actor, $pid, ['texto' => 'Alergia: penicilina', 'tipo' => 'alergia', 'severidad' => 'alta']);
+        ContextoClinicoPaciente::fijarAlerta($mysqli, $actor, $pid, ['texto' => 'Asma', 'tipo' => 'enfermedad_cronica', 'severidad' => 'media']);
+        ContextoClinicoPaciente::fijarAlerta($mysqli, $actor, $pid, ['texto' => 'diabetes tipo 2', 'tipo' => 'enfermedad_cronica', 'severidad' => 'media']);
+        ContextoClinicoPaciente::fijarAlerta($mysqli, $actor, $pid, ['texto' => 'Cirugía X', 'tipo' => 'riesgo', 'severidad' => 'media']);
+        $r = ContextoClinicoPaciente::precarga($mysqli, $pid, $cons[2], $claves);
+        iguales('Penicilina; Sulfas', $r['alergias']['texto'], 'agrega Sulfas y no repite penicilina (ya incluida)');
+        iguales('HTA, Diabetes tipo 2; Asma', $r['comorbilidades']['texto'], 'agrega Asma y no repite diabetes');
+        iguales('Cesárea 2019', $r['quirurgicos']['texto'], 'quirúrgicos no se mezcla con alertas');
+
+        // Un paciente sin HC previas: solo las alertas fijadas
+        $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('PRECARGA2', 'PHPTEST', 'HCPREPHP2', 'T9999973', 'M')");
+        $pid2 = (int)$mysqli->insert_id;
+        try {
+            $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pid2, $m, '2026-12-02', '09:00:00', 'pendiente')");
+            $c2 = (int)$mysqli->insert_id;
+            iguales([], ContextoClinicoPaciente::precarga($mysqli, $pid2, $c2, $claves), 'paciente sin nada previo: no hay precarga');
+            ContextoClinicoPaciente::fijarAlerta($mysqli, $actor, $pid2, ['texto' => 'Alergia: Látex', 'tipo' => 'alergia', 'severidad' => 'alta']);
+            $r2 = ContextoClinicoPaciente::precarga($mysqli, $pid2, $c2, $claves);
+            iguales(['alergias'], array_keys($r2));
+            iguales(['Látex', 'alertas'], [$r2['alergias']['texto'], $r2['alergias']['origen']]);
+            // "Niega" en la HC anterior + alergia fijada: manda lo fijado
+            $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pid2, $m, '2026-11-01', '09:00:00', 'completada')");
+            $cPrev = (int)$mysqli->insert_id;
+            $j = $mysqli->real_escape_string(json_encode(['alergias' => 'Niega']));
+            $mysqli->query("INSERT INTO historia_clinica (consulta_id, paciente_id, datos) VALUES ($cPrev, $pid2, '$j')");
+            iguales('Látex', ContextoClinicoPaciente::precarga($mysqli, $pid2, $c2, $claves)['alergias']['texto'], '"Niega" no se junta con una alergia fijada');
+            $mysqli->query("DELETE FROM historia_clinica WHERE consulta_id = $cPrev");
+            $mysqli->query("DELETE FROM consultas WHERE paciente_id = $pid2");
+        } finally {
+            $mysqli->query("DELETE FROM paciente_alertas_clinicas WHERE paciente_id = $pid2");
+            $mysqli->query("DELETE FROM pacientes WHERE id = $pid2");
+        }
+        iguales([], ContextoClinicoPaciente::precarga($mysqli, 999999999, $cons[2], $claves), 'otro paciente: nada');
+    } finally {
+        $mysqli->query("DELETE FROM paciente_alertas_clinicas WHERE paciente_id = $pid");
+        if ($cons) { $in = implode(',', $cons); $mysqli->query("DELETE FROM historia_clinica WHERE consulta_id IN ($in)"); $mysqli->query("DELETE FROM consultas WHERE id IN ($in)"); }
+        $mysqli->query("DELETE FROM pacientes WHERE id = $pid");
+    }
+}, true);
+
 prueba('contexto clínico (BD): historial transversal por paciente (otro médico, otra fecha), alertas fijadas y resumen', function () {
     global $mysqli;
     $m = $mysqli->query('SELECT id FROM medicos ORDER BY id LIMIT 2')->fetch_all(MYSQLI_ASSOC);
