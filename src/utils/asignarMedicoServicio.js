@@ -1,6 +1,22 @@
 import Swal from "sweetalert2";
 import { authFetch } from "./apiClient";
 
+// Los diálogos deben quedar por encima de modales con z-index alto (p. ej. el modal del informe de imagenología).
+function fire(config, texto, icono) {
+  const base = typeof config === "string" ? { title: config, text: texto, icon: icono } : config;
+  return Swal.fire({
+    ...base,
+    target: document.body,
+    didOpen: (...args) => {
+      const popup = Swal.getPopup();
+      if (popup) popup.style.zIndex = "100000";
+      const container = Swal.getContainer();
+      if (container) container.style.zIndex = "100000";
+      if (typeof base.didOpen === "function") base.didOpen(...args);
+    },
+  });
+}
+
 /** true si el usuario puede asignar/reasignar el médico de un servicio cotizado. */
 export function puedeAsignarMedicoServicio(usuario) {
   if (!usuario) return false;
@@ -41,7 +57,7 @@ export async function asignarMedicoServicioFlujo({ ordenImagenId = 0, cotizacion
     medicos = [];
   }
   if (medicos.length === 0) {
-    await Swal.fire("Sin médicos", "No se pudo cargar la lista de médicos.", "error");
+    await fire("Sin médicos", "No se pudo cargar la lista de médicos.", "error");
     return null;
   }
 
@@ -50,7 +66,7 @@ export async function asignarMedicoServicioFlujo({ ordenImagenId = 0, cotizacion
     opciones[String(m.id)] = nombreMedico(m) + (Number(m.tiene_firma) === 1 ? "" : " (sin firma)");
   });
 
-  const elegido = await Swal.fire({
+  const elegido = await fire({
     title: "Asignar médico al servicio",
     text: servicio || undefined,
     input: "select",
@@ -76,7 +92,7 @@ export async function asignarMedicoServicioFlujo({ ordenImagenId = 0, cotizacion
     });
 
     if (status === 409 && data?.codigo === "confirmar_firma") {
-      const ok = await Swal.fire({
+      const ok = await fire({
         title: "Informe completado",
         text: data.error,
         icon: "warning",
@@ -90,13 +106,13 @@ export async function asignarMedicoServicioFlujo({ ordenImagenId = 0, cotizacion
     }
 
     if (!data?.success) {
-      await Swal.fire("No se pudo asignar", data?.error || "Error al asignar el médico", "error");
+      await fire("No se pudo asignar", data?.error || "Error al asignar el médico", "error");
       return null;
     }
 
     const medico = medicos.find((m) => Number(m.id) === medicoId) || null;
     const avisos = Array.isArray(data.advertencias) ? data.advertencias : [];
-    await Swal.fire({
+    await fire({
       title: "Médico asignado",
       icon: avisos.length ? "warning" : "success",
       html: avisos.length
