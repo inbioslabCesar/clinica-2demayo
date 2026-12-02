@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/LogoParaPdf.php';
 
 // Obtener configuración de la clínica
 $config_sql = "SELECT * FROM configuracion_clinica LIMIT 1";
@@ -877,7 +878,7 @@ foreach ($logo_paths as $logo_path) {
     elseif ($logo_ext === 'jpg' || $logo_ext === 'jpeg') $logo_mime = 'image/jpeg';
     elseif ($logo_ext === 'png') $logo_mime = 'image/png';
     $logo_html_header = '<div style="display:block;width:' . $logo_size_pdf . 'px;text-align:center;margin:0;">'
-        . '<img src="data:' . $logo_mime . ';base64,' . $logo_data . '" alt="Logo" style="max-height:' . $logo_max_height . 'px;max-width:' . $logo_size_pdf . 'px;display:block;margin:0 auto;">'
+        . '<img src="' . ($logo_ext === 'svg' ? LogoParaPdf::paraPdf('data:image/svg+xml;base64,' . $logo_data) : 'data:' . $logo_mime . ';base64,' . $logo_data) . '" alt="Logo" style="max-height:' . $logo_max_height . 'px;max-width:' . $logo_size_pdf . 'px;display:block;margin:0 auto;">'
         . '</div>';
     break;
 }

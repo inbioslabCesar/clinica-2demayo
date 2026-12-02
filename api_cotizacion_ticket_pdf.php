@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/vendor/autoload.php';
+require_once __DIR__ . '/modules/LogoParaPdf.php';
 
 use Mpdf\Mpdf;
 
@@ -372,7 +373,7 @@ if (table_exists_local($conn, 'configuracion_clinica')) {
     }
 }
 
-$logoSrc = resolve_logo_src((string)($brand['logo_url'] ?? ''));
+$logoSrc = LogoParaPdf::paraPdf(resolve_logo_src((string)($brand['logo_url'] ?? '')), __DIR__);
 $nombreClinica = strtoupper(trim((string)($brand['nombre_clinica'] ?? 'MI CLINICA')));
 
 $usuarioRolFmt = format_role($cot['usuario_rol'] ?? '');
