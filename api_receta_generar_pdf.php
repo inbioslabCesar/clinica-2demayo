@@ -3,6 +3,7 @@ require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/auth_check.php';
 require_once __DIR__ . '/vendor/autoload.php';
+require_once __DIR__ . '/modules/LogoParaPdf.php';
 
 use Mpdf\Mpdf;
 use Mpdf\Output\Destination;
@@ -223,7 +224,7 @@ $nombreClinica = receta_to_text($config['nombre_clinica'] ?? 'Mi Clinica');
 $rucClinica = receta_to_text($config['ruc'] ?? '-');
 $dirClinica = receta_to_text($config['direccion'] ?? '-');
 $telClinica = receta_to_text($config['telefono'] ?? '-');
-$logoSrc = receta_resolver_logo_src($config['logo_url'] ?? '');
+$logoSrc = LogoParaPdf::paraPdf(receta_resolver_logo_src($config['logo_url'] ?? ''), __DIR__);
 
 $medicoNombre = trim(receta_to_text($medicoInfo['abreviatura_profesional'] ?? '') . ' ' . receta_to_text(($medicoInfo['nombre'] ?? '') . ' ' . ($medicoInfo['apellido'] ?? '')));
 if ($medicoNombre === '') {

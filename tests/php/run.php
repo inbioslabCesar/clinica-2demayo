@@ -2923,6 +2923,59 @@ prueba('contexto clínico (BD): historial transversal por paciente (otro médico
     }
 }, true);
 
+require_once $root . '/modules/LogoParaPdf.php';
+
+prueba('logo para PDF: un SVG con máscara (mPDF la ignora y sale fondo negro) se convierte a PNG con fondo blanco; el resto no se toca', function () {
+    $png = function (int $w, int $h, callable $color): string {
+        $im = imagecreatetruecolor($w, $h);
+        for ($y = 0; $y < $h; $y++) for ($x = 0; $x < $w; $x++) imagesetpixel($im, $x, $y, $color($x, $y));
+        ob_start(); imagepng($im); return (string)ob_get_clean();
+    };
+    $b64 = fn(string $bin) => base64_encode($bin);
+    // Imagen a color: azul. Máscara: mitad izquierda blanca (visible), mitad derecha negra (transparente).
+    $colorPng = $png(20, 10, fn($x, $y) => 0x0000FF);
+    $mascaraPng = $png(20, 10, fn($x, $y) => $x < 10 ? 0xFFFFFF : 0x000000);
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="10"><defs><mask id="m"><g filter="url(#f)"><image xlink:href="data:image/png;base64,' . $b64($mascaraPng) . '" width="20" height="10"/></g></mask></defs><g mask="url(#m)"><image xlink:href="data:image/png;base64,' . $b64($colorPng) . '" width="20" height="10"/></g></svg>';
+
+    $salida = LogoParaPdf::svgConMascaraAPng($svg);
+    verdadero($salida !== null, 'convierte el SVG con máscara');
+    $im = imagecreatefromstring($salida);
+    iguales([20, 10], [imagesx($im), imagesy($im)]);
+    iguales(0x0000FF, imagecolorat($im, 3, 5) & 0xFFFFFF, 'donde la máscara es blanca se ve el color del logo');
+    iguales(0xFFFFFF, imagecolorat($im, 15, 5) & 0xFFFFFF, 'donde la máscara es negra queda blanco (no negro)');
+
+    // data URI y archivo
+    $uri = LogoParaPdf::paraPdf('data:image/svg+xml;base64,' . $b64($svg));
+    verdadero(strpos($uri, 'data:image/png;base64,') === 0, 'un data URI SVG con máscara sale como PNG');
+    $dir = sys_get_temp_dir() . '/phptest_logo_' . getmypid();
+    @mkdir($dir);
+    file_put_contents($dir . '/logo.svg', $svg);
+    try {
+        verdadero(strpos(LogoParaPdf::paraPdf('logo.svg', $dir), 'data:image/png;base64,') === 0, 'ruta relativa a una carpeta base');
+        verdadero(strpos(LogoParaPdf::paraPdf('file://' . str_replace('\\', '/', $dir) . '/logo.svg'), 'data:image/png;base64,') === 0 || strpos(LogoParaPdf::paraPdf('file:///' . str_replace('\\', '/', $dir) . '/logo.svg'), 'data:image/png;base64,') === 0, 'ruta file://');
+        file_put_contents($dir . '/plano.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle cx="5" cy="5" r="4" fill="red"/></svg>');
+        iguales('plano.svg', LogoParaPdf::paraPdf('plano.svg', $dir), 'un SVG normal (sin máscara) no se toca');
+    } finally {
+        @unlink($dir . '/logo.svg'); @unlink($dir . '/plano.svg'); @rmdir($dir);
+    }
+    iguales('uploads/logo.png', LogoParaPdf::paraPdf('uploads/logo.png', __DIR__), 'PNG/JPG no se tocan');
+    iguales('https://x.com/logo.svg', LogoParaPdf::paraPdf('https://x.com/logo.svg'), 'direcciones web no se tocan');
+    iguales('', LogoParaPdf::paraPdf(''), 'vacío');
+    iguales('uploads/no_existe.svg', LogoParaPdf::paraPdf('uploads/no_existe.svg', __DIR__), 'archivo inexistente');
+    iguales(null, LogoParaPdf::svgConMascaraAPng('<svg><mask id="m"></mask></svg>'), 'máscara sin imágenes');
+    $distinto = str_replace($b64($colorPng), $b64($png(8, 8, fn($x, $y) => 0x00FF00)), $svg);
+    iguales(null, LogoParaPdf::svgConMascaraAPng($distinto), 'imagen y máscara de distinto tamaño: no se toca');
+
+    // mPDF acepta el resultado y lo dibuja
+    if (file_exists($GLOBALS['root'] . '/vendor/autoload.php')) {
+        require_once $GLOBALS['root'] . '/vendor/autoload.php';
+        $mpdf = new \Mpdf\Mpdf(['tempDir' => sys_get_temp_dir() . '/mpdf_phptest']);
+        $mpdf->WriteHTML('<p>Logo</p><img src="' . $uri . '" style="width:40px">');
+        $pdf = $mpdf->Output('', \Mpdf\Output\Destination::STRING_RETURN);
+        verdadero(strpos($pdf, '%PDF') === 0 && strpos($pdf, '/Image') !== false, 'mPDF genera el PDF con la imagen');
+    }
+});
+
 $bd = null;
 if ($conBd) {
     ob_start();

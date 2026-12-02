@@ -21,6 +21,7 @@ if (!$pdfInterno) {
 require_once __DIR__ . '/vendor/autoload.php';
 require_once __DIR__ . '/imagenologia_encoding.php';
 require_once __DIR__ . '/modules/EpisodioAtencionModule.php';
+require_once __DIR__ . '/modules/LogoParaPdf.php';
 
 use Mpdf\Mpdf;
 use Mpdf\Config\ConfigVariables;
@@ -100,7 +101,8 @@ if ($stmtConfig) {
         $email = trim((string)($configRow['email'] ?? ''));
         $ruc = trim((string)($configRow['ruc'] ?? ''));
         $website = trim((string)($configRow['website'] ?? ''));
-        $logoUrl = trim((string)($configRow['logo_url'] ?? ''));
+        // mPDF no aplica las máscaras de los SVG: sin esto el logo sale con fondo negro.
+        $logoUrl = LogoParaPdf::paraPdf(trim((string)($configRow['logo_url'] ?? '')), __DIR__);
     }
 }
 
@@ -446,7 +448,8 @@ function calcular_edad_pdf_imagenologia(array $informe): string {
 // ═══════════════════════════════════════════════════════════════════════════
 // 4. Construir HTML para PDF
 // ═══════════════════════════════════════════════════════════════════════════
-$pacienteNombre = trim((string)($informe['apellido'] ?? '') . ' ' . (string)($informe['nombre'] ?? ''));
+// Mismo orden que el resto del sistema (nombre + apellido): cada clínica registra los nombres a su manera y aquí no se reordenan.
+$pacienteNombre = trim((string)($informe['nombre'] ?? '') . ' ' . (string)($informe['apellido'] ?? ''));
 $medicoNombreBase = trim(((string)($informe['medico_nombre'] ?? '')) . ' ' . ((string)($informe['medico_apellido'] ?? '')));
 $abreviaturaProfesional = trim((string)($informe['abreviatura_profesional'] ?? ''));
 $medicoNombre = trim(($abreviaturaProfesional !== '' ? ($abreviaturaProfesional . ' ') : '') . $medicoNombreBase);
