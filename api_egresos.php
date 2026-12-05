@@ -62,6 +62,44 @@ function egresos_construir_update(PDO $pdo, array $valores, int $id): array
     return [$sql, $params];
 }
 
+function egreso_especial_no_gestionable(PDO $pdo, int $id): array
+{
+    $hasLiquidacionId = egresos_columna_existe($pdo, 'liquidacion_id');
+    $sql = 'SELECT tipo_egreso';
+    if ($hasLiquidacionId) {
+        $sql .= ', liquidacion_id';
+    }
+    $sql .= ' FROM egresos WHERE id = ? LIMIT 1';
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$id]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) {
+        return ['existe' => false, 'bloqueado' => false, 'motivo' => ''];
+    }
+
+    $tipo = strtolower(trim((string)($row['tipo_egreso'] ?? '')));
+    $liquidacionId = $hasLiquidacionId ? (int)($row['liquidacion_id'] ?? 0) : 0;
+    $esLaboratorioRef = $tipo === 'laboratorio' || $liquidacionId > 0;
+    if ($esLaboratorioRef) {
+        return [
+            'existe' => true,
+            'bloqueado' => true,
+            'motivo' => 'El pago de laboratorio de referencia se gestiona desde su módulo de liquidación y no puede editarse/eliminarse aquí.',
+        ];
+    }
+
+    if ($tipo === 'honorario_medico') {
+        return [
+            'existe' => true,
+            'bloqueado' => true,
+            'motivo' => 'Los honorarios médicos se gestionan desde su módulo y no pueden editarse/eliminarse aquí.',
+        ];
+    }
+
+    return ['existe' => true, 'bloqueado' => false, 'motivo' => ''];
+}
+
 function fecha_hoy_lima_egreso()
 {
     return date('Y-m-d');
@@ -253,11 +291,22 @@ if ($method === 'POST') {
 
 if ($method === 'DELETE') {
     parse_str($_SERVER['QUERY_STRING'], $params);
-    $id = $params['id'] ?? null;
-    if (!$id) {
+    $id = isset($params['id']) ? (int)$params['id'] : 0;
+    if ($id <= 0) {
         echo json_encode(["success" => false, "error" => "ID de egreso requerido"]);
         exit;
     }
+
+    $validacion = egreso_especial_no_gestionable($pdo, $id);
+    if (!$validacion['existe']) {
+        echo json_encode(["success" => false, "error" => "El egreso no existe o ya fue eliminado."]);
+        exit;
+    }
+    if (!empty($validacion['bloqueado'])) {
+        echo json_encode(["success" => false, "error" => $validacion['motivo']]);
+        exit;
+    }
+
     $stmt = $pdo->prepare("DELETE FROM egresos WHERE id = ?");
     $ok = $stmt->execute([$id]);
     if ($ok) {
@@ -272,11 +321,22 @@ if ($method === 'DELETE') {
 if ($method === 'PUT') {
     // Actualizar egreso existente
     parse_str($_SERVER['QUERY_STRING'], $params);
-    $id = $params['id'] ?? null;
-    if (!$id) {
+    $id = isset($params['id']) ? (int)$params['id'] : 0;
+    if ($id <= 0) {
         echo json_encode(["success" => false, "error" => "ID de egreso requerido"]);
         exit;
     }
+
+    $validacion = egreso_especial_no_gestionable($pdo, $id);
+    if (!$validacion['existe']) {
+        echo json_encode(["success" => false, "error" => "El egreso no existe o fue eliminado."]);
+        exit;
+    }
+    if (!empty($validacion['bloqueado'])) {
+        echo json_encode(["success" => false, "error" => $validacion['motivo']]);
+        exit;
+    }
+
     $input = json_decode(file_get_contents('php://input'), true);
     $fecha = fecha_valida_egreso($input['fecha'] ?? null) ?? fecha_hoy_lima_egreso();
     $hora = hora_valida_egreso($input['hora'] ?? null) ?? hora_actual_lima_egreso();

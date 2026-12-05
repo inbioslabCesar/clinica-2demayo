@@ -85,6 +85,11 @@ function normalizeTimeForInput(value, fallback) {
   return trimmed.length >= 5 ? trimmed.slice(0, 5) : fallback;
 }
 
+function esEgresoNoGestionable(egreso) {
+  const tipo = String(egreso?.tipo_egreso || "").toLowerCase().trim();
+  return tipo === "honorario_medico" || tipo === "laboratorio" || Number(egreso?.liquidacion_id || 0) > 0;
+}
+
 export default function RegistrarEgresoPage() {
   const egresosListRef = useRef();
   const [form, setForm] = useState(getInitialForm);
@@ -149,7 +154,7 @@ export default function RegistrarEgresoPage() {
       let data = null;
       try {
         data = await resp.json();
-      } catch (_) {
+      } catch {
         data = { success: false, error: `Respuesta invalida del servidor (${resp.status})` };
       }
 
@@ -175,6 +180,10 @@ export default function RegistrarEgresoPage() {
   const [showForm, setShowForm] = useState(false);
 
   const handleEdit = egreso => {
+    if (esEgresoNoGestionable(egreso)) {
+      alert("Este egreso se gestiona desde su módulo especializado y no puede editarse aquí.");
+      return;
+    }
     const defaults = getInitialForm();
     setForm({
       fecha: egreso.fecha || defaults.fecha,
@@ -218,7 +227,7 @@ export default function RegistrarEgresoPage() {
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-700">Panel financiero</p>
                 <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-900 sm:text-3xl">Registro y Gestión de Egresos</h1>
-                <p className="mt-1 text-sm text-slate-600">Controla gastos operativos, sueldos y pagos de servicios de la clínica.</p>
+                <p className="mt-1 text-sm text-slate-600">Controla egresos operativos y administrativos. Los honorarios médicos y laboratorios de referencia se gestionan en sus módulos.</p>
               </div>
             </div>
             <button

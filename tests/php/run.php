@@ -2976,6 +2976,46 @@ prueba('logo para PDF: un SVG con máscara (mPDF la ignora y sale fondo negro) s
     }
 });
 
+prueba('egresos (BD): lo de laboratorio de referencia y honorarios médicos no se edita ni se elimina desde Registrar Egreso; un egreso operativo sí', function () {
+    global $mysqli, $root;
+    $php = PHP_BINARY;
+    $script = $root . '/tests/php/support/ep_egresos.php';
+    $llamar = function (string $metodo, string $query) use ($php, $script): array {
+        $cmd = escapeshellarg($php) . ' -d log_errors=0 ' . escapeshellarg($script) . ' ' . escapeshellarg($metodo) . ' ' . escapeshellarg($query);
+        $json = json_decode((string)shell_exec($cmd), true);
+        return is_array($json) ? $json : ['success' => false, 'error' => 'respuesta no válida'];
+    };
+    $ids = [];
+    $crear = function (string $tipoEgreso, ?int $liquidacionId) use ($mysqli, &$ids): int {
+        $liq = $liquidacionId === null ? 'NULL' : (int)$liquidacionId;
+        $mysqli->query("INSERT INTO egresos (fecha, tipo, tipo_egreso, categoria, descripcion, concepto, monto, responsable, estado, liquidacion_id) VALUES (CURDATE(), 'otros', '$tipoEgreso', 'PHPTEST', 'PHPTEST_DELETE_ME', 'PHPTEST_DELETE_ME', 10, 'PHPTEST', 'pagado', $liq)");
+        return $ids[] = (int)$mysqli->insert_id;
+    };
+    $existe = fn(int $id) => (int)$mysqli->query("SELECT COUNT(*) n FROM egresos WHERE id = $id")->fetch_assoc()['n'] === 1;
+    try {
+        $lab = $crear('laboratorio', 999999);
+        $labSinTipo = $crear('operativo', 888888);   // tiene liquidacion_id aunque el tipo no lo diga
+        $hon = $crear('honorario_medico', null);
+        $oper = $crear('operativo', null);
+
+        foreach ([$lab, $labSinTipo, $hon] as $id) {
+            $r = $llamar('DELETE', "id=$id");
+            iguales(false, (bool)($r['success'] ?? true), "DELETE del egreso $id debe rechazarse");
+            verdadero(strpos((string)($r['error'] ?? ''), 'módulo') !== false, 'explica que se gestiona desde su módulo');
+            verdadero($existe($id), "el egreso $id sigue existiendo");
+            $r = $llamar('PUT', "id=$id");
+            iguales(false, (bool)($r['success'] ?? true), "PUT del egreso $id debe rechazarse");
+        }
+        $r = $llamar('DELETE', "id=$oper");
+        iguales(true, (bool)($r['success'] ?? false), 'un egreso operativo sí se puede eliminar');
+        iguales(false, $existe($oper), 'y desaparece');
+        $r = $llamar('DELETE', 'id=987654321');
+        iguales(false, (bool)($r['success'] ?? true), 'un egreso inexistente se informa');
+    } finally {
+        foreach ($ids as $id) $mysqli->query("DELETE FROM egresos WHERE id = $id");
+    }
+}, true);
+
 $bd = null;
 if ($conBd) {
     ob_start();

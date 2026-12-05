@@ -7,6 +7,7 @@ const CATEGORIA_META = {
   sueldo: { label: "Sueldo", className: "bg-violet-50 text-violet-700 border-violet-200" },
   otros: { label: "Otros", className: "bg-slate-100 text-slate-600 border-slate-200" },
 };
+const TIPOS_NO_GESTIONABLES = new Set(["honorario_medico", "laboratorio"]);
 
 function CategoriaBadge({ categoria }) {
   if (!categoria) return <span className="text-slate-400">-</span>;
@@ -101,6 +102,19 @@ const EgresosList = forwardRef(function EgresosList({ onEdit }, ref) {
     else alert(data.error || "Error al eliminar egreso");
   };
 
+  const esEgresoNoGestionable = (egreso) => {
+    const tipo = String(egreso?.tipo_egreso || "").toLowerCase().trim();
+    return TIPOS_NO_GESTIONABLES.has(tipo) || Number(egreso?.liquidacion_id || 0) > 0;
+  };
+
+  const handleDeleteRow = async (egreso) => {
+    if (esEgresoNoGestionable(egreso)) {
+      alert("Este egreso se gestiona desde su módulo especializado y no puede eliminarse aquí.");
+      return;
+    }
+    await handleDelete(egreso.id);
+  };
+
   const formatMonto = (value) => {
     const n = Number(value);
     return Number.isFinite(n) ? n.toFixed(2) : "0.00";
@@ -110,12 +124,12 @@ const EgresosList = forwardRef(function EgresosList({ onEdit }, ref) {
     setExpandedObs(prev => ({ ...prev, [id]: !prev[id] }));
   };
 
-  // Mostrar solo egresos que NO sean honorario_medico
+  // Mostrar solo egresos gestionables desde este módulo.
   const egresosFiltrados = egresos
-    .filter(e => e.tipo_egreso !== 'honorario_medico')
+    .filter(e => !esEgresoNoGestionable(e))
     .filter(e =>
-      e.descripcion?.toLowerCase().includes(filtro.toLowerCase()) ||
-      e.categoria?.toLowerCase().includes(filtro.toLowerCase())
+      String(e.descripcion || "").toLowerCase().includes(filtro.toLowerCase()) ||
+      String(e.categoria || "").toLowerCase().includes(filtro.toLowerCase())
     );
 
   // Paginación
@@ -196,7 +210,9 @@ const EgresosList = forwardRef(function EgresosList({ onEdit }, ref) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {paginatedEgresos.map((e) => (
+              {paginatedEgresos.map((e) => {
+                const noGestionable = esEgresoNoGestionable(e);
+                return (
                 <tr key={e.id} className="bg-white transition hover:bg-blue-50/60">
                   <td className="px-3 py-2.5 text-slate-500">{e.id ?? '-'}</td>
                   <td className="px-3 py-2.5 text-slate-500">{e.caja_id ?? '-'}</td>
@@ -236,23 +252,26 @@ const EgresosList = forwardRef(function EgresosList({ onEdit }, ref) {
                   <td className="px-3 py-2.5">
                     <div className="flex justify-center gap-1.5">
                       <button
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-amber-600 transition hover:bg-amber-100"
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-amber-600 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
                         title="Editar"
                         onClick={() => onEdit && onEdit(e)}
+                        disabled={noGestionable}
                       >
                         <span role="img" aria-label="Editar" className="text-base">✏️</span>
                       </button>
                       <button
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-rose-600 transition hover:bg-rose-100"
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-rose-600 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
                         title="Eliminar"
-                        onClick={() => handleDelete(e.id)}
+                        onClick={() => handleDeleteRow(e)}
+                        disabled={noGestionable}
                       >
                         <span role="img" aria-label="Eliminar" className="text-base">🗑️</span>
                       </button>
                     </div>
                   </td>
                 </tr>
-              ))}
+              );
+              })}
             </tbody>
           </table>
         </div>
@@ -269,7 +288,7 @@ const EgresosList = forwardRef(function EgresosList({ onEdit }, ref) {
         {!loading && !error && egresosFiltrados.length === 0 && (
           <div className="flex flex-col items-center gap-1 py-10 text-slate-400">
             <span className="text-3xl">🗂️</span>
-            <span className="text-sm">No hay egresos registrados.</span>
+            <span className="text-sm">No hay egresos operativos registrados.</span>
           </div>
         )}
       </div>
