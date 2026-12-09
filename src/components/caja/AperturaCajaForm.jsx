@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import Swal from "sweetalert2";
 import { authFetch } from "../../utils/apiClient";
+import { mensajeCajaYaAbierta } from "../../utils/cajaFecha";
 
 const TURNOS = [
   { value: "manana", label: "Mañana" },
@@ -59,6 +60,14 @@ export default function AperturaCajaForm({ usuario, onApertura }) {
         Swal.fire("Caja abierta", "La caja se abrió correctamente.", "success");
         if (onApertura) onApertura();
       } else {
+        if (data?.ya_abierta) {
+          // La caja ya estaba abierta (otro equipo/pestaña, o la pantalla quedó desactualizada): se muestra, no se pide abrir otra.
+          const aviso = mensajeCajaYaAbierta(data);
+          window.dispatchEvent(new CustomEvent("caja-apertura-realizada"));
+          await Swal.fire(aviso.titulo, aviso.texto, "info");
+          if (onApertura) onApertura();
+          return;
+        }
         if (data?.requiere_reapertura) {
           const cajaId = Number(data?.caja_id || 0);
           const result = await Swal.fire({

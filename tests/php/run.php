@@ -3016,6 +3016,54 @@ prueba('egresos (BD): lo de laboratorio de referencia y honorarios médicos no s
     }
 }, true);
 
+require_once $root . '/caja_estado_helper.php';
+
+prueba('abrir caja (BD): si el usuario ya tiene caja hoy, la respuesta trae los datos de la caja abierta para que la pantalla se actualice sola', function () {
+    global $mysqli;
+    $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    // Usuario de prueba (no se toca ningún usuario real)
+    $mysqli->query("DELETE FROM usuarios WHERE usuario = 'phptest_caja' OR dni = 'T0000099'");
+    $mysqli->query("INSERT INTO usuarios (usuario, password, nombre, dni, profesion, rol) VALUES ('phptest_caja', 'x', 'PHPTEST CAJA', 'T0000099', 'PHPTEST', 'recepcionista')");
+    $uid = (int)$mysqli->insert_id;
+    $fecha = '2031-05-17';   // fecha lejana: no choca con cajas reales
+    $limpiar = fn() => $mysqli->query("DELETE FROM cajas WHERE usuario_id = $uid");
+    try {
+        $limpiar();
+        iguales(null, caja_respuesta_si_ya_tiene_caja($pdo, $uid, $fecha), 'sin caja en el día: puede abrir');
+
+        // Caja abierta: la respuesta dice que ya está abierta y trae sus datos
+        $mysqli->query("INSERT INTO cajas (fecha, usuario_id, estado, monto_apertura, hora_apertura, turno) VALUES ('$fecha', $uid, 'abierta', 120.50, '07:46:28', 'mañana')");
+        $cajaId = (int)$mysqli->insert_id;
+        $r = caja_respuesta_si_ya_tiene_caja($pdo, $uid, $fecha);
+        iguales(false, $r['success'], 'sigue siendo una respuesta de rechazo (compatible con quien ya la consumía)');
+        iguales(true, $r['ya_abierta']);
+        iguales('abierta', $r['estado_actual']);
+        iguales(false, $r['requiere_reapertura']);
+        iguales([$cajaId, '07:46', 120.5, 'mañana'], [$r['caja_id'], $r['hora_apertura'], $r['monto_apertura'], $r['turno']], 'datos de la caja abierta');
+        verdadero(strpos($r['error'], 'Ya tienes una caja abierta') !== false);
+
+        // Otro día u otro usuario: no cuenta
+        iguales(null, caja_respuesta_si_ya_tiene_caja($pdo, $uid, '2031-05-18'), 'otro día: puede abrir');
+        iguales(null, caja_respuesta_si_ya_tiene_caja($pdo, 999999999, $fecha), 'otro usuario: puede abrir');
+
+        // Caja cerrada: pide reapertura, y NO dice que está abierta
+        $mysqli->query("UPDATE cajas SET estado = 'cerrada', hora_cierre = '14:00:00' WHERE id = $cajaId");
+        $r = caja_respuesta_si_ya_tiene_caja($pdo, $uid, $fecha);
+        iguales([true, 'cerrada', $cajaId], [$r['requiere_reapertura'], $r['estado_actual'], $r['caja_id']]);
+        iguales(false, isset($r['ya_abierta']), 'una caja cerrada no se presenta como abierta');
+        verdadero(strpos($r['error'], 'Reabrir Cajas') !== false);
+
+        // El índice único impide una segunda caja del mismo usuario y día: por eso el rechazo debe ser claro
+        $dup = false;
+        try { $pdo->exec("INSERT INTO cajas (fecha, usuario_id, estado, monto_apertura, hora_apertura, turno) VALUES ('$fecha', $uid, 'abierta', 0, '08:00:00', 'tarde')"); }
+        catch (PDOException $e) { $dup = strpos($e->getMessage(), 'unique_fecha_usuario') !== false; }
+        iguales(true, $dup, 'la base impide dos cajas del mismo usuario el mismo día');
+    } finally {
+        $limpiar();
+        $mysqli->query("DELETE FROM usuarios WHERE id = $uid");
+    }
+}, true);
+
 $bd = null;
 if ($conBd) {
     ob_start();

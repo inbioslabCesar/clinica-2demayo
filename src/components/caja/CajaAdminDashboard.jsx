@@ -2,22 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 
 import { authFetch } from "../../utils/apiClient";
+import { getFechaLimaISO, resolverFechaConsulta } from "../../utils/cajaFecha";
 import AperturaCajaForm from "./AperturaCajaForm";
 import Modal from "../comunes/Modal";
 import CajaActionButtons from "./CajaActionButtons";
 import CajaResumenDiario from "./CajaResumenDiario";
 import CajaRecepcionistasResumen from "./CajaRecepcionistasResumen";
 import ModalCorregirApertura from "./ModalCorregirApertura";
-
-function getFechaLimaISO(offsetDias = 0) {
-  const now = new Date();
-  const limaDate = new Date(now.toLocaleString("en-US", { timeZone: "America/Lima" }));
-  limaDate.setDate(limaDate.getDate() + Number(offsetDias || 0));
-  const y = limaDate.getFullYear();
-  const m = String(limaDate.getMonth() + 1).padStart(2, "0");
-  const d = String(limaDate.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 function waitMs(ms) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -66,6 +57,8 @@ export default function CajaAdminDashboard() {
   const [showModal, setShowModal] = useState(false);
   const [showCorregirAperturaModal, setShowCorregirAperturaModal] = useState(false);
   const [fechaConsulta, setFechaConsulta] = useState(() => getFechaLimaISO(0));
+  // true mientras se mira "hoy": la fecha avanza sola al cambiar el día (una pestaña abierta de ayer no debe seguir preguntando por ayer).
+  const [sigueHoy, setSigueHoy] = useState(true);
   const resumenInFlightRef = useRef(false);
   const lastCajaActualFetchTsRef = useRef(0);
   // ...existing code...
@@ -146,6 +139,23 @@ export default function CajaAdminDashboard() {
       window.clearInterval(timerId);
     };
   }, [fechaConsulta]);
+
+  useEffect(() => {
+    const alinearConHoy = () => {
+      const nueva = resolverFechaConsulta({ fechaConsulta, sigueHoy, hoy: getFechaLimaISO(0) });
+      if (nueva !== fechaConsulta) setFechaConsulta(nueva);
+    };
+    alinearConHoy();
+    const timerId = window.setInterval(alinearConHoy, 30000);
+    const alVolver = () => { if (document.visibilityState !== "hidden") alinearConHoy(); };
+    window.addEventListener("focus", alVolver);
+    document.addEventListener("visibilitychange", alVolver);
+    return () => {
+      window.clearInterval(timerId);
+      window.removeEventListener("focus", alVolver);
+      document.removeEventListener("visibilitychange", alVolver);
+    };
+  }, [fechaConsulta, sigueHoy]);
 
   const esFechaHoy = String(fechaConsulta || "") === getFechaLimaISO(0);
 
@@ -352,14 +362,17 @@ export default function CajaAdminDashboard() {
                   <input
                     type="date"
                     value={fechaConsulta}
-                    onChange={(e) => setFechaConsulta(e.target.value)}
+                    onChange={(e) => {
+                      setFechaConsulta(e.target.value);
+                      setSigueHoy(e.target.value === getFechaLimaISO(0));
+                    }}
                     className="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                   />
                 </label>
                 {!esFechaHoy && (
                   <button
                     type="button"
-                    onClick={() => setFechaConsulta(getFechaLimaISO(0))}
+                    onClick={() => { setFechaConsulta(getFechaLimaISO(0)); setSigueHoy(true); }}
                     className="rounded-lg border border-cyan-300 bg-cyan-50 px-3 py-2 text-xs font-semibold text-cyan-700 hover:bg-cyan-100"
                   >
                     Ir a hoy
@@ -411,7 +424,11 @@ export default function CajaAdminDashboard() {
             usuario={usuario}
             onApertura={async () => {
               setShowModal(false);
-              await fetchResumen();
+              // Tras abrir (o saber que ya estaba abierta) se vuelve a "hoy", aunque la pantalla estuviera en otra fecha.
+              const hoy = getFechaLimaISO(0);
+              setSigueHoy(true);
+              setFechaConsulta(hoy);
+              await fetchResumen({ fecha: hoy });
             }}
           />
         </div>

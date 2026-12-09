@@ -67,3 +67,52 @@ function caja_obtener_estado_actual(PDO $pdo, int $usuarioId, ?string $fechaHoy 
         'caja_abierta' => true,
     ];
 }
+
+/**
+ * Respuesta de api_caja_abrir cuando el usuario YA tiene una caja en la fecha dada (la última del día, en cualquier estado).
+ * Devuelve null si no tiene ninguna (puede abrir). Es la única regla de "ya tiene caja hoy": la usan la validación previa y el
+ * manejo del índice único, y trae los datos de la caja abierta para que la pantalla se actualice sola en lugar de quedarse
+ * mostrando "Abrir Caja".
+ * @return array<string,mixed>|null
+ */
+function caja_respuesta_si_ya_tiene_caja(PDO $pdo, int $usuarioId, string $fecha): ?array
+{
+    $stmt = $pdo->prepare(
+        "SELECT id, estado, fecha, turno, hora_apertura, monto_apertura
+         FROM cajas
+         WHERE DATE(fecha) = ? AND usuario_id = ?
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1"
+    );
+    $stmt->execute([$fecha, $usuarioId]);
+    $caja = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$caja) {
+        return null;
+    }
+
+    $estado = strtolower(trim((string)($caja['estado'] ?? '')));
+    if ($estado === 'abierta') {
+        $hora = !empty($caja['hora_apertura']) ? strtotime((string)$caja['hora_apertura']) : false;
+        return [
+            'success' => false,
+            'error' => 'Ya tienes una caja abierta para hoy. Cierra la caja actual antes de abrir otra.',
+            'caja_id' => (int)$caja['id'],
+            'estado_actual' => 'abierta',
+            'requiere_reapertura' => false,
+            // La caja ya está abierta: la pantalla debe mostrarla, no pedir abrir otra.
+            'ya_abierta' => true,
+            'turno' => (string)($caja['turno'] ?? ''),
+            'hora_apertura' => $hora !== false ? date('H:i', $hora) : '',
+            'monto_apertura' => round((float)($caja['monto_apertura'] ?? 0), 2),
+        ];
+    }
+
+    return [
+        'success' => false,
+        'error' => 'Ya registraste una caja en la fecha actual y se encuentra cerrada. Para continuar, usa Reabrir Cajas sobre ese registro.',
+        'caja_id' => (int)$caja['id'],
+        'estado_actual' => $estado !== '' ? $estado : 'cerrada',
+        'requiere_reapertura' => true,
+    ];
+}
+
