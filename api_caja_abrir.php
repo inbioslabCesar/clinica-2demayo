@@ -2,6 +2,7 @@
 require_once __DIR__ . '/init_api.php';
 
 require_once 'db.php';
+require_once __DIR__ . '/caja_estado_helper.php';
 
 function normalizar_turno($turno)
 {
@@ -114,36 +115,10 @@ try {
         exit;
     }
 
-    // Evitar depender solo del índice único para reportar estados ambiguos en UI.
-    $stmtCajaDia = $pdo->prepare(
-        "SELECT id, estado, fecha, turno, hora_apertura, hora_cierre
-         FROM cajas
-         WHERE DATE(fecha) = ? AND usuario_id = ?
-         ORDER BY created_at DESC
-         LIMIT 1"
-    );
-    $stmtCajaDia->execute([$fecha_hoy, $usuario_id]);
-    $cajaDia = $stmtCajaDia->fetch(PDO::FETCH_ASSOC);
-    if ($cajaDia) {
-        $estadoCajaDia = strtolower(trim((string)($cajaDia['estado'] ?? '')));
-        if ($estadoCajaDia === 'abierta') {
-            echo json_encode([
-                'success' => false,
-                'error' => 'Ya tienes una caja abierta para hoy. Cierra la caja actual antes de abrir otra.',
-                'caja_id' => (int)$cajaDia['id'],
-                'estado_actual' => 'abierta',
-                'requiere_reapertura' => false,
-            ]);
-            exit;
-        }
-
-        echo json_encode([
-            'success' => false,
-            'error' => 'Ya registraste una caja en la fecha actual y se encuentra cerrada. Para continuar, usa Reabrir Cajas sobre ese registro.',
-            'caja_id' => (int)$cajaDia['id'],
-            'estado_actual' => $estadoCajaDia !== '' ? $estadoCajaDia : 'cerrada',
-            'requiere_reapertura' => true,
-        ]);
+    // Una sola regla de "ya tiene caja hoy" (ver caja_estado_helper.php): si ya hay una abierta, la respuesta trae sus datos.
+    $respuestaCajaDia = caja_respuesta_si_ya_tiene_caja($pdo, (int)$usuario_id, $fecha_hoy);
+    if ($respuestaCajaDia !== null) {
+        echo json_encode($respuestaCajaDia);
         exit;
     }
 
@@ -202,35 +177,9 @@ try {
     
     // Manejo específico de error de restricción única
     if (strpos($e->getMessage(), 'Duplicate entry') !== false && strpos($e->getMessage(), 'unique_fecha_usuario') !== false) {
-        $stmtCajaDia = $pdo->prepare(
-            "SELECT id, estado
-             FROM cajas
-             WHERE DATE(fecha) = ? AND usuario_id = ?
-             ORDER BY created_at DESC
-             LIMIT 1"
-        );
-        $stmtCajaDia->execute([$fecha_hoy, $usuario_id]);
-        $cajaDia = $stmtCajaDia->fetch(PDO::FETCH_ASSOC);
-        $estadoCajaDia = strtolower(trim((string)($cajaDia['estado'] ?? '')));
-
-        if ($estadoCajaDia === 'abierta') {
-            echo json_encode([
-                'success' => false,
-                'error' => 'Ya tienes una caja abierta para hoy. Cierra la caja actual antes de abrir otra.',
-                'caja_id' => (int)($cajaDia['id'] ?? 0),
-                'estado_actual' => 'abierta',
-                'requiere_reapertura' => false,
-            ]);
-            exit;
-        }
-
-        echo json_encode([
-            'success' => false,
-            'error' => 'Ya registraste una caja en la fecha actual y se encuentra cerrada. Para continuar, usa Reabrir Cajas sobre ese registro.',
-            'caja_id' => (int)($cajaDia['id'] ?? 0),
-            'estado_actual' => $estadoCajaDia !== '' ? $estadoCajaDia : 'cerrada',
-            'requiere_reapertura' => true,
-        ]);
+        // Otra solicitud (otro equipo o pestaña) abrió la caja justo antes: mismo criterio que la validación previa.
+        $respuestaCajaDia = caja_respuesta_si_ya_tiene_caja($pdo, (int)$usuario_id, $fecha_hoy);
+        echo json_encode($respuestaCajaDia ?? ['success' => false, 'error' => 'No se pudo abrir la caja. Recarga la página e inténtalo de nuevo.']);
     } else {
         echo json_encode([
             'success' => false,
