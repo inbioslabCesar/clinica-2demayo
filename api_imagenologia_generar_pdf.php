@@ -22,6 +22,7 @@ require_once __DIR__ . '/vendor/autoload.php';
 require_once __DIR__ . '/imagenologia_encoding.php';
 require_once __DIR__ . '/modules/EpisodioAtencionModule.php';
 require_once __DIR__ . '/modules/LogoParaPdf.php';
+require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
 
 use Mpdf\Mpdf;
 use Mpdf\Config\ConfigVariables;
@@ -155,6 +156,12 @@ $informe['nombre'] = img_fix_mojibake_string((string)($informe['nombre'] ?? ''))
 $informe['apellido'] = img_fix_mojibake_string((string)($informe['apellido'] ?? ''));
 $informe['medico_nombre'] = img_fix_mojibake_string((string)($informe['medico_nombre'] ?? ''));
 $informe['medico_apellido'] = img_fix_mojibake_string((string)($informe['medico_apellido'] ?? ''));
+// Médico con varias especialidades: el informe lleva la de la consulta de origen (y su R.N.E.), si es del mismo médico.
+$perfilInforme = MedicoEspecialidadesModule::perfilParaInforme($mysqli, (int)($informe['consulta_id'] ?? 0), (int)($informe['medico_id'] ?? 0));
+if ($perfilInforme !== null) {
+    $informe['especialidad'] = $perfilInforme['especialidad'];
+    $informe['rne'] = $perfilInforme['rne'];
+}
 $informe['especialidad'] = img_fix_mojibake_string((string)($informe['especialidad'] ?? ''));
 $informe['abreviatura_profesional'] = img_fix_mojibake_string((string)($informe['abreviatura_profesional'] ?? ''));
 $informe['colegio_sigla'] = img_fix_mojibake_string((string)($informe['colegio_sigla'] ?? ''));

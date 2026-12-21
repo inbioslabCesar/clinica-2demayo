@@ -520,6 +520,63 @@ class MedicoEspecialidadesModule {
         return $row ?: null;
     }
 
+    // ---------------- Documentos: especialidad y R.N.E. de la consulta (fase 4) ----------------
+
+    private static function tablaEspecialidadesExiste(\mysqli $conn): bool {
+        static $existe = null;
+        if ($existe === null) {
+            $r = $conn->query("SHOW TABLES LIKE 'medico_especialidades'");
+            $existe = (bool)($r && $r->num_rows > 0);
+        }
+        return $existe;
+    }
+
+    /**
+     * Perfil con el que se firma lo que sale de una consulta: la especialidad de esa consulta y el R.N.E. DE ESA especialidad.
+     * Solo existe para médicos con varias especialidades (para el resto nada cambia: sigue valiendo medicos.especialidad / medicos.rne).
+     * @param array<int,array{id:int,especialidad:string,rne:string,es_principal:bool}> $especialidadesDelMedico
+     * @return array{especialidad:string,rne:string}|null
+     */
+    public static function perfilDeConsulta(\mysqli $conn, int $consultaId, array $especialidadesDelMedico): ?array {
+        if ($consultaId <= 0 || count($especialidadesDelMedico) < 2) return null;
+        $actual = self::especialidadDeConsulta($conn, $consultaId);
+        $clave = self::clave($actual);
+        foreach ($especialidadesDelMedico as $e) {
+            if (self::clave($e['especialidad']) === $clave) return ['especialidad' => $e['especialidad'], 'rne' => (string)$e['rne']];
+        }
+        return null;
+    }
+
+    /**
+     * Ajusta filas de consultas (con medico_id, medico_especialidad, medico_rne) para que los documentos impresos muestren la
+     * especialidad y el R.N.E. de la consulta cuando el médico tiene varias. Agrega 'especialidad_consulta'. Sin efecto en lo demás.
+     * @param array<int,array<string,mixed>> $rows
+     */
+    public static function aplicarPerfilConsultas(\mysqli $conn, array &$rows): void {
+        if (!$rows || !self::tablaEspecialidadesExiste($conn)) return;
+        $lista = self::listarPorMedicos($conn, array_map(static fn($r) => (int)($r['medico_id'] ?? 0), $rows));
+        foreach ($rows as &$r) {
+            $perfil = self::perfilDeConsulta($conn, (int)($r['id'] ?? 0), $lista[(int)($r['medico_id'] ?? 0)] ?? []);
+            if ($perfil === null) continue;
+            $r['especialidad_consulta'] = $perfil['especialidad'];
+            $r['medico_especialidad'] = $perfil['especialidad'];
+            $r['medico_rne'] = $perfil['rne'];
+        }
+        unset($r);
+    }
+
+    /** Perfil para un informe firmado por $medicoId sobre la consulta $consultaId (solo si esa consulta es de ese médico). */
+    public static function perfilParaInforme(\mysqli $conn, int $consultaId, int $medicoId): ?array {
+        if ($consultaId <= 0 || $medicoId <= 0 || !self::tablaEspecialidadesExiste($conn)) return null;
+        $st = $conn->prepare('SELECT medico_id FROM consultas WHERE id = ? LIMIT 1');
+        $st->bind_param('i', $consultaId);
+        $st->execute();
+        $c = $st->get_result()->fetch_assoc();
+        $st->close();
+        if (!$c || (int)$c['medico_id'] !== $medicoId) return null;
+        return self::perfilDeConsulta($conn, $consultaId, self::listarPorMedicos($conn, [$medicoId])[$medicoId] ?? []);
+    }
+
     public static function eliminarDeMedico(\mysqli $conn, int $medicoId): void {
         $conn->query('DELETE FROM medico_especialidades WHERE medico_id = ' . (int)$medicoId);
     }

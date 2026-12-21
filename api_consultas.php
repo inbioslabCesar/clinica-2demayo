@@ -2740,6 +2740,9 @@ switch ($method) {
 
             $rowsHcFast = $rowHcFast ? [$rowHcFast] : [];
             consultas_enriquecer_correlativo_diario($conn, $rowsHcFast);
+            // Documentos de la HC: especialidad y R.N.E. de la consulta (médicos con varias especialidades)
+            require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
+            MedicoEspecialidadesModule::aplicarPerfilConsultas($conn, $rowsHcFast);
             $rowHcFast = !empty($rowsHcFast) ? $rowsHcFast[0] : null;
 
             echo json_encode([
@@ -2906,6 +2909,8 @@ switch ($method) {
             $stmtSimple->close();
 
             consultas_enriquecer_correlativo_diario($conn, $rowsSimple);
+            require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
+            MedicoEspecialidadesModule::aplicarPerfilConsultas($conn, $rowsSimple);
 
             $totalSimple = 0;
             if ($usar_paginacion) {
@@ -3087,6 +3092,8 @@ switch ($method) {
         }
 
         consultas_enriquecer_correlativo_diario($conn, $rows);
+        require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
+        MedicoEspecialidadesModule::aplicarPerfilConsultas($conn, $rows);
         rev_enriquecer_consultas($conn, $rows);
 
         $consultaIdsListado = [];
