@@ -10,7 +10,9 @@ import {
   unirAlertas,
   clasesSeveridad,
   fechaCorta,
+  agruparPorDia,
 } from "./contextoClinicoUtils";
+import DetalleLaboratorioDia from "./DetalleLaboratorioDia";
 
 const TIPOS = [
   ["alergia", "Alergia"],
@@ -253,8 +255,40 @@ function ItemHistorial({ it }) {
   );
 }
 
+/** Laboratorio: las órdenes de un mismo día juntas, con un botón para ver TODOS los parámetros de ese día. */
+export function GrupoLaboratorioDia({ grupo, onVerDia }) {
+  return (
+    <li className="rounded-xl border border-slate-200 bg-white">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2 rounded-t-xl">
+        <p className="text-sm font-bold text-slate-800">{fechaCorta(grupo.dia)}</p>
+        <span className="text-[11px] text-slate-500">{grupo.items.length} {grupo.items.length === 1 ? "orden" : "órdenes"}</span>
+      </div>
+      <ul className="space-y-1 p-2">
+        {grupo.items.map((it) => (
+          <li key={it.id} className="rounded-lg px-2 py-1">
+            <p className="text-sm font-semibold text-slate-800 break-words">{it.titulo}</p>
+            <p className="text-xs text-slate-600">{it.resumen}</p>
+          </li>
+        ))}
+      </ul>
+      {grupo.destacados.length > 0 && (
+        <div className="flex flex-wrap gap-1 px-3 pb-1">
+          {grupo.destacados.map((d, i) => <span key={i} className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-900">{d}</span>)}
+        </div>
+      )}
+      {grupo.solicitantes.length > 0 && <p className="px-3 pb-1 text-[11px] text-slate-500">Solicitó: {grupo.solicitantes.join(", ")}</p>}
+      <div className="p-2 pt-1">
+        <button type="button" onClick={() => onVerDia(grupo.dia)} className="w-full rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
+          Ver todos los parámetros del día
+        </button>
+      </div>
+    </li>
+  );
+}
+
 function TarjetaHistorial({ pacienteId, categoria, abierta }) {
   const [estado, setEstado] = useState({ items: [], total: 0, pagina: 0, cargando: false, error: "" });
+  const [diaAbierto, setDiaAbierto] = useState(null);
   const cargar = useCallback((pagina) => {
     setEstado((e) => ({ ...e, cargando: true, error: "" }));
     authFetch(`api_contexto_clinico.php?accion=historial&paciente_id=${pacienteId}&categoria=${categoria}&pagina=${pagina}&por_pagina=5`)
@@ -279,7 +313,11 @@ function TarjetaHistorial({ pacienteId, categoria, abierta }) {
       {estado.cargando && estado.items.length === 0 && <p className="text-sm text-slate-500">Cargando…</p>}
       {estado.error && <p className="text-sm text-red-600">{estado.error} <button type="button" className="underline" onClick={() => cargar(Math.max(1, estado.pagina))}>Reintentar</button></p>}
       {!estado.cargando && !estado.error && estado.total === 0 && <p className="text-sm text-slate-500">Sin registros para este paciente.</p>}
-      {estado.items.length > 0 && <ul className="space-y-2">{estado.items.map((it) => <ItemHistorial key={`${it.categoria}-${it.id}`} it={it} />)}</ul>}
+      {estado.items.length > 0 && categoria === "laboratorio" && (
+        <ul className="space-y-2">{agruparPorDia(estado.items).map((g) => <GrupoLaboratorioDia key={g.dia} grupo={g} onVerDia={setDiaAbierto} />)}</ul>
+      )}
+      {estado.items.length > 0 && categoria !== "laboratorio" && <ul className="space-y-2">{estado.items.map((it) => <ItemHistorial key={`${it.categoria}-${it.id}`} it={it} />)}</ul>}
+      {diaAbierto && <DetalleLaboratorioDia pacienteId={pacienteId} dia={diaAbierto} onCerrar={() => setDiaAbierto(null)} />}
       {estado.items.length < estado.total && (
         <button type="button" disabled={estado.cargando} onClick={() => cargar(estado.pagina + 1)} className="w-full rounded border border-slate-300 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50">
           {estado.cargando ? "Cargando…" : `Ver más (${estado.total - estado.items.length})`}

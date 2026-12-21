@@ -160,3 +160,79 @@ export function etiquetaPrecarga(precargados, clave, valorActual) {
   const f = fechaCorta(p.fecha);
   return f ? `Precargado de la consulta del ${f} · revisa y edita` : "Precargado de consultas anteriores · revisa y edita";
 }
+
+// ---------------- Laboratorio: agrupar por día y mostrar todos los parámetros ----------------
+
+/** Agrupa las órdenes de la lista por día (la fecha de la orden), conservando el orden recibido (más reciente primero). */
+export function agruparPorDia(items) {
+  const grupos = [];
+  const porDia = new Map();
+  for (const it of Array.isArray(items) ? items : []) {
+    const dia = String(it?.dia || it?.fecha || "").slice(0, 10);
+    if (!dia) continue;
+    if (!porDia.has(dia)) {
+      const g = { dia, items: [] };
+      porDia.set(dia, g);
+      grupos.push(g);
+    }
+    porDia.get(dia).items.push(it);
+  }
+  return grupos.map((g) => ({
+    ...g,
+    destacados: [...new Set(g.items.flatMap((i) => i.destacados || []))],
+    conResultado: g.items.some((i) => i.tiene_resultado),
+    solicitantes: [...new Set(g.items.map((i) => i.solicito).filter(Boolean))],
+  }));
+}
+
+const ESTADOS_PARAM = {
+  normal: { texto: "Normal", clases: "bg-green-100 text-green-800" },
+  alto: { texto: "Alto ↑", clases: "bg-red-100 text-red-800 font-semibold" },
+  bajo: { texto: "Bajo ↓", clases: "bg-red-100 text-red-800 font-semibold" },
+  sin_referencia: { texto: "Sin referencia", clases: "bg-slate-100 text-slate-600" },
+  referencia_no_determinada: { texto: "Referencia no determinada", clases: "bg-amber-100 text-amber-800" },
+  texto: { texto: "", clases: "" },
+};
+
+/** Texto y colores del estado de un parámetro. */
+export function estadoParametro(estado) {
+  return ESTADOS_PARAM[estado] || ESTADOS_PARAM.sin_referencia;
+}
+
+/** Referencia que se muestra: la aplicada; si no se pudo decidir, las posibles (según la edad); si no hay, "—". */
+export function textoReferencia(fila) {
+  if (fila?.referencia) return fila.referencia;
+  if (fila?.estado === "referencia_no_determinada" && Array.isArray(fila.referencias) && fila.referencias.length) {
+    return `Según edad: ${fila.referencias.join(" · ")}`;
+  }
+  return "—";
+}
+
+const nivelFila = (f) => (f?.tipo === "titulo" ? 1 : f?.tipo === "subtitulo" ? 2 : 3);
+
+/** Con "solo fuera de rango" deja únicamente alto/bajo, con los títulos que les corresponden. Sin el filtro devuelve las filas tal cual. */
+export function filasVisibles(filas, soloFuera) {
+  const lista = Array.isArray(filas) ? filas : [];
+  if (!soloFuera) return lista;
+  const base = lista.filter((f) => nivelFila(f) < 3 || f.estado === "alto" || f.estado === "bajo");
+  return base.filter((f, i) => {
+    const n = nivelFila(f);
+    if (n === 3) return true;
+    for (let j = i + 1; j < base.length; j++) {
+      if (nivelFila(base[j]) <= n) break;
+      if (nivelFila(base[j]) === 3) return true;
+    }
+    return false;
+  });
+}
+
+/** Resumen corto del día: "16 resultados · 2 fuera de rango · 1 sin referencia determinada · 1 examen pendiente". */
+export function resumenDia(resumen) {
+  if (!resumen) return "";
+  const partes = [`${resumen.parametros || 0} resultados`];
+  partes.push(resumen.fuera_de_rango > 0 ? `${resumen.fuera_de_rango} fuera de rango` : "ninguno fuera de rango");
+  if (resumen.sin_referencia > 0) partes.push(`${resumen.sin_referencia} sin referencia determinada`);
+  if (resumen.sin_validar > 0) partes.push(`${resumen.sin_validar} sin validar`);
+  if (resumen.pendientes > 0) partes.push(`${resumen.pendientes} ${resumen.pendientes === 1 ? "examen pendiente" : "exámenes pendientes"}`);
+  return partes.join(" · ");
+}
