@@ -4151,6 +4151,68 @@ prueba('imagenología v2 fase 2 (BD): se sube una imagen grande, se reduce, se i
 }, true);
 
 
+
+prueba('plantillas Dorcas: los 3 JSON piloto son válidos, no pierden campos al normalizar y sus valores base son coherentes', function () {
+    global $root;
+    $archivos = glob($root . '/plantillas/dorcas/*.json');
+    iguales(3, count($archivos), 'chequeo, transvaginal y morfológica');
+    foreach ($archivos as $a) {
+        $d = json_decode(file_get_contents($a), true);
+        verdadero(is_array($d), basename($a) . ': JSON válido');
+        $origen = 0; foreach ($d['estructura_json']['sections'] as $sec) $origen += count($sec['campos']);
+        $norm = img_normalize_secciones($d['estructura_json']['sections']);
+        $final = 0; foreach ($norm as $sec) $final += count($sec['campos']);
+        iguales($origen, $final, basename($a) . ': la normalización no descarta campos');
+        iguales('', img_validate_structure_ids($norm), basename($a) . ': ids únicos');
+        iguales([], img_campos_validar_defaults($norm), basename($a) . ': valores base coherentes con sus opciones');
+        iguales('compact', $d['estructura_json']['pdf_layout_mode']);
+    }
+    $morf = json_decode(file_get_contents($root . '/plantillas/dorcas/morfologica.json'), true);
+    $nota = '';
+    foreach ($morf['estructura_json']['sections'] as $sec) foreach ($sec['campos'] as $c) if ($c['id'] === 'nota_legal') $nota = $c['valor_base'];
+    verdadero(strpos($nota, 'incluye sexo fetal') !== false && strpos($nota, '(as low as reasonable achievable).') !== false, 'la nota legal está completa, tomada del PPTX');
+    verdadero(strpos($nota, "\n\nNota importante: Este estudio") !== false, 'las dos notas quedan en párrafos separados');
+});
+
+prueba('plantillas Dorcas: el validador detecta valores base fuera de sus opciones y cálculos mal referidos', function () {
+    $mal = img_normalize_secciones([['id' => 's', 'nombre' => 'S', 'campos' => [
+        ['id' => 'a', 'label' => 'A', 'type' => 'select', 'options' => ['x', 'y'], 'valor_base' => 'z'],
+        ['id' => 'eg', 'label' => 'EG', 'type' => 'text', 'computed' => ['tipo' => 'edad_gestacional', 'fur' => 's.nada']],
+        ['id' => 'f', 'label' => '', 'type' => 'sentence', 'template' => '{{a}} {{v}}', 'slots' => [['id' => 'v', 'type' => 'number', 'computed' => ['tipo' => 'volumen', 'de' => ['a', 'b', 'q']]]]],
+    ]]]);
+    $p = img_campos_validar_defaults($mal);
+    verdadero(count($p) >= 3, 'se esperaban al menos 3 problemas: ' . json_encode($p, JSON_UNESCAPED_UNICODE));
+});
+
+prueba('plantillas Dorcas (BD): el cargador crea las plantillas una sola vez y no toca las existentes sin --actualizar', function () {
+    global $mysqli, $root;
+    $nombres = ['Chequeo ginecológico integral', 'Ecografía morfológica fetal', 'Ecografía transvaginal / pélvica'];
+    $previas = [];
+    foreach ($nombres as $n) {
+        $st = $mysqli->prepare('SELECT id FROM imagenologia_plantillas WHERE nombre = ? AND tipo_examen = "ecografia"');
+        $st->bind_param('s', $n); $st->execute();
+        if ($st->get_result()->fetch_assoc()) $previas[] = $n;
+        $st->close();
+    }
+    if ($previas) return; // ya están cargadas en esta BD: no se prueba para no tocarlas
+    $correr = function (string $extra = '') use ($root) {
+        return shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . '/scripts/cargar_plantillas_imagenologia.php') . ' ' . escapeshellarg($root . '/plantillas/dorcas') . ' ' . $extra . ' 2>&1');
+    };
+    try {
+        $sim = $correr('--dry-run');
+        iguales(3, substr_count($sim, '✔ creada'));
+        $r = $mysqli->query("SELECT COUNT(*) c FROM imagenologia_plantillas WHERE nombre IN ('" . implode("','", array_map([$mysqli, 'real_escape_string'], $nombres)) . "')")->fetch_assoc();
+        iguales(0, (int)$r['c'], 'la simulación no escribe');
+        $a = $correr();
+        iguales(3, substr_count($a, '✔ creada'), $a);
+        $b = $correr();
+        iguales(3, substr_count($b, 'ya existe'), 'la segunda corrida no duplica');
+    } finally {
+        $mysqli->query("DELETE FROM imagenologia_plantillas WHERE tipo_examen = 'ecografia' AND nombre IN ('" . implode("','", array_map([$mysqli, 'real_escape_string'], $nombres)) . "')");
+    }
+}, true);
+
+
 if ($conBd) {
     ob_start();
     define('SKIP_PDO_INIT', true);

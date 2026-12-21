@@ -874,7 +874,12 @@ if (!empty($plantillaSections)) {
             $sectionContenido = (isset($contenido[$sectionId]) && is_array($contenido[$sectionId]))
                 ? (array)$contenido[$sectionId]
                 : [];
+            // En secciones con campos v2, si el estudio no llenó nada de la sección (p. ej. un tamizaje no
+            // realizado) no se imprime ni su título. Las secciones antiguas siguen igual que siempre.
+            $posAntesTitulo = strlen($html);
             $html .= '<div class="section-title">' . htmlspecialchars($sectionNombre) . '</div>';
+            $posTrasTitulo = strlen($html);
+            $seccionTieneV2 = count(array_filter((array)($section['campos'] ?? []), fn($c) => img_campos_es_complejo_pdf((string)($c['type'] ?? '')))) > 0;
 
             $sectionBase = $section;
             $sectionContenidoBase = $sectionContenido;
@@ -883,7 +888,11 @@ if (!empty($plantillaSections)) {
                 // Campos v2 (frase, checklist, tabla, grupo, selección múltiple, fecha)
                 $campoV2 = (array)$runPdf['campos'][0];
                 $htmlV2 = img_campos_html($campoV2, $sectionContenidoBase[(string)($campoV2['id'] ?? '')] ?? '', $mysqli);
-                if ($htmlV2 !== '') {
+                if ($htmlV2 !== '' && $isCompactLayout && in_array(($campoV2['type'] ?? ''), ['date', 'multiselect'], true)) {
+                    // En modo compacto, fecha y selección múltiple se leen en una línea como los campos de texto.
+                    $html .= '<div class="field-inline"><strong>' . htmlspecialchars(trim((string)($campoV2['label'] ?? ''))) . ':</strong> '
+                        . htmlspecialchars(img_campos_texto_legible($campoV2, $sectionContenidoBase[(string)($campoV2['id'] ?? '')] ?? '')) . '</div>';
+                } elseif ($htmlV2 !== '') {
                     $labelV2 = trim((string)($campoV2['label'] ?? ''));
                     $html .= '<div class="field-row">';
                     if ($labelV2 !== '' && !in_array(($campoV2['type'] ?? ''), ['sentence', 'image'], true)) {
@@ -1081,7 +1090,7 @@ if (!empty($plantillaSections)) {
                             $html .= '<td class="field-grid-cell" style="width:' . $cellWidth . '%;">';
                             if (($item['type'] ?? '') === 'checkbox') {
                                 $html .= '<div class="checkbox-line">' . htmlspecialchars((string)$item['label']) . ' ' . htmlspecialchars((string)$item['text']) . '</div>';
-                            } elseif (in_array((string)($item['type'] ?? ''), ['text', 'number'], true)) {
+                            } elseif (in_array((string)($item['type'] ?? ''), ['text', 'number', 'select', 'radio'], true)) {
                                 $html .= '<div class="field-inline"><strong>' . htmlspecialchars((string)$item['label']) . ':</strong> ' . nl2br(htmlspecialchars((string)$item['text'])) . '</div>';
                             } else {
                                 $html .= '<span class="field-name">' . htmlspecialchars((string)$item['label']) . '</span>';
@@ -1154,6 +1163,9 @@ if (!empty($plantillaSections)) {
             } else {
                 $html .= '<div class="content">' . nl2br(htmlspecialchars((string)$contenido[$sectionId])) . '</div>';
             }
+            }
+            if ($seccionTieneV2 && strlen($html) === $posTrasTitulo) {
+                $html = substr($html, 0, $posAntesTitulo);
             }
         }
     }

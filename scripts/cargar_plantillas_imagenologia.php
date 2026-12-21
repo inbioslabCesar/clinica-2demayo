@@ -1,0 +1,105 @@
+<?php
+/**
+ * Carga plantillas de imagenología desde archivos JSON (carpeta plantillas/<clinica>/).
+ *
+ *   php scripts/cargar_plantillas_imagenologia.php plantillas/dorcas --dry-run     (solo muestra qué haría)
+ *   php scripts/cargar_plantillas_imagenologia.php plantillas/dorcas               (crea las que no existen)
+ *   php scripts/cargar_plantillas_imagenologia.php plantillas/dorcas --actualizar  (además actualiza las existentes con el mismo nombre)
+ *
+ * - Idempotente: se identifica cada plantilla por nombre + tipo de examen; sin --actualizar no se toca ninguna existente.
+ * - Pasa por la MISMA normalización que el constructor (img_normalize_secciones), así lo guardado es válido.
+ * - No borra ni desactiva nada. Los informes ya emitidos conservan su propia copia (plantilla_json).
+ */
+require_once __DIR__ . '/../config/db_resolver.php';
+require_once __DIR__ . '/../modules/ImagenologiaCamposModule.php';
+
+$args = array_slice($argv, 1);
+$dry = in_array('--dry-run', $args, true);
+$actualizar = in_array('--actualizar', $args, true);
+$carpeta = '';
+foreach ($args as $a) {
+    if (strpos($a, '--') !== 0) { $carpeta = $a; break; }
+}
+if ($carpeta === '') {
+    fwrite(STDERR, "Uso: php scripts/cargar_plantillas_imagenologia.php <carpeta> [--dry-run] [--actualizar]\n");
+    exit(2);
+}
+$ruta = is_dir($carpeta) ? $carpeta : dirname(__DIR__) . '/' . ltrim($carpeta, '/\\');
+$archivos = glob(rtrim($ruta, '/\\') . '/*.json') ?: [];
+if (!$archivos) {
+    fwrite(STDERR, "No hay archivos .json en $ruta\n");
+    exit(2);
+}
+
+$cfg = resolve_db_runtime_config(dirname(__DIR__));
+$db = new mysqli((string)($cfg['DB_HOST'] ?? '127.0.0.1'), (string)($cfg['DB_USER'] ?? ''), (string)($cfg['DB_PASS'] ?? ''), (string)($cfg['DB_NAME'] ?? ''), (int)($cfg['DB_PORT'] ?? 3306));
+$db->set_charset('utf8mb4');
+echo 'Base de datos: ' . ($cfg['DB_NAME'] ?? '?') . ($dry ? "  (simulación: no se escribe nada)\n" : "\n");
+
+$errores = 0;
+foreach ($archivos as $archivo) {
+    $nombreArchivo = basename($archivo);
+    $data = json_decode((string)file_get_contents($archivo), true);
+    if (!is_array($data) || trim((string)($data['nombre'] ?? '')) === '' || !is_array($data['estructura_json']['sections'] ?? null)) {
+        echo "  ✖ $nombreArchivo: JSON inválido\n";
+        $errores++;
+        continue;
+    }
+    $nombre = trim((string)$data['nombre']);
+    $tipo = trim((string)($data['tipo_examen'] ?? 'ecografia'));
+    $secciones = img_normalize_secciones($data['estructura_json']['sections']);
+    $errId = img_validate_structure_ids($secciones);
+    if (empty($secciones) || $errId !== '') {
+        echo "  ✖ $nombreArchivo: " . ($errId ?: 'sin secciones válidas') . "\n";
+        $errores++;
+        continue;
+    }
+    $problemas = img_campos_validar_defaults($secciones);
+    if ($problemas) {
+        echo "  ✖ $nombreArchivo: " . implode("\n      ", $problemas) . "\n";
+        $errores++;
+        continue;
+    }
+    // Si la normalización descartó campos, algo del JSON no era válido: se avisa en vez de guardar a medias.
+    $enOrigen = 0; foreach ($data['estructura_json']['sections'] as $s) { $enOrigen += count((array)($s['campos'] ?? [])); }
+    $enNormal = 0; foreach ($secciones as $s) { $enNormal += count($s['campos']); }
+    if ($enOrigen !== $enNormal) {
+        echo "  ✖ $nombreArchivo: la normalización descartó " . ($enOrigen - $enNormal) . " campo(s); revisa el JSON\n";
+        $errores++;
+        continue;
+    }
+    $json = json_encode([
+        'pdf_layout_mode' => img_normalize_pdf_layout_mode($data['estructura_json']['pdf_layout_mode'] ?? 'normal'),
+        'sections' => $secciones,
+    ], JSON_UNESCAPED_UNICODE);
+    $desc = (string)($data['descripcion'] ?? '');
+
+    $st = $db->prepare('SELECT id FROM imagenologia_plantillas WHERE nombre = ? AND tipo_examen = ? LIMIT 1');
+    $st->bind_param('ss', $nombre, $tipo);
+    $st->execute();
+    $existente = $st->get_result()->fetch_assoc();
+    $st->close();
+
+    $resumen = count($secciones) . ' secciones, ' . $enNormal . ' campos';
+    if (!$existente) {
+        if (!$dry) {
+            $st = $db->prepare('INSERT INTO imagenologia_plantillas (nombre, tipo_examen, descripcion, estructura_json, es_activa) VALUES (?, ?, ?, ?, 1)');
+            $st->bind_param('ssss', $nombre, $tipo, $desc, $json);
+            $st->execute();
+            $st->close();
+        }
+        echo "  ✔ creada: $nombre ($resumen)\n";
+    } elseif ($actualizar) {
+        if (!$dry) {
+            $id = (int)$existente['id'];
+            $st = $db->prepare('UPDATE imagenologia_plantillas SET descripcion = ?, estructura_json = ?, es_activa = 1, updated_at = NOW() WHERE id = ?');
+            $st->bind_param('ssi', $desc, $json, $id);
+            $st->execute();
+            $st->close();
+        }
+        echo "  ✔ actualizada: $nombre ($resumen)\n";
+    } else {
+        echo "  – ya existe, sin cambios: $nombre  (usa --actualizar para reemplazarla)\n";
+    }
+}
+exit($errores > 0 ? 1 : 0);

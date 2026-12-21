@@ -1,0 +1,354 @@
+{
+  "nombre": "Ecografía transvaginal / pélvica",
+  "tipo_examen": "ecografia",
+  "descripcion": "Formato Dorcas validado por el Dr. Regalado: útero, miometrio, endometrio, anexos, cérvix y fondo de saco.",
+  "estructura_json": {
+    "pdf_layout_mode": "compact",
+    "sections": [
+      {
+        "id": "datos_estudio",
+        "nombre": "Datos del estudio",
+        "campos": [
+          {
+            "id": "via_evaluacion",
+            "label": "Vía de evaluación",
+            "type": "select",
+            "width": "half",
+            "valor_base": "Transvaginal",
+            "options": [
+              "Transvaginal",
+              "Transabdominal",
+              "Transrectal"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "utero",
+        "nombre": "Útero",
+        "campos": [
+          {
+            "id": "utero_dimensiones",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "{{posicion}}, diámetro longitudinal de {{largo}} mm, anteroposterior de {{ap}} mm y transverso de {{transv}} mm. Volumen: {{vol}} cc",
+            "slots": [
+              {
+                "id": "posicion",
+                "label": "Posición",
+                "type": "text",
+                "valor_base": "Anteversoflexo"
+              },
+              {
+                "id": "largo",
+                "label": "Longitudinal (mm)",
+                "type": "number"
+              },
+              {
+                "id": "ap",
+                "label": "Anteroposterior (mm)",
+                "type": "number"
+              },
+              {
+                "id": "transv",
+                "label": "Transverso (mm)",
+                "type": "number"
+              },
+              {
+                "id": "vol",
+                "label": "Volumen (cc)",
+                "type": "number",
+                "computed": {
+                  "tipo": "volumen",
+                  "de": [
+                    "largo",
+                    "ap",
+                    "transv"
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "id": "morfologia_uterina",
+            "label": "Morfología uterina",
+            "type": "select",
+            "width": "half",
+            "valor_base": "Regular",
+            "options": [
+              "Regular",
+              "Irregular"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "miometrio",
+        "nombre": "Miometrio",
+        "campos": [
+          {
+            "id": "miometrio_descripcion",
+            "label": "Descripción",
+            "type": "text",
+            "width": "half",
+            "valor_base": "Visualizado simétrico"
+          },
+          {
+            "id": "miometrio_ecogenicidad",
+            "label": "Ecogenicidad",
+            "type": "select",
+            "width": "half",
+            "valor_base": "Homogéneo",
+            "options": [
+              "Homogéneo",
+              "Heterogéneo"
+            ]
+          },
+          {
+            "id": "patologia_miometrial",
+            "label": "Patología miometrial",
+            "type": "text",
+            "width": "half",
+            "valor_base": "No"
+          }
+        ]
+      },
+      {
+        "id": "endometrio",
+        "nombre": "Endometrio",
+        "campos": [
+          {
+            "id": "endometrio_espesor",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Visualizado claramente, con un espesor de {{espesor}} mm.",
+            "slots": [
+              {
+                "id": "espesor",
+                "label": "Espesor (mm)",
+                "type": "number"
+              }
+            ]
+          },
+          {
+            "id": "endometrio_ecogenicidad",
+            "label": "Ecogenicidad",
+            "type": "select",
+            "width": "half",
+            "valor_base": "Homogéneo",
+            "options": [
+              "Homogéneo",
+              "Heterogéneo"
+            ]
+          },
+          {
+            "id": "endometrio_patron",
+            "label": "Patrón ecográfico",
+            "type": "multiselect",
+            "width": "full",
+            "valor_base": "",
+            "options": [
+              "Trilaminar",
+              "Lineal",
+              "Hipoecogénico",
+              "Hiperecogénico",
+              "Isoecogénico",
+              "Ecogénico"
+            ]
+          },
+          {
+            "id": "interfase_endo_miometrial",
+            "label": "Interfase endo-miometrial",
+            "type": "select",
+            "width": "half",
+            "valor_base": "Regular",
+            "options": [
+              "Regular",
+              "Irregular"
+            ]
+          },
+          {
+            "id": "patologia_endometrial",
+            "label": "Patología endometrial",
+            "type": "text",
+            "width": "half",
+            "valor_base": "No visualizadas."
+          }
+        ]
+      },
+      {
+        "id": "anexo_derecho",
+        "nombre": "Anexo derecho",
+        "campos": [
+          {
+            "id": "ovario_derecho",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Ovario visto de {{medidas}} mm, volumen de {{vol}} cc. {{caracteristicas}}",
+            "slots": [
+              {
+                "id": "medidas",
+                "label": "Medidas (mm)",
+                "type": "text"
+              },
+              {
+                "id": "vol",
+                "label": "Volumen (cc)",
+                "type": "number"
+              },
+              {
+                "id": "caracteristicas",
+                "label": "Características",
+                "type": "text",
+                "valor_base": "Características ecográficas normales."
+              }
+            ]
+          },
+          {
+            "id": "foliculos_derecho",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Se contabilizan {{n}} folículos periféricos entre 2 a 9 mm.",
+            "slots": [
+              {
+                "id": "n",
+                "label": "Folículos antrales",
+                "type": "number"
+              }
+            ]
+          },
+          {
+            "id": "patologia_anexial_derecho",
+            "label": "Patología anexial",
+            "type": "text",
+            "width": "half",
+            "valor_base": "No."
+          }
+        ]
+      },
+      {
+        "id": "anexo_izquierdo",
+        "nombre": "Anexo izquierdo",
+        "campos": [
+          {
+            "id": "ovario_izquierdo",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Ovario visto de {{medidas}} mm, volumen de {{vol}} cc. {{caracteristicas}}",
+            "slots": [
+              {
+                "id": "medidas",
+                "label": "Medidas (mm)",
+                "type": "text"
+              },
+              {
+                "id": "vol",
+                "label": "Volumen (cc)",
+                "type": "number"
+              },
+              {
+                "id": "caracteristicas",
+                "label": "Características",
+                "type": "text",
+                "valor_base": "Características ecográficas normales."
+              }
+            ]
+          },
+          {
+            "id": "foliculos_izquierdo",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Se contabilizan {{n}} folículos periféricos entre 2 a 9 mm.",
+            "slots": [
+              {
+                "id": "n",
+                "label": "Folículos antrales",
+                "type": "number"
+              }
+            ]
+          },
+          {
+            "id": "patologia_anexial_izquierdo",
+            "label": "Patología anexial",
+            "type": "text",
+            "width": "half",
+            "valor_base": "No."
+          }
+        ]
+      },
+      {
+        "id": "cervix",
+        "nombre": "Cérvix",
+        "campos": [
+          {
+            "id": "canal_cervical",
+            "label": "Canal cervical",
+            "type": "text",
+            "width": "half",
+            "valor_base": "Canal cervical lineal."
+          },
+          {
+            "id": "patologia_cervical",
+            "label": "Patología cervical",
+            "type": "text",
+            "width": "half",
+            "valor_base": "No."
+          }
+        ]
+      },
+      {
+        "id": "fondo_saco",
+        "nombre": "Fondo de saco de Douglas",
+        "campos": [
+          {
+            "id": "douglas",
+            "label": "Hallazgo",
+            "type": "text",
+            "width": "full",
+            "valor_base": "No se observa líquido libre."
+          }
+        ]
+      },
+      {
+        "id": "diagnostico_pelvico",
+        "nombre": "Diagnóstico ecográfico",
+        "campos": [
+          {
+            "id": "dictamen_pelvico",
+            "label": "Dictamen",
+            "type": "text",
+            "width": "full",
+            "valor_base": "El estudio ultrasonográfico de los órganos pélvicos muestra:"
+          },
+          {
+            "id": "diagnostico",
+            "label": "Diagnóstico ecográfico",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "ÚTERO ECOGRÁFICAMENTE NORMAL\nOVARIOS NORMALES – GIRADS 1."
+          },
+          {
+            "id": "se_sugiere",
+            "label": "Se sugiere",
+            "type": "text",
+            "width": "full",
+            "valor_base": "Control ecográfico 1 año."
+          },
+          {
+            "id": "nota_contacto",
+            "label": "Nota",
+            "type": "text",
+            "width": "full",
+            "valor_base": "Si tiene alguna duda acerca del estudio realizado, no dude en ponerse en contacto con nosotros."
+          }
+        ]
+      }
+    ]
+  }
+}

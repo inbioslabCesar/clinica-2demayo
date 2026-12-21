@@ -432,3 +432,140 @@ function img_pdf_runs_campos(array $section): array {
     if ($actual) $runs[] = ['complejo' => false, 'campos' => $actual, 'todo' => false];
     return $runs;
 }
+
+// ─── Normalización de la estructura completa (usada por el endpoint y por el cargador de plantillas) ───
+
+function img_normalize_secciones(array $sections): array {
+    $clean = [];
+    $allowedWidths = ['sixth', 'quarter', 'third', 'half', 'full'];
+    foreach ($sections as $s) {
+        $id     = trim((string)($s['id'] ?? ''));
+        $nombre = trim((string)($s['nombre'] ?? ''));
+        if ($id === '' || $nombre === '') continue;
+        $campos = [];
+        foreach ((array)($s['campos'] ?? []) as $c) {
+            $cid = trim((string)($c['id'] ?? ''));
+            if ($cid === '') continue;
+            $tipo = strtolower(trim((string)($c['type'] ?? 'textarea')));
+            if (!in_array($tipo, img_campos_tipos_validos(), true)) $tipo = 'textarea';
+            $width = strtolower(trim((string)($c['width'] ?? 'full')));
+            if (!in_array($width, $allowedWidths, true)) {
+                $width = 'full';
+            }
+            $campoNuevo = [
+                'id'          => $cid,
+                'label'       => trim((string)($c['label'] ?? '')),
+                'type'        => $tipo,
+                'width'       => $width,
+                'break_after' => (bool)($c['break_after'] ?? $c['breakAfter'] ?? false),
+                'placeholder' => trim((string)($c['placeholder'] ?? '')),
+                'valor_base'  => trim((string)($c['valor_base'] ?? '')),
+                'usar_valor_base_si_vacio' => array_key_exists('usar_valor_base_si_vacio', (array)$c)
+                    ? (bool)$c['usar_valor_base_si_vacio']
+                    : true,
+                'required'    => (bool)($c['required'] ?? false),
+            ];
+            // Config propia de los tipos v2 (opciones, frases, checklist, tabla, grupo, cálculos)
+            $campoNuevo = array_merge($campoNuevo, img_campos_config_tipo((array)$c, $tipo));
+            if (!img_campos_tiene_contenido_estructural($campoNuevo)) {
+                continue;
+            }
+            $campos[] = $campoNuevo;
+        }
+        if (!empty($campos)) {
+            $clean[] = ['id' => $id, 'nombre' => $nombre, 'campos' => $campos];
+        }
+    }
+    return $clean;
+}
+
+function img_normalize_pdf_layout_mode($value): string {
+    $mode = strtolower(trim((string)$value));
+    return $mode === 'compact' ? 'compact' : 'normal';
+}
+
+function img_validate_structure_ids(array $sections): string {
+    $sectionIds = [];
+    foreach ($sections as $section) {
+        $sectionId = strtolower(trim((string)($section['id'] ?? '')));
+        if ($sectionId === '') {
+            continue;
+        }
+        if (isset($sectionIds[$sectionId])) {
+            return 'Hay IDs de sección duplicados. Cada sección debe tener un ID técnico único.';
+        }
+        $sectionIds[$sectionId] = true;
+
+        $fieldIds = [];
+        foreach ((array)($section['campos'] ?? []) as $campo) {
+            $fieldId = strtolower(trim((string)($campo['id'] ?? '')));
+            if ($fieldId === '') {
+                continue;
+            }
+            if (isset($fieldIds[$fieldId])) {
+                $sectionNombre = trim((string)($section['nombre'] ?? $sectionId));
+                return 'La sección "' . $sectionNombre . '" tiene IDs de campo duplicados. Corrige los IDs antes de guardar.';
+            }
+            $fieldIds[$fieldId] = true;
+        }
+    }
+    return '';
+}
+
+/**
+ * Revisa que los valores prellenados de una estructura ya normalizada sean coherentes con sus opciones
+ * (un select con valor base que no es una de sus opciones, un checklist con "por defecto" inexistente, etc.).
+ * Devuelve la lista de problemas (vacía si todo está bien).
+ */
+function img_campos_validar_defaults(array $secciones): array {
+    $problemas = [];
+    foreach ($secciones as $s) {
+        foreach ($s['campos'] as $c) {
+            $donde = $s['id'] . '.' . $c['id'];
+            $tipo = $c['type'];
+            if (in_array($tipo, ['select', 'radio'], true) && ($c['valor_base'] ?? '') !== '' && !in_array($c['valor_base'], $c['options'] ?? [], true)) {
+                $problemas[] = "$donde: el valor base «{$c['valor_base']}» no es una de sus opciones";
+            }
+            if ($tipo === 'multiselect' && ($c['valor_base'] ?? '') !== '') {
+                foreach (explode('|', $c['valor_base']) as $v) {
+                    if (!in_array(trim($v), $c['options'] ?? [], true)) $problemas[] = "$donde: «" . trim($v) . '» no es una de sus opciones';
+                }
+            }
+            if ($tipo === 'sentence') {
+                $ids = array_column($c['slots'] ?? [], 'id');
+                foreach ($c['slots'] ?? [] as $sl) {
+                    if (($sl['type'] ?? '') === 'select' && ($sl['valor_base'] ?? '') !== '' && !in_array($sl['valor_base'], $sl['options'] ?? [], true)) {
+                        $problemas[] = "$donde.{$sl['id']}: el valor base no es una de sus opciones";
+                    }
+                    foreach ($sl['computed']['de'] ?? [] as $ref) {
+                        if (!in_array($ref, $ids, true)) $problemas[] = "$donde.{$sl['id']}: el cálculo usa «{$ref}», que no es un hueco de la frase";
+                    }
+                }
+            }
+            if ($tipo === 'table') {
+                foreach ($c['columns'] ?? [] as $col) {
+                    if (($col['type'] ?? '') === 'select' && ($col['valor_base'] ?? '') !== '' && !in_array($col['valor_base'], $col['options'] ?? [], true)) {
+                        $problemas[] = "$donde.{$col['id']}: el valor base no es una de sus opciones";
+                    }
+                }
+            }
+            if ($tipo === 'group') {
+                foreach ($c['campos'] ?? [] as $h) {
+                    if (in_array($h['type'], ['select', 'radio'], true) && ($h['valor_base'] ?? '') !== '' && !in_array($h['valor_base'], $h['options'] ?? [], true)) {
+                        $problemas[] = "$donde.{$h['id']}: el valor base no es una de sus opciones";
+                    }
+                }
+            }
+            if (!empty($c['computed']['fur'])) {
+                [$sid, $cid] = explode('.', $c['computed']['fur']) + [1 => ''];
+                $ok = false;
+                foreach ($secciones as $s2) {
+                    if ($s2['id'] !== $sid) continue;
+                    foreach ($s2['campos'] as $c2) { if ($c2['id'] === $cid && $c2['type'] === 'date') $ok = true; }
+                }
+                if (!$ok) $problemas[] = "$donde: la FUR «{$c['computed']['fur']}» no es un campo de tipo Fecha";
+            }
+        }
+    }
+    return $problemas;
+}

@@ -1,0 +1,795 @@
+{
+  "nombre": "Ecografía morfológica fetal",
+  "tipo_examen": "ecografia",
+  "descripcion": "Formato Dorcas validado por el Dr. Regalado: datos maternos, fetometría, anatomía fetal, placenta, tamizajes, impresión diagnóstica y nota importante.",
+  "estructura_json": {
+    "pdf_layout_mode": "compact",
+    "sections": [
+      {
+        "id": "datos_materno",
+        "nombre": "Datos maternos y del embarazo",
+        "campos": [
+          {
+            "id": "peso_kg",
+            "label": "Peso (kg)",
+            "type": "number",
+            "width": "quarter",
+            "valor_base": ""
+          },
+          {
+            "id": "talla_cm",
+            "label": "Talla (cm)",
+            "type": "number",
+            "width": "quarter",
+            "valor_base": ""
+          },
+          {
+            "id": "pa_derecho",
+            "label": "Presión arterial brazo derecho (mmHg)",
+            "type": "text",
+            "width": "quarter",
+            "valor_base": ""
+          },
+          {
+            "id": "pa_izquierdo",
+            "label": "Presión arterial brazo izquierdo (mmHg)",
+            "type": "text",
+            "width": "quarter",
+            "valor_base": ""
+          },
+          {
+            "id": "fur",
+            "label": "Fecha de última regla corregida",
+            "type": "date",
+            "width": "third",
+            "valor_base": ""
+          },
+          {
+            "id": "fpp",
+            "label": "Fecha probable de parto",
+            "type": "date",
+            "width": "third",
+            "valor_base": ""
+          },
+          {
+            "id": "edad_gestacional",
+            "label": "Edad gestacional",
+            "type": "text",
+            "width": "third",
+            "valor_base": "",
+            "computed": {
+              "tipo": "edad_gestacional",
+              "fur": "datos_materno.fur",
+              "al": "hoy"
+            }
+          },
+          {
+            "id": "visualizacion",
+            "label": "Visualización",
+            "type": "select",
+            "width": "third",
+            "valor_base": "",
+            "options": [
+              "Adecuada",
+              "Limitada"
+            ]
+          },
+          {
+            "id": "tipo_concepcion",
+            "label": "Tipo de concepción",
+            "type": "select",
+            "width": "third",
+            "valor_base": "Espontánea",
+            "options": [
+              "Espontánea",
+              "Inducción de ovulación",
+              "FIV / ICSI"
+            ]
+          },
+          {
+            "id": "caracteristicas",
+            "label": "Características maternas",
+            "type": "table",
+            "width": "full",
+            "row_header": "Característica",
+            "columns": [
+              {
+                "id": "respuesta",
+                "label": "Respuesta",
+                "type": "select",
+                "valor_base": "No",
+                "options": [
+                  "Sí",
+                  "No"
+                ]
+              }
+            ],
+            "rows": [
+              {
+                "id": "partos_antes_de_34_semanas",
+                "label": "Partos antes de 34 semanas"
+              },
+              {
+                "id": "fuma",
+                "label": "Fuma"
+              },
+              {
+                "id": "diabetes",
+                "label": "Diabetes"
+              },
+              {
+                "id": "hipertension_cronica",
+                "label": "Hipertensión crónica"
+              },
+              {
+                "id": "lupus_eritematoso_sistemico",
+                "label": "Lupus eritematoso sistémico"
+              },
+              {
+                "id": "sindrome_antifosfolipidico",
+                "label": "Síndrome antifosfolipídico"
+              },
+              {
+                "id": "antecedente_de_preeclampsia",
+                "label": "Antecedente de preeclampsia"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ultrasonido",
+        "nombre": "Ultrasonido",
+        "campos": [
+          {
+            "id": "fcf",
+            "label": "FCF (lpm)",
+            "type": "number",
+            "width": "third",
+            "valor_base": ""
+          },
+          {
+            "id": "spp",
+            "label": "Situación, presentación y posición",
+            "type": "text",
+            "width": "half",
+            "valor_base": "Longitudinal cefálico izquierdo"
+          }
+        ]
+      },
+      {
+        "id": "fetometria",
+        "nombre": "Fetometría",
+        "campos": [
+          {
+            "id": "fetometria_tabla",
+            "label": "",
+            "type": "table",
+            "width": "full",
+            "row_header": "Medida",
+            "columns": [
+              {
+                "id": "valor",
+                "label": "Valor",
+                "type": "text"
+              },
+              {
+                "id": "percentil",
+                "label": "Percentil (%)",
+                "type": "text"
+              },
+              {
+                "id": "valoracion",
+                "label": "Valoración",
+                "type": "select",
+                "options": [
+                  "Adecuado",
+                  "Aumentado",
+                  "Disminuido",
+                  "Alterado"
+                ]
+              }
+            ],
+            "rows": [
+              {
+                "id": "diametro_biparietal_mm",
+                "label": "Diámetro biparietal (mm)"
+              },
+              {
+                "id": "circunferencia_cefalica_mm",
+                "label": "Circunferencia cefálica (mm)"
+              },
+              {
+                "id": "circunferencia_abdominal_mm",
+                "label": "Circunferencia abdominal (mm)"
+              },
+              {
+                "id": "longitud_femoral_mm",
+                "label": "Longitud femoral (mm)"
+              },
+              {
+                "id": "longitud_tibia_mm",
+                "label": "Longitud tibia (mm)"
+              },
+              {
+                "id": "longitud_perone_mm",
+                "label": "Longitud peroné (mm)"
+              },
+              {
+                "id": "longitud_humeral_mm",
+                "label": "Longitud humeral (mm)"
+              },
+              {
+                "id": "longitud_radio_mm",
+                "label": "Longitud radio (mm)"
+              },
+              {
+                "id": "longitud_cubito_mm",
+                "label": "Longitud cúbito (mm)"
+              },
+              {
+                "id": "diametro_transcerebelar_mm",
+                "label": "Diámetro transcerebelar (mm)"
+              },
+              {
+                "id": "atrio_ventricular_mm",
+                "label": "Atrio ventricular (mm)"
+              },
+              {
+                "id": "cisterna_magna_mm",
+                "label": "Cisterna magna (mm)"
+              },
+              {
+                "id": "pliegue_nucal_mm",
+                "label": "Pliegue nucal (mm)"
+              },
+              {
+                "id": "hueso_nasal_mm",
+                "label": "Hueso nasal (mm)"
+              },
+              {
+                "id": "peso_estimado_fetal_g",
+                "label": "Peso estimado fetal (g)"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "anatomia",
+        "nombre": "Anatomía fetal",
+        "campos": [
+          {
+            "id": "cabeza",
+            "label": "Cabeza",
+            "type": "checklist",
+            "width": "full",
+            "options": [
+              "Normal",
+              "Anormal",
+              "No visible"
+            ],
+            "items": [
+              {
+                "id": "forma",
+                "label": "Forma"
+              },
+              {
+                "id": "complejo_anterior",
+                "label": "Complejo anterior"
+              },
+              {
+                "id": "linea_media",
+                "label": "Línea media"
+              },
+              {
+                "id": "talamos",
+                "label": "Tálamos"
+              },
+              {
+                "id": "ventriculos_laterales",
+                "label": "Ventrículos laterales"
+              },
+              {
+                "id": "cerebelo",
+                "label": "Cerebelo"
+              },
+              {
+                "id": "cisterna_magna",
+                "label": "Cisterna magna"
+              }
+            ],
+            "default": "Normal",
+            "comentario": true
+          },
+          {
+            "id": "cara",
+            "label": "Cara",
+            "type": "checklist",
+            "width": "full",
+            "options": [
+              "Normal",
+              "Anormal",
+              "No visible"
+            ],
+            "items": [
+              {
+                "id": "labio_superior",
+                "label": "Labio superior"
+              },
+              {
+                "id": "fosas_nasales",
+                "label": "Fosas nasales"
+              },
+              {
+                "id": "perfil",
+                "label": "Perfil"
+              },
+              {
+                "id": "orbitas",
+                "label": "Órbitas"
+              },
+              {
+                "id": "nariz",
+                "label": "Nariz"
+              }
+            ],
+            "default": "Normal",
+            "comentario": true
+          },
+          {
+            "id": "cuello",
+            "label": "Cuello",
+            "type": "checklist",
+            "width": "full",
+            "options": [
+              "Normal",
+              "Anormal",
+              "No visible"
+            ],
+            "items": [
+              {
+                "id": "cuello",
+                "label": "Cuello"
+              }
+            ],
+            "default": "Normal",
+            "comentario": true
+          },
+          {
+            "id": "torax",
+            "label": "Tórax",
+            "type": "checklist",
+            "width": "full",
+            "options": [
+              "Normal",
+              "Anormal",
+              "No visible"
+            ],
+            "items": [
+              {
+                "id": "forma",
+                "label": "Forma"
+              },
+              {
+                "id": "tumoraciones",
+                "label": "Tumoraciones"
+              }
+            ],
+            "default": "Normal",
+            "comentario": true
+          },
+          {
+            "id": "corazon",
+            "label": "Corazón",
+            "type": "checklist",
+            "width": "full",
+            "options": [
+              "Normal",
+              "Anormal",
+              "No visible"
+            ],
+            "items": [
+              {
+                "id": "actividad_cardiaca",
+                "label": "Actividad cardiaca"
+              },
+              {
+                "id": "tamano",
+                "label": "Tamaño"
+              },
+              {
+                "id": "eje_cardiaco",
+                "label": "Eje cardíaco"
+              },
+              {
+                "id": "vista_de_4_camaras",
+                "label": "Vista de 4 cámaras"
+              },
+              {
+                "id": "tracto_de_salida_vi",
+                "label": "Tracto de salida VI"
+              },
+              {
+                "id": "tracto_de_salida_vd",
+                "label": "Tracto de salida VD"
+              }
+            ],
+            "default": "Normal",
+            "comentario": true
+          },
+          {
+            "id": "abdomen",
+            "label": "Abdomen",
+            "type": "checklist",
+            "width": "full",
+            "options": [
+              "Normal",
+              "Anormal",
+              "No visible"
+            ],
+            "items": [
+              {
+                "id": "estomago",
+                "label": "Estómago"
+              },
+              {
+                "id": "intestino",
+                "label": "Intestino"
+              },
+              {
+                "id": "rinones",
+                "label": "Riñones"
+              },
+              {
+                "id": "vejiga",
+                "label": "Vejiga"
+              },
+              {
+                "id": "insercion_de_cordon",
+                "label": "Inserción de cordón"
+              }
+            ],
+            "default": "Normal",
+            "comentario": true
+          },
+          {
+            "id": "columna",
+            "label": "Columna",
+            "type": "checklist",
+            "width": "full",
+            "options": [
+              "Normal",
+              "Anormal",
+              "No visible"
+            ],
+            "items": [
+              {
+                "id": "columna_vertebral",
+                "label": "Columna vertebral"
+              }
+            ],
+            "default": "Normal",
+            "comentario": true
+          },
+          {
+            "id": "extremidades",
+            "label": "Extremidades (no incluye valoración de dedos)",
+            "type": "checklist",
+            "width": "full",
+            "options": [
+              "Normal",
+              "Anormal",
+              "No visible"
+            ],
+            "items": [
+              {
+                "id": "extremidad_superior_derecha",
+                "label": "Extremidad superior derecha"
+              },
+              {
+                "id": "extremidad_superior_izquierda",
+                "label": "Extremidad superior izquierda"
+              },
+              {
+                "id": "extremidad_inferior_derecha",
+                "label": "Extremidad inferior derecha"
+              },
+              {
+                "id": "extremidad_inferior_izquierda",
+                "label": "Extremidad inferior izquierda"
+              }
+            ],
+            "default": "Normal",
+            "comentario": true
+          },
+          {
+            "id": "sexo_fetal",
+            "label": "Sexo fetal",
+            "type": "select",
+            "width": "half",
+            "valor_base": "",
+            "options": [
+              "Femenino",
+              "Masculino",
+              "Sorpresa"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "placenta",
+        "nombre": "Placenta, cordón y líquido amniótico",
+        "campos": [
+          {
+            "id": "localizacion_placentaria",
+            "label": "Localización placentaria",
+            "type": "text",
+            "width": "half",
+            "valor_base": "",
+            "placeholder": "Posterior / Grado II / Espesor __ mm"
+          },
+          {
+            "id": "acretismo",
+            "label": "Datos de acretismo placentario",
+            "type": "text",
+            "width": "half",
+            "valor_base": "No vistos"
+          },
+          {
+            "id": "circular_cordon",
+            "label": "Circular de cordón",
+            "type": "text",
+            "width": "half",
+            "valor_base": "No"
+          },
+          {
+            "id": "insercion_cordon",
+            "label": "Inserción placentaria del cordón umbilical",
+            "type": "select",
+            "width": "half",
+            "valor_base": "Central",
+            "options": [
+              "Central",
+              "Marginal",
+              "Velamentosa"
+            ]
+          },
+          {
+            "id": "vasos_cordon",
+            "label": "Número de vasos del cordón",
+            "type": "select",
+            "width": "half",
+            "valor_base": "3",
+            "options": [
+              "3",
+              "2"
+            ]
+          },
+          {
+            "id": "columna_liquido",
+            "label": "Columna máxima de líquido amniótico (mm)",
+            "type": "number",
+            "width": "half",
+            "valor_base": ""
+          }
+        ]
+      },
+      {
+        "id": "tamizaje_placentario",
+        "nombre": "Tamizaje de disfunción placentaria",
+        "campos": [
+          {
+            "id": "ip_uterina_derecha",
+            "label": "IP arteria uterina derecha",
+            "type": "number",
+            "width": "third",
+            "valor_base": ""
+          },
+          {
+            "id": "ip_uterina_izquierda",
+            "label": "IP arteria uterina izquierda",
+            "type": "number",
+            "width": "third",
+            "valor_base": ""
+          },
+          {
+            "id": "ip_promedio",
+            "label": "IP promedio",
+            "type": "number",
+            "width": "third",
+            "valor_base": ""
+          },
+          {
+            "id": "riesgo_preeclampsia",
+            "label": "Valoración del riesgo de preeclampsia según Clinic de Barcelona",
+            "type": "table",
+            "width": "full",
+            "row_header": "Riesgo",
+            "columns": [
+              {
+                "id": "riesgo_basal_1",
+                "label": "Riesgo basal (1:)",
+                "type": "text"
+              },
+              {
+                "id": "riesgo_ajustado_1",
+                "label": "Riesgo ajustado (1:)",
+                "type": "text"
+              },
+              {
+                "id": "interpretacion",
+                "label": "Interpretación",
+                "type": "select",
+                "options": [
+                  "Bajo riesgo",
+                  "Riesgo intermedio",
+                  "Alto riesgo"
+                ]
+              }
+            ],
+            "rows": [
+              {
+                "id": "preeclampsia",
+                "label": "Preeclampsia"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "tamizaje_cromosomopatia",
+        "nombre": "Tamizaje de cromosomopatía por ultrasonido en el segundo trimestre",
+        "campos": [
+          {
+            "id": "marcadores",
+            "label": "",
+            "type": "table",
+            "width": "full",
+            "row_header": "Parámetro",
+            "columns": [
+              {
+                "id": "hallazgo",
+                "label": "Hallazgo",
+                "type": "select",
+                "valor_base": "No",
+                "options": [
+                  "Sí",
+                  "No"
+                ]
+              },
+              {
+                "id": "interpretacion",
+                "label": "Interpretación",
+                "type": "select",
+                "valor_base": "Negativo",
+                "options": [
+                  "Negativo",
+                  "Positivo"
+                ]
+              }
+            ],
+            "rows": [
+              {
+                "id": "ventriculo_posterior_aumentado",
+                "label": "Ventrículo posterior aumentado"
+              },
+              {
+                "id": "pliegue_nucal_aumentado",
+                "label": "Pliegue nucal aumentado"
+              },
+              {
+                "id": "hueso_nasal_hipoplasico",
+                "label": "Hueso nasal hipoplásico"
+              },
+              {
+                "id": "arteria_subclavia_derecha_aberrante",
+                "label": "Arteria subclavia derecha aberrante"
+              },
+              {
+                "id": "foco_hiperecogenico_intracardiaco",
+                "label": "Foco hiperecogénico intracardiaco"
+              },
+              {
+                "id": "intestino_hiperecogenico",
+                "label": "Intestino hiperecogénico"
+              },
+              {
+                "id": "hidronefrosis",
+                "label": "Hidronefrosis"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "cervicometria",
+        "nombre": "Valoración del riesgo de parto prematuro a través de la cervicometría",
+        "campos": [
+          {
+            "id": "cervicometria_tabla",
+            "label": "",
+            "type": "table",
+            "width": "full",
+            "row_header": "Medición",
+            "columns": [
+              {
+                "id": "al_reposo_mm",
+                "label": "Al reposo (mm)",
+                "type": "number"
+              },
+              {
+                "id": "al_esfuerzo_mm",
+                "label": "Al esfuerzo (mm)",
+                "type": "number"
+              },
+              {
+                "id": "interpretacion",
+                "label": "Interpretación",
+                "type": "select",
+                "options": [
+                  "Bajo riesgo",
+                  "Riesgo intermedio",
+                  "Alto riesgo"
+                ]
+              }
+            ],
+            "rows": [
+              {
+                "id": "cervicometria",
+                "label": "Cervicometría"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "conclusion",
+        "nombre": "Impresión diagnóstica",
+        "campos": [
+          {
+            "id": "impresion_diagnostica",
+            "label": "Impresión diagnóstica",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": ""
+          },
+          {
+            "id": "hallazgos",
+            "label": "Hallazgos",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": ""
+          },
+          {
+            "id": "comentarios",
+            "label": "Comentarios",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": ""
+          },
+          {
+            "id": "plan_sugerido",
+            "label": "Plan materno fetal sugerido",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": ""
+          }
+        ]
+      },
+      {
+        "id": "nota_importante",
+        "nombre": "Aviso a la paciente",
+        "campos": [
+          {
+            "id": "nota_legal",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "Nota importante: la paciente esta informada de que la precisión ecográfica para el diagnóstico de patologías fetales (incluye sexo fetal) depende de la edad gestacional(más fiable alrededor de la 20-24 semanas), del tipo de anomalías (algunas tienen poca o nula expresividad ecográfica), de las condiciones de la paciente (obesidad, falta de líquido amniótico, posición fetal, cirugía anterior, etc.). El ultrasonido sólo puede informar de la existencia de posibles anomalías físicas y no de defectos congénitos de otra naturaleza (bioquímicos, metabólicos, genéticos, cromosómicos, etc.). En algunos casos, la detección de una anomalía será forzosamente tardía (infecciones fetales, algunas anomalías digestivas, obstrucciones urinarias e intestinales, trastornos del desarrollo del esqueleto, cerebrales, etc.), dado que tales patologías se originan o manifiestan en una etapa avanzada de la gestación. El ultrasonido, aunque orienta sobre la evolución del feto, no tiene por si sola un valor absoluto para asegurar el bienestar fetal.\n\nNota importante: Este estudio esta realizado bajo las normas internacionales establecidas en las guías internacionales propuestas para la realización de un examen ecográfico prenatal. Cuando es utilizado ultrasonido Doppler se mantienen los índices térmicos y mecánicos siempre por debajo de 1, esto como medida de seguridad emitida en la disposición ALARA (as low as reasonable achievable)."
+          }
+        ]
+      }
+    ]
+  }
+}
