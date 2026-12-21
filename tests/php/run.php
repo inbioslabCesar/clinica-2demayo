@@ -3171,6 +3171,142 @@ prueba('laboratorio (BD): la hemoglobina de una adulta no se compara con la refe
     }
 }, true);
 
+require_once $root . '/modules/LaboratorioResultadosDia.php';
+
+prueba('laboratorio del día: tipos de fila (incluida la codificación dañada), valores por nombre/código y títulos sin contenido', function () {
+    iguales('parametro', LaboratorioResultadosDia::tipoFila('Parámetro'));
+    iguales('parametro', LaboratorioResultadosDia::tipoFila('ParÃ¡metro'), 'importado con la codificación dañada');
+    iguales('titulo', LaboratorioResultadosDia::tipoFila('TÃ­tulo'));
+    iguales('subtitulo', LaboratorioResultadosDia::tipoFila('SubtÃ­tulo'));
+    iguales('texto', LaboratorioResultadosDia::tipoFila('Texto Largo'));
+    iguales('texto', LaboratorioResultadosDia::tipoFila('Campo'));
+    iguales('parametro', LaboratorioResultadosDia::tipoFila(null), 'sin tipo: parámetro (como antes)');
+    iguales('', LaboratorioResultadosDia::tipoFila('Otra cosa'));
+    iguales('Parámetro', LaboratorioResultadosDia::repararTexto('ParÃ¡metro'));
+    iguales('Parámetro', LaboratorioResultadosDia::repararTexto('Parámetro'), 'texto sano no se toca');
+    iguales('Ñandú', LaboratorioResultadosDia::repararTexto('Ñandú'));
+
+    $res = ['3__Hematocrito ' => '41', '3__hemoglobina' => '13.5', '3__Vacio' => '  ', '3__otro' => null];
+    iguales('41', LaboratorioResultadosDia::valorDe($res, '3', 'Hematocrito ', 'hematocrito'), 'por nombre con espacio final');
+    iguales('41', LaboratorioResultadosDia::valorDe($res, '3', 'Hematocrito', ''), 'por nombre sin espacio');
+    iguales('13.5', LaboratorioResultadosDia::valorDe($res, '3', 'Hemoglobina', 'hemoglobina'), 'por código interno');
+    iguales(null, LaboratorioResultadosDia::valorDe($res, '3', 'Vacio', ''), 'valor en blanco = sin resultado');
+    iguales(null, LaboratorioResultadosDia::valorDe($res, '9', 'Hematocrito', 'hematocrito'), 'otro examen');
+});
+
+prueba('laboratorio del día: el examen trae TODOS los parámetros con su referencia por sexo/edad, estado, validación y resultados de texto', function () {
+    $examen = ['id' => 56, 'nombre' => 'UROCULTIVO', 'valores_referenciales' => [
+        ['tipo' => 'TÃ­tulo', 'nombre' => 'UROCULTIVO '],
+        ['tipo' => 'SubtÃ­tulo', 'nombre' => 'EXAMEN MICROSCOPICO '],
+        ['tipo' => 'ParÃ¡metro', 'nombre' => 'LEUCOCITOS ', 'codigo_interno' => 'leucocitos', 'unidad' => 'XCAMPO', 'referencias' => [['valor' => '0 - 5', 'sexo' => 'cualquiera', 'edad_min' => '0', 'edad_max' => '120']]],
+        ['tipo' => 'ParÃ¡metro', 'nombre' => 'HEMATIES ', 'codigo_interno' => 'hematies', 'referencias' => []],
+        ['tipo' => 'ParÃ¡metro', 'nombre' => 'PIOCITOS ', 'codigo_interno' => 'piocitos'],  // sin resultado cargado
+        ['tipo' => 'SubtÃ­tulo', 'nombre' => 'ANTIBIOGRAMA VACIO '],                      // sin nada debajo: se poda
+        ['tipo' => 'SubtÃ­tulo', 'nombre' => 'RESULTADO DE CULTIVO '],
+        ['tipo' => 'Texto Largo', 'nombre' => 'GERMEN AISLADO ', 'codigo_interno' => 'germen_aislado'],
+        ['tipo' => 'Parámetro', 'nombre' => 'Hemoglobina', 'codigo_interno' => 'hemoglobina', 'unidad' => 'g/dl', 'referencias' => [
+            ['valor' => '15.5 - 22.5', 'sexo' => 'cualquiera', 'edad_min' => '0', 'edad_max' => '0'],
+            ['valor' => '11.5 - 14.1', 'sexo' => 'femenino', 'edad_min' => '18', 'edad_max' => '120'],
+        ]],
+    ]];
+    $res = [
+        '56__LEUCOCITOS ' => '8', '56__HEMATIES ' => '2', '56__GERMEN AISLADO ' => 'E. coli > 100 000 UFC/ml',
+        '56__Hemoglobina' => '9.0',
+        '56__param_validado__leucocitos' => 1, '56__param_validado_at__leucocitos' => '2026-11-29 21:02:53',
+        '56__param_validado__hemoglobina' => 0,
+    ];
+    $adulta = ['sexo' => 'F', 'edad' => 30, 'edad_unidad' => 'años'];
+    $e = LaboratorioResultadosDia::examen($examen, $res, $adulta, '2026-11-29');
+    iguales('UROCULTIVO', $e['nombre']);
+    iguales(['parcial', 5, 4], [$e['estado'], $e['total_definidos'], $e['total_con_resultado']], '5 parámetros definidos, 4 con resultado (uno sin cargar)');
+    $tipos = array_map(fn($f) => $f['tipo'] . ':' . $f['nombre'], $e['filas']);
+    iguales(['titulo:UROCULTIVO', 'subtitulo:EXAMEN MICROSCOPICO', 'parametro:LEUCOCITOS', 'parametro:HEMATIES', 'subtitulo:RESULTADO DE CULTIVO', 'texto:GERMEN AISLADO', 'parametro:Hemoglobina'], $tipos, 'filas en orden, nombres reparados, subtítulo vacío podado');
+    $por = array_column($e['filas'], null, 'nombre');
+    iguales(['8', 'XCAMPO', '0 - 5', 'alto', true], [$por['LEUCOCITOS']['valor'], $por['LEUCOCITOS']['unidad'], $por['LEUCOCITOS']['referencia'], $por['LEUCOCITOS']['estado'], $por['LEUCOCITOS']['validado']], 'valor 8 contra 0-5: alto y validado');
+    iguales('2026-11-29 21:02:53', $por['LEUCOCITOS']['validado_en']);
+    iguales(['sin_referencia', null], [$por['HEMATIES']['estado'], $por['HEMATIES']['validado']], 'sin referencias definidas');
+    iguales(['texto', 'E. coli > 100 000 UFC/ml'], [$por['GERMEN AISLADO']['estado'], $por['GERMEN AISLADO']['valor']], 'resultado de texto');
+    iguales(['11.5 - 14.1', 'bajo', false], [$por['Hemoglobina']['referencia'], $por['Hemoglobina']['estado'], $por['Hemoglobina']['validado']], 'adulta con 9.0: referencia de mujeres adultas, bajo, sin validar');
+    iguales([2, 1], [$e['fuera_de_rango'], $e['sin_validar']], 'conteos: 2 fuera de rango (leucocitos, hemoglobina) y 1 sin validar');
+
+    // Sin edad: la hemoglobina trae referencias pero no se puede decidir
+    $sinEdad = LaboratorioResultadosDia::examen($examen, $res, ['sexo' => 'F'], '2026-11-29');
+    $h = array_column($sinEdad['filas'], null, 'nombre')['Hemoglobina'];
+    iguales(['referencia_no_determinada', ''], [$h['estado'], $h['referencia']]);
+    iguales(true, count($h['referencias']) >= 1);
+    iguales([1, 1], [$sinEdad['fuera_de_rango'], $sinEdad['sin_referencia']], 'solo leucocitos fuera de rango; la hemoglobina cuenta como sin referencia determinada');
+
+    // Un examen sin ningún resultado
+    $vacio = LaboratorioResultadosDia::examen($examen, [], $adulta, '2026-11-29');
+    iguales(['sin_resultados', 0, []], [$vacio['estado'], $vacio['total_con_resultado'], $vacio['filas']]);
+});
+
+prueba('laboratorio del día (BD): todos los exámenes y parámetros de la fecha, de cualquier médico, con acceso registrado y fecha validada', function () {
+    global $mysqli, $root;
+    $php = PHP_BINARY;
+    $llamar = function (string $query) use ($php, $root): array {
+        $cmd = escapeshellarg($php) . ' -d log_errors=0 ' . escapeshellarg($root . '/tests/php/support/ep_contexto.php') . ' ' . escapeshellarg($query);
+        $json = json_decode((string)shell_exec($cmd), true);
+        return is_array($json) ? $json : ['success' => false, 'error' => 'respuesta no válida'];
+    };
+    $meds = $mysqli->query('SELECT id FROM medicos ORDER BY id LIMIT 2')->fetch_all(MYSQLI_ASSOC);
+    $m1 = (int)$meds[0]['id']; $m2 = (int)($meds[1]['id'] ?? $meds[0]['id']);
+    $dni = 'T9999983';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo, edad, edad_unidad) VALUES ('LABDIA', 'PHPTEST', 'HCLABDIA', '$dni', 'F', 30, 'años')");
+    $pid = (int)$mysqli->insert_id;
+    $ids = ['ord' => [], 'cons' => []];
+    $ex = json_encode([['id' => 56, 'nombre' => 'UROCULTIVO', 'valores_referenciales' => [
+        ['tipo' => 'ParÃ¡metro', 'nombre' => 'LEUCOCITOS ', 'codigo_interno' => 'leucocitos', 'unidad' => 'XCAMPO', 'referencias' => [['valor' => '0 - 5', 'sexo' => 'cualquiera']]],
+        ['tipo' => 'Texto Largo', 'nombre' => 'GERMEN AISLADO ', 'codigo_interno' => 'germen_aislado'],
+    ]]], JSON_UNESCAPED_UNICODE);
+    $ex2 = json_encode([['id' => 3, 'nombre' => 'GLUCOSA', 'valores_referenciales' => [
+        ['tipo' => 'Parámetro', 'nombre' => 'Glucosa', 'codigo_interno' => 'glucosa', 'unidad' => 'mg/dl', 'referencias' => [['valor' => '70 - 110']]],
+    ]]], JSON_UNESCAPED_UNICODE);
+    $dia = '2026-03-14';
+    try {
+        foreach ([[$m1, $ex, ['56__LEUCOCITOS ' => '9', '56__GERMEN AISLADO ' => 'Sin desarrollo']], [$m2, $ex2, ['3__Glucosa' => '90']]] as $k => [$mid, $exJson, $resultado]) {
+            $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pid, $mid, '$dia', '09:0$k:00', 'completada')");
+            $cid = (int)$mysqli->insert_id; $ids['cons'][] = $cid;
+            $e = $mysqli->real_escape_string($exJson);
+            $mysqli->query("INSERT INTO ordenes_laboratorio (consulta_id, paciente_id, examenes, fecha, estado) VALUES ($cid, $pid, '$e', '$dia 10:0$k:00', 'completado')");
+            $oid = (int)$mysqli->insert_id; $ids['ord'][] = $oid;
+            $r = $mysqli->real_escape_string(json_encode($resultado));
+            $mysqli->query("INSERT INTO resultados_laboratorio (consulta_id, orden_id, tipo_examen, resultados, fecha) VALUES ($cid, $oid, 'X', '$r', '$dia 11:00:00')");
+        }
+        // Otro día: no debe aparecer
+        $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pid, $m1, '2026-03-15', '09:00:00', 'completada')");
+        $cid = (int)$mysqli->insert_id; $ids['cons'][] = $cid;
+        $e = $mysqli->real_escape_string($ex2);
+        $mysqli->query("INSERT INTO ordenes_laboratorio (consulta_id, paciente_id, examenes, fecha, estado) VALUES ($cid, $pid, '$e', '2026-03-15 10:00:00', 'completado')");
+        $ids['ord'][] = (int)$mysqli->insert_id;
+
+        $d = ContextoClinicoPaciente::laboratorioDelDia($mysqli, $pid, $dia);
+        iguales(2, count($d['ordenes']), 'las dos órdenes del día (de dos médicos), no la del otro día');
+        iguales([2, 3, 1], [$d['resumen']['examenes'], $d['resumen']['parametros'], $d['resumen']['fuera_de_rango']], 'resumen del día: 2 exámenes, 3 resultados, 1 fuera de rango (leucocitos 9 > 5)');
+        $filas = $d['ordenes'][0]['examenes'][0]['filas'];
+        iguales(['LEUCOCITOS', 'GERMEN AISLADO'], array_column($filas, 'nombre'), 'examen con tipos dañados: aparecen sus parámetros y el texto');
+        iguales(null, ContextoClinicoPaciente::laboratorioDelDia($mysqli, $pid, '14/03/2026'), 'fecha mal escrita');
+        iguales(0, count(ContextoClinicoPaciente::laboratorioDelDia($mysqli, 999999999, $dia)['ordenes']), 'otro paciente: nada');
+        iguales($dia, ContextoClinicoPaciente::historial($mysqli, $pid, 'laboratorio', 1, 10)['items'][0]['dia'] === '2026-03-15' ? $dia : '', 'la lista trae el campo dia');
+
+        // Por el endpoint real
+        $antes = (int)$mysqli->query("SELECT COUNT(*) n FROM seguimiento_clinico_accesos WHERE paciente_id = $pid AND accion = 'lab_dia'")->fetch_assoc()['n'];
+        $r = $llamar("accion=laboratorio_dia&paciente_id=$pid&fecha=$dia");
+        iguales(true, $r['success'] ?? false, 'el endpoint responde: ' . json_encode($r));
+        iguales(2, count($r['ordenes']));
+        $despues = (int)$mysqli->query("SELECT COUNT(*) n FROM seguimiento_clinico_accesos WHERE paciente_id = $pid AND accion = 'lab_dia'")->fetch_assoc()['n'];
+        iguales($antes + 1, $despues, 'la apertura queda registrada');
+        iguales(false, $llamar("accion=laboratorio_dia&paciente_id=$pid&fecha=ayer")['success'] ?? true, 'fecha inválida: 422');
+        iguales(false, $llamar("accion=laboratorio_dia&paciente_id=999999999&fecha=$dia")['success'] ?? true, 'paciente inexistente');
+    } finally {
+        $mysqli->query("DELETE FROM seguimiento_clinico_accesos WHERE paciente_id = $pid");
+        foreach ($ids['ord'] as $o) { $mysqli->query("DELETE FROM resultados_laboratorio WHERE orden_id = $o"); $mysqli->query("DELETE FROM ordenes_laboratorio WHERE id = $o"); }
+        foreach ($ids['cons'] as $c) $mysqli->query("DELETE FROM consultas WHERE id = $c");
+        $mysqli->query("DELETE FROM pacientes WHERE id = $pid");
+    }
+}, true);
+
 $bd = null;
 if ($conBd) {
     ob_start();

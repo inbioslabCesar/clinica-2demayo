@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/LaboratorioResultadosDia.php';
 
 require_once __DIR__ . '/ConsultasAgendaCore.php';
 
@@ -132,7 +133,7 @@ final class SeguimientoClinico {
                 if (!is_array($vr)) continue;
                 $nombre = (string)($vr['nombre'] ?? '');
                 $codigo = (string)($vr['codigo_interno'] ?? '');
-                if (trim($nombre) === '' || (string)($vr['tipo'] ?? 'Parámetro') !== 'Parámetro') continue;
+                if (trim($nombre) === '' || \LaboratorioResultadosDia::tipoFila($vr['tipo'] ?? 'Parámetro') !== 'parametro') continue;
                 $valor = $resultados[$id . '__' . $nombre] ?? ($codigo !== '' ? ($resultados[$id . '__' . $codigo] ?? null) : null);
                 if ($valor === null || (is_string($valor) && trim($valor) === '')) continue;
                 $ref = '';
