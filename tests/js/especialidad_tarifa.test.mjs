@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {
   especialidadesDelMedico, medicoTieneEspecialidad, medicosParaTarifa, opcionesEspecialidadTarifa, especialidadValidaPara,
-  elegirTarifaConsulta, etiquetaEspecialidadTarifa, resolverTarifaSeleccionada, opcionesAgregablesTarifa, esEspecialidadAgregable,
+  elegirTarifaConsulta, etiquetaEspecialidadTarifa, resolverTarifaSeleccionada, opcionesAgregablesTarifa, esEspecialidadAgregable, consultasSinEspecialidadAmbiguas,
 } from "../../src/utils/especialidadTarifa.js";
 import { construirTarifasConsulta } from "../../src/utils/tarifasConsulta.js";
 
@@ -108,6 +108,21 @@ t("Gestión de Tarifas: se pueden elegir especialidades de la clínica que el m�
   assert.equal(esEspecialidadAgregable(5, medicos, "GINECOLOGO OBSTETRA"), false, "una propia no se agrega");
   assert.equal(esEspecialidadAgregable(5, medicos, ""), false);
   assert.equal(esEspecialidadAgregable(5, medicos, "Cardiología"), false, "una que no existe en la clínica no se puede agregar así");
+});
+
+t("Gestión de Tarifas avisa de las consultas sin especialidad de un médico con varias consultas", () => {
+  const tarifas = [
+    { id: 1, servicio_tipo: "consulta", activo: 1, medico_id: 7, especialidad: "Ginecología" },
+    { id: 2, servicio_tipo: "consulta", activo: 1, medico_id: 7, especialidad: null },                // ambigua: la HC usaría la principal
+    { id: 3, servicio_tipo: "consulta", activo: 1, medico_id: 8, especialidad: null },                // un solo médico con una sola consulta: normal
+    { id: 4, servicio_tipo: "consulta", activo: 1, medico_id: null, especialidad: null },             // general: no aplica
+    { id: 5, servicio_tipo: "consulta", activo: 0, medico_id: 9, especialidad: null },
+    { id: 6, servicio_tipo: "consulta", activo: 1, medico_id: 9, especialidad: "" },                  // la otra de 9 está inactiva: no es ambigua
+    { id: 7, servicio_tipo: "ecografia", activo: 1, medico_id: 7, especialidad: null },
+  ];
+  assert.deepEqual([...consultasSinEspecialidadAmbiguas(tarifas)], [2]);
+  assert.equal(consultasSinEspecialidadAmbiguas(null).size, 0);
+  assert.deepEqual([...consultasSinEspecialidadAmbiguas([{ id: 1, servicio_tipo: "consulta", activo: 1, medico_id: 7 }, { id: 2, servicio_tipo: "consulta", activo: 1, medico_id: 7 }])].sort(), [1, 2], "dos consultas sin especialidad: ambas");
 });
 
 console.log(`\n${n} pruebas pasaron`);

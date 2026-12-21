@@ -92,6 +92,17 @@ export function resolverTarifaSeleccionada(tarifas, medicoId, tarifaId, especial
   return elegirTarifaConsulta(lista, medicoId, especialidad);
 }
 
+/**
+ * Consultas de un médico que tiene VARIAS consultas activas y esta no lleva especialidad: la HC de esa consulta se abrirá con la
+ * plantilla de la principal del médico (p. ej. "Medicina General" de un ginecólogo abre como Ginecología). Devuelve los ids a avisar.
+ */
+export function consultasSinEspecialidadAmbiguas(tarifas) {
+  const consultas = (Array.isArray(tarifas) ? tarifas : []).filter((t) => String(t?.servicio_tipo) === "consulta" && Number(t?.activo ?? 1) === 1 && Number(t?.medico_id) > 0);
+  const porMedico = new Map();
+  for (const t of consultas) porMedico.set(Number(t.medico_id), (porMedico.get(Number(t.medico_id)) || 0) + 1);
+  return new Set(consultas.filter((t) => porMedico.get(Number(t.medico_id)) > 1 && !String(t.especialidad ?? "").trim()).map((t) => Number(t.id)));
+}
+
 export function etiquetaEspecialidadTarifa(tarifa) {
   const esp = String(tarifa?.especialidad ?? "").trim();
   return esp ? `Especialidad: ${esp}` : "";
