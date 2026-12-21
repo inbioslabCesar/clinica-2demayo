@@ -1,7 +1,7 @@
 // node tests/js/contexto_clinico.test.mjs
 import assert from "node:assert/strict";
 import {
-  CARDS_DEFAULT, normalizarConfig, cargarConfig, guardarConfig, moverCard, alternarCard, unirAlertas, clasesSeveridad, fechaCorta, rolAutomaticoCampo, rolCampoAlerta, alertaDesdeCampo, clavesTextoDePlantilla, debeAplicarPrecarga, aplicarPrecarga, etiquetaPrecarga,
+  CARDS_DEFAULT, normalizarConfig, cargarConfig, guardarConfig, moverCard, alternarCard, unirAlertas, clasesSeveridad, fechaCorta, rolAutomaticoCampo, rolCampoAlerta, alertaDesdeCampo, clavesTextoDePlantilla, debeAplicarPrecarga, aplicarPrecarga, etiquetaPrecarga, agruparPorDia, estadoParametro, textoReferencia, filasVisibles, resumenDia
 } from "../../src/components/hc/ContextoClinico/contextoClinicoUtils.js";
 
 let n = 0;
@@ -120,6 +120,52 @@ t("precarga: solo llena campos vacíos, nunca pisa lo escrito, y la etiqueta des
   assert.equal(etiquetaPrecarga(r.precargados, "comorbilidades", "HTA"), "Precargado de consultas anteriores · revisa y edita");
   assert.equal(etiquetaPrecarga(r.precargados, "motivo", ""), "");
   assert.equal(etiquetaPrecarga(null, "alergias", "x"), "");
+});
+
+t("laboratorio: las órdenes se agrupan por día con sus destacados y solicitantes", () => {
+  const items = [
+    { id: 3, dia: "2026-11-29", fecha: "2026-11-29 21:17:26", destacados: ["Eosinófilos 5 % ↑"], tiene_resultado: false, solicito: "Dr. A" },
+    { id: 2, dia: "2026-11-29", fecha: "2026-11-29 21:01:03", destacados: ["Eosinófilos 5 % ↑", "Linfocitos 50 % ↑"], tiene_resultado: true, solicito: "Dr. B" },
+    { id: 1, fecha: "2026-10-02 08:00:00", destacados: [], tiene_resultado: true, solicito: "Dr. A" },
+    { id: 0, destacados: [] },
+  ];
+  const g = agruparPorDia(items);
+  assert.equal(g.length, 2, "dos días; el ítem sin fecha se ignora");
+  assert.deepEqual(g.map((x) => [x.dia, x.items.length]), [["2026-11-29", 2], ["2026-10-02", 1]], "orden recibido y día tomado de la fecha si falta");
+  assert.deepEqual(g[0].destacados, ["Eosinófilos 5 % ↑", "Linfocitos 50 % ↑"], "sin repetir");
+  assert.deepEqual(g[0].solicitantes, ["Dr. A", "Dr. B"]);
+  assert.equal(g[0].conResultado, true);
+  assert.deepEqual(agruparPorDia(null), []);
+});
+
+t("laboratorio: estado, referencia y filtro de solo fuera de rango", () => {
+  assert.equal(estadoParametro("alto").texto, "Alto ↑");
+  assert.equal(estadoParametro("bajo").texto, "Bajo ↓");
+  assert.equal(estadoParametro("referencia_no_determinada").texto, "Referencia no determinada");
+  assert.equal(estadoParametro("inventado").texto, "Sin referencia");
+  assert.equal(textoReferencia({ referencia: "70 - 110", estado: "normal" }), "70 - 110");
+  assert.equal(textoReferencia({ referencia: "", estado: "referencia_no_determinada", referencias: ["15.5 - 22.5", "11.5 - 14.1"] }), "Según edad: 15.5 - 22.5 · 11.5 - 14.1");
+  assert.equal(textoReferencia({ referencia: "", estado: "sin_referencia" }), "—");
+
+  const filas = [
+    { tipo: "titulo", nombre: "HEMOGRAMA" },
+    { tipo: "parametro", nombre: "Hematocrito", estado: "normal" },
+    { tipo: "subtitulo", nombre: "FÓRMULA" },
+    { tipo: "parametro", nombre: "Eosinófilos", estado: "alto" },
+    { tipo: "subtitulo", nombre: "OTRO" },
+    { tipo: "parametro", nombre: "Basófilos", estado: "normal" },
+    { tipo: "texto", nombre: "Observaciones", estado: "texto" },
+  ];
+  assert.equal(filasVisibles(filas, false), filas, "sin filtro: todo, el mismo arreglo");
+  assert.deepEqual(filasVisibles(filas, true).map((f) => f.nombre), ["HEMOGRAMA", "FÓRMULA", "Eosinófilos"], "solo lo anormal con sus títulos; subtítulos vacíos fuera");
+  assert.deepEqual(filasVisibles([{ tipo: "parametro", nombre: "x", estado: "normal" }], true), []);
+  assert.deepEqual(filasVisibles(null, true), []);
+});
+
+t("laboratorio: resumen del día", () => {
+  assert.equal(resumenDia({ parametros: 16, fuera_de_rango: 2, sin_referencia: 2, sin_validar: 0, pendientes: 1 }), "16 resultados · 2 fuera de rango · 2 sin referencia determinada · 1 examen pendiente");
+  assert.equal(resumenDia({ parametros: 1, fuera_de_rango: 0, sin_referencia: 0, sin_validar: 1, pendientes: 2 }), "1 resultados · ninguno fuera de rango · 1 sin validar · 2 exámenes pendientes");
+  assert.equal(resumenDia(null), "");
 });
 
 console.log(`\n${n} pruebas pasaron`);
