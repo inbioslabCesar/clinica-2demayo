@@ -1,6 +1,6 @@
 import { authFetch } from "../../utils/apiClient";
 import { construirTarifasConsulta } from "../../utils/tarifasConsulta";
-import { especialidadesDelMedico, elegirTarifaConsulta } from "../../utils/especialidadTarifa";
+import { especialidadesDelMedico, resolverTarifaSeleccionada } from "../../utils/especialidadTarifa";
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { BASE_URL } from "../../config/config";
@@ -102,6 +102,8 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
   const [medicosConTarifa, setMedicosConTarifa] = useState([]);
   // Médico con varias especialidades: con cuál se atiende esta consulta ('' = la principal)
   const [especialidadConsulta, setEspecialidadConsulta] = useState("");
+  // Entrada de la lista elegida (médico + tarifa): un médico puede tener varias consultas con precios distintos
+  const [tarifaIdConsulta, setTarifaIdConsulta] = useState("");
   const [tarifasConsulta, setTarifasConsulta] = useState([]);
   const [coverageByTarifa, setCoverageByTarifa] = useState({});
   const [medicoId, setMedicoId] = useState("");
@@ -203,7 +205,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
   const obtenerTarifaConsulta = async (medicoIdSeleccionado) => {
     // La tarifa de la especialidad con la que se atiende (médicos con varias); si no hay, la propia del médico o la general de siempre.
     const tarifasLocales = Array.isArray(tarifasConsulta) ? tarifasConsulta : [];
-    let tarifa = elegirTarifaConsulta(tarifasLocales, medicoIdSeleccionado, especialidadEfectiva);
+    let tarifa = resolverTarifaSeleccionada(tarifasLocales, medicoIdSeleccionado, tarifaIdConsulta, especialidadEfectiva);
     if (tarifa && Number(tarifa.medico_id) === Number(medicoIdSeleccionado)) return tarifa;
 
     const r = await authFetch(BASE_URL + "api_tarifas.php", { credentials: "include" });
@@ -212,7 +214,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
       throw new Error("No se pudo obtener la tarifa de consulta");
     }
 
-    tarifa = elegirTarifaConsulta(data.tarifas, medicoIdSeleccionado, especialidadEfectiva);
+    tarifa = resolverTarifaSeleccionada(data.tarifas, medicoIdSeleccionado, tarifaIdConsulta, especialidadEfectiva);
     if (!tarifa) {
       throw new Error("No hay tarifa activa para la consulta seleccionada");
     }
@@ -401,9 +403,8 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
         return;
       }
 
-      const tarifaSeleccionada = tarifas.find(
-        (tarifa) => Number(tarifa?.medico_id || 0) === Number(medicoIdRespaldo)
-      );
+      const tarifaSeleccionada = resolverTarifaSeleccionada(tarifas, medicoIdRespaldo, tarifaIdConsulta, especialidadEfectiva)
+        || tarifas.find((tarifa) => Number(tarifa?.medico_id || 0) === Number(medicoIdRespaldo));
       const tarifaId = Number(tarifaSeleccionada?.id || 0);
       if (tarifaId <= 0) {
         if (!cancelled) setCoverageByTarifa({});
@@ -441,7 +442,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
 
     cargarCoberturaConsulta();
     return () => { cancelled = true; };
-  }, [pacienteId, tarifasConsulta, fecha, medicoIdRespaldo]);
+  }, [pacienteId, tarifasConsulta, fecha, medicoIdRespaldo, tarifaIdConsulta, especialidadEfectiva]);
 
   // Cargar horarios disponibles cuando se selecciona médico y fecha
   useEffect(() => {
@@ -1933,6 +1934,8 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
             especialidades={opcionesEspecialidad}
             especialidad={especialidadEfectiva}
             setEspecialidad={setEspecialidadConsulta}
+            tarifaId={tarifaIdConsulta}
+            setTarifaId={setTarifaIdConsulta}
           />
           </>
           )}

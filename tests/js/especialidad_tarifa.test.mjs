@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {
   especialidadesDelMedico, medicoTieneEspecialidad, medicosParaTarifa, opcionesEspecialidadTarifa, especialidadValidaPara,
-  elegirTarifaConsulta, etiquetaEspecialidadTarifa,
+  elegirTarifaConsulta, etiquetaEspecialidadTarifa, resolverTarifaSeleccionada,
 } from "../../src/utils/especialidadTarifa.js";
 import { construirTarifasConsulta } from "../../src/utils/tarifasConsulta.js";
 
@@ -77,6 +77,22 @@ t("agendar: una tarifa general con especialidad solo se expande a los médicos q
   assert.deepEqual(por(22), [1, 2, 3], "sin especialidad: todos, como siempre");
   assert.equal(r.find((x) => x.id === 20 && x.medico_id === 1).especialidad, "Ginecología", "la especialidad viaja en la tarifa expandida");
   assert.equal(r.filter((x) => x.medico_id === 1).length, 3, "el médico de dos especialidades aparece con sus dos tarifas y la general");
+});
+
+t("agendar: la consulta elegida en la lista (médico + tarifa) manda sobre la primera del médico", () => {
+  // Caso real: el mismo médico con dos consultas de precio distinto
+  const tarifas = [
+    { id: 30, servicio_tipo: "consulta", activo: 1, medico_id: 7, descripcion: "CONSULTA GINECOLOGICA", precio_particular: 100 },
+    { id: 31, servicio_tipo: "consulta", activo: 1, medico_id: 7, descripcion: "MEDICINA GENERAL", precio_particular: 50 },
+  ];
+  assert.equal(resolverTarifaSeleccionada(tarifas, 7, "31", "").precio_particular, 50, "eligió Medicina General: S/ 50");
+  assert.equal(resolverTarifaSeleccionada(tarifas, 7, "30", "").precio_particular, 100);
+  assert.equal(resolverTarifaSeleccionada(tarifas, 7, "", "").id, 30, "sin elegir una entrada: la primera, como siempre");
+  assert.equal(resolverTarifaSeleccionada(tarifas, 8, "31", ""), null, "la tarifa elegida de otro médico no vale");
+  assert.equal(resolverTarifaSeleccionada([{ ...tarifas[1], activo: 0 }, tarifas[0]], 7, "31", "").id, 30, "una tarifa inactiva no se usa");
+  const conEsp = [{ ...tarifas[0], especialidad: "Ginecología" }, { ...tarifas[1], especialidad: "Medicina General" }];
+  assert.equal(resolverTarifaSeleccionada(conEsp, 7, "", "Medicina General").id, 31, "sin entrada elegida, decide la especialidad");
+  assert.equal(resolverTarifaSeleccionada(null, 7, "31", ""), null);
 });
 
 console.log(`\n${n} pruebas pasaron`);

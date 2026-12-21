@@ -60,6 +60,21 @@ export function elegirTarifaConsulta(tarifas, medicoId, especialidad) {
   return lista.find(propia) || lista.find(general) || null;
 }
 
+/**
+ * Tarifa de consulta que corresponde a lo elegido en pantalla. Si el usuario eligió una entrada concreta de la lista (médico + tarifa),
+ * esa es la tarifa —un médico puede tener varias consultas, p. ej. "Medicina General" y "Ginecología" con precios distintos—; si no, se
+ * decide por la especialidad y, por último, como siempre.
+ */
+export function resolverTarifaSeleccionada(tarifas, medicoId, tarifaId, especialidad = "") {
+  const lista = Array.isArray(tarifas) ? tarifas : [];
+  const tid = Number(tarifaId);
+  if (Number.isFinite(tid) && tid > 0) {
+    const elegida = lista.find((t) => Number(t?.id) === tid && Number(t?.medico_id) === Number(medicoId) && Number(t?.activo ?? 1) === 1);
+    if (elegida) return elegida;
+  }
+  return elegirTarifaConsulta(lista, medicoId, especialidad);
+}
+
 export function etiquetaEspecialidadTarifa(tarifa) {
   const esp = String(tarifa?.especialidad ?? "").trim();
   return esp ? `Especialidad: ${esp}` : "";

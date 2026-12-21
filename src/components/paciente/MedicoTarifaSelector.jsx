@@ -26,8 +26,12 @@ function MedicoTarifaSelector({
     (t) => Number(t.id) === Number(tarifaId) && (!medicoId || String(t.medico_id) === String(medicoId))
   ) || tarifas.find((t) => String(t.medico_id) === String(medicoId));
 
+  // Si el médico tiene varias consultas (p. ej. Medicina General y Ginecología) se indica cuál está elegida.
+  const consultasDelMedico = tarifaSeleccionada
+    ? tarifas.filter((t) => String(t.medico_id) === String(tarifaSeleccionada.medico_id)).length
+    : 0;
   const labelSeleccionado = tarifaSeleccionada
-    ? `${tarifaSeleccionada.medico_abreviatura_profesional || "Dr(a)."} ${tarifaSeleccionada.medico_nombre} ${tarifaSeleccionada.medico_apellido}`
+    ? `${tarifaSeleccionada.medico_abreviatura_profesional || "Dr(a)."} ${tarifaSeleccionada.medico_nombre} ${tarifaSeleccionada.medico_apellido}${consultasDelMedico > 1 && tarifaSeleccionada.descripcion ? ` — ${tarifaSeleccionada.descripcion}` : ""}`
     : "";
 
   const filtered = tarifas.filter((t) => {

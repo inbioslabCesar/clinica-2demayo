@@ -3675,6 +3675,67 @@ prueba('control de la HC (BD): la próxima cita continúa con la especialidad de
     }
 }, true);
 
+prueba('consulta con varias tarifas del mismo médico (BD): al reprogramar/sincronizar se conserva la consulta elegida (no salta a la otra)', function () {
+    global $mysqli;
+    $m = MedicoEspecialidadesModule::class;
+    $ids = ['t' => [], 'c' => [], 'k' => []];
+    $limpiar = function () use ($mysqli, &$ids) {
+        foreach ($ids['c'] as $c) $mysqli->query('DELETE FROM cotizaciones_detalle WHERE consulta_id = ' . (int)$c);
+        foreach ($ids['k'] as $k) $mysqli->query('DELETE FROM cotizaciones WHERE id = ' . (int)$k);
+        foreach ($ids['c'] as $c) $mysqli->query('DELETE FROM consultas WHERE id = ' . (int)$c);
+        $mysqli->query("DELETE FROM tarifas WHERE descripcion LIKE 'PHPTEST%'");
+        $mysqli->query("DELETE FROM medicos WHERE email LIKE 'phptest_tar%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = 'T9999987'");
+    };
+    $limpiar();
+    try {
+        $mysqli->query("INSERT INTO medicos (nombre, apellido, especialidad, email, password) VALUES ('PHPTEST', 'TARIFAS', 'PHPTEST Gineco', 'phptest_tar1@x.com', 'x')");
+        $med = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO medicos (nombre, apellido, especialidad, email, password) VALUES ('PHPTEST', 'OTRO', 'PHPTEST Otra', 'phptest_tar2@x.com', 'x')");
+        $otro = (int)$mysqli->insert_id;
+        $mk = function (string $desc, float $precio, ?int $medico, int $activo = 1) use ($mysqli, &$ids): int {
+            $mid = $medico === null ? 'NULL' : $medico;
+            $mysqli->query("INSERT INTO tarifas (servicio_tipo, descripcion, precio_particular, medico_id, activo) VALUES ('consulta', '$desc', $precio, $mid, $activo)");
+            return $ids['t'][] = (int)$mysqli->insert_id;
+        };
+        $gine = $mk('PHPTEST CONSULTA GINECOLOGICA', 100, $med);
+        $general = $mk('PHPTEST MEDICINA GENERAL', 50, $med);          // la más reciente del médico (la que antes ganaba)
+        $general2 = $mk('PHPTEST CONSULTA GENERAL COMUN', 30, null);   // tarifa general (sin médico)
+        $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('TAR', 'PHPTEST', 'HCTAR', 'T9999987', 'F')");
+        $pid = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pid, $med, CURDATE(), '09:00:00', 'pendiente')");
+        $cid = (int)$mysqli->insert_id; $ids['c'][] = $cid;
+        $mysqli->query("INSERT INTO cotizaciones (paciente_id, usuario_id, total, estado, observaciones) VALUES ($pid, 1, 100, 'pendiente', 'PHPTEST_DELETE_ME tar')");
+        $cot = (int)$mysqli->insert_id; $ids['k'][] = $cot;
+        $mysqli->query("INSERT INTO cotizaciones_detalle (cotizacion_id, servicio_tipo, servicio_id, descripcion, cantidad, precio_unitario, subtotal, consulta_id, medico_id) VALUES ($cot, 'consulta', $gine, 'PHPTEST CONSULTA GINECOLOGICA', 1, 100, 100, $cid, $med)");
+        $det = (int)$mysqli->insert_id;
+
+        $t = $m::tarifaConsultaDelDetalle($mysqli, $cot, $cid, $med);
+        iguales([$gine, 100.0], [(int)$t['id'], (float)$t['precio_particular']], 'se conserva la consulta de la cotización (Ginecología S/ 100), no la más reciente del médico');
+        $mysqli->query("UPDATE cotizaciones_detalle SET servicio_id = $general, descripcion = 'PHPTEST MEDICINA GENERAL', precio_unitario = 50, subtotal = 50 WHERE id = $det");
+        $t = $m::tarifaConsultaDelDetalle($mysqli, $cot, $cid, $med);
+        iguales([$general, 50.0], [(int)$t['id'], (float)$t['precio_particular']], 'con Medicina General elegida se conserva (S/ 50)');
+        // El precio se toma de la tarifa vigente
+        $mysqli->query("UPDATE tarifas SET precio_particular = 55 WHERE id = $general");
+        iguales(55.0, (float)$m::tarifaConsultaDelDetalle($mysqli, $cot, $cid, $med)['precio_particular'], 'si la tarifa cambia de precio, se usa el vigente');
+        // Cambiar a otro médico: la tarifa propia del anterior ya no vale (se elegirá una del nuevo médico)
+        iguales(null, $m::tarifaConsultaDelDetalle($mysqli, $cot, $cid, $otro), 'otro médico: la tarifa propia del primero no sirve');
+        // Una tarifa general sí sirve para cualquier médico
+        $mysqli->query("UPDATE cotizaciones_detalle SET servicio_id = $general2 WHERE id = $det");
+        iguales($general2, (int)$m::tarifaConsultaDelDetalle($mysqli, $cot, $cid, $otro)['id'], 'una tarifa general vale para cualquier médico');
+        // Inactiva, detalle eliminado o datos incompletos: no se usa
+        $mysqli->query("UPDATE tarifas SET activo = 0 WHERE id = $general2");
+        iguales(null, $m::tarifaConsultaDelDetalle($mysqli, $cot, $cid, $med), 'tarifa inactiva: no se usa');
+        $mysqli->query("UPDATE tarifas SET activo = 1 WHERE id = $general2");
+        $mysqli->query("UPDATE cotizaciones_detalle SET estado_item = 'eliminado' WHERE id = $det");
+        iguales(null, $m::tarifaConsultaDelDetalle($mysqli, $cot, $cid, $med), 'detalle eliminado: no se usa');
+        iguales(null, $m::tarifaConsultaDelDetalle($mysqli, 0, $cid, $med));
+        iguales(null, $m::tarifaConsultaDelDetalle($mysqli, $cot, $cid, 0));
+    } finally {
+        $limpiar();
+    }
+}, true);
+
 $bd = null;
 if ($conBd) {
     ob_start();

@@ -1,6 +1,6 @@
 import React from "react";
 import MedicoTarifaSelector from "./MedicoTarifaSelector";
-import { elegirTarifaConsulta } from "../../utils/especialidadTarifa";
+import { resolverTarifaSeleccionada } from "../../utils/especialidadTarifa";
 
 function FormularioAgendarConsulta({
   tipoConsulta,
@@ -33,10 +33,12 @@ function FormularioAgendarConsulta({
   especialidades = [],
   especialidad = "",
   setEspecialidad = null,
+  tarifaId = "",
+  setTarifaId = null,
 }) {
   // La tarifa mostrada es la de la especialidad con la que se atiende (si el médico tiene varias); si no, la de siempre.
   const tarifaSeleccionada = Array.isArray(tarifas)
-    ? elegirTarifaConsulta(tarifas, medicoId, especialidad) || tarifas.find((t) => String(t.medico_id) === String(medicoId)) || null
+    ? resolverTarifaSeleccionada(tarifas, medicoId, tarifaId, especialidad) || tarifas.find((t) => String(t.medico_id) === String(medicoId)) || null
     : null;
   const coberturaTarifa = coverageByTarifa[Number(tarifaSeleccionada?.id || 0)] || null;
   const tieneCoberturaContrato = String(coberturaTarifa?.origen_cobro || "") === "contrato";
@@ -77,6 +79,8 @@ function FormularioAgendarConsulta({
         <MedicoTarifaSelector
           tarifas={tarifas}
           medicoId={medicoId}
+          tarifaId={tarifaId}
+          setTarifaId={setTarifaId}
           setMedicoId={setMedicoId}
           setHora={(valor) => setHora(episodioFijo ? episodioFijo.hora : valor)}
           coverageByTarifa={coverageByTarifa}

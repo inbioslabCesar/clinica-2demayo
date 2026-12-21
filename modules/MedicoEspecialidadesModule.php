@@ -479,6 +479,34 @@ class MedicoEspecialidadesModule {
         $st->close();
     }
 
+    /**
+     * Tarifa de consulta que ya tiene la cotización para esa consulta, si sigue siendo válida para el médico (activa, de consulta,
+     * propia del médico o general). Un médico puede tener varias consultas con precios distintos (p. ej. Medicina General y
+     * Ginecología): al reprogramar o cambiar datos de la cita NO se debe cambiar a otra consulta del mismo médico.
+     * @return array{id:int|string,descripcion:string,precio_particular:float|string}|null
+     */
+    public static function tarifaConsultaDelDetalle(\mysqli $conn, int $cotizacionId, int $consultaId, int $medicoId): ?array {
+        if ($cotizacionId <= 0 || $consultaId <= 0 || $medicoId <= 0) return null;
+        $filtroEstado = '';
+        $r = $conn->query("SHOW COLUMNS FROM cotizaciones_detalle LIKE 'estado_item'");
+        if ($r && $r->num_rows > 0) $filtroEstado = " AND cd.estado_item <> 'eliminado'";
+        $fusion = '';
+        $r = $conn->query("SHOW COLUMNS FROM tarifas LIKE 'fusionada_en'");
+        if ($r && $r->num_rows > 0) $fusion = ' AND t.fusionada_en IS NULL';
+        $st = $conn->prepare("SELECT t.id, t.descripcion, t.precio_particular FROM cotizaciones_detalle cd
+            INNER JOIN tarifas t ON t.id = cd.servicio_id
+            WHERE cd.cotizacion_id = ? AND cd.consulta_id = ? AND LOWER(TRIM(cd.servicio_tipo)) = 'consulta'{$filtroEstado}
+              AND t.servicio_tipo = 'consulta' AND t.activo = 1{$fusion}
+              AND (t.medico_id = ? OR t.medico_id IS NULL OR t.medico_id = 0)
+            ORDER BY cd.id DESC LIMIT 1");
+        if (!$st) return null;
+        $st->bind_param('iii', $cotizacionId, $consultaId, $medicoId);
+        $st->execute();
+        $row = $st->get_result()->fetch_assoc();
+        $st->close();
+        return $row ?: null;
+    }
+
     public static function eliminarDeMedico(\mysqli $conn, int $medicoId): void {
         $conn->query('DELETE FROM medico_especialidades WHERE medico_id = ' . (int)$medicoId);
     }
