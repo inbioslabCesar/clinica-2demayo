@@ -5,6 +5,7 @@
 // Solo lectura salvo las alertas fijadas por el médico. No modifica ninguna tabla existente. Ver api_contexto_clinico.php.
 
 require_once __DIR__ . '/LaboratorioReferencia.php';
+require_once __DIR__ . '/LaboratorioResultadosDia.php';
 
 class ContextoClinicoPaciente {
     public const POR_PAGINA = 10;
@@ -580,6 +581,66 @@ class ContextoClinicoPaciente {
         return array_slice($out, 0, 12);
     }
 
+    /**
+     * Todos los resultados de laboratorio del paciente en un día (fecha de la orden): cada examen con TODOS sus parámetros,
+     * la referencia aplicable por sexo y edad, el estado de cada uno y los resultados de texto. Pensado para abrirse al pedirlo
+     * (no va en la lista).
+     * @return array<string,mixed>|null null si la fecha no es válida
+     */
+    public static function laboratorioDelDia(\mysqli $conn, int $pacienteId, string $fecha): ?array {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) || strtotime($fecha) === false) return null;
+        $paciente = self::paciente($conn, $pacienteId) ?? [];
+        $stmt = $conn->prepare("SELECT o.id, o.examenes, o.fecha, o.estado, o.consulta_id, m.nombre AS med_nombre, m.apellido AS med_apellido
+            FROM ordenes_laboratorio o LEFT JOIN consultas c ON c.id = o.consulta_id LEFT JOIN medicos m ON m.id = c.medico_id
+            WHERE IFNULL(o.paciente_id, c.paciente_id) = ? AND DATE(o.fecha) = ? AND LOWER(COALESCE(o.estado, '')) <> 'cancelada'
+            ORDER BY o.fecha ASC, o.id ASC LIMIT 40");
+        if (!$stmt) return null;
+        $stmt->bind_param('is', $pacienteId, $fecha);
+        $stmt->execute();
+        $ordenes = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        $salida = [];
+        $tot = ['examenes' => 0, 'parametros' => 0, 'fuera_de_rango' => 0, 'sin_referencia' => 0, 'sin_validar' => 0, 'pendientes' => 0];
+        foreach ($ordenes as $o) {
+            $resultados = self::resultadosDeOrden($conn, (int)$o['id']);
+            $examenes = [];
+            foreach (self::json($o['examenes']) as $ex) {
+                if (!is_array($ex)) continue;
+                $e = LaboratorioResultadosDia::examen($ex, $resultados, $paciente, (string)$o['fecha']);
+                $examenes[] = $e;
+                $tot['examenes']++;
+                $tot['parametros'] += $e['total_con_resultado'];
+                $tot['fuera_de_rango'] += $e['fuera_de_rango'];
+                $tot['sin_referencia'] += $e['sin_referencia'];
+                $tot['sin_validar'] += $e['sin_validar'];
+                if ($e['estado'] === 'sin_resultados') $tot['pendientes']++;
+            }
+            $firmado = '';
+            $fechaResultado = null;
+            $st = $conn->prepare('SELECT r.fecha, u.nombre FROM resultados_laboratorio r LEFT JOIN usuarios u ON u.id = r.firmado_por_usuario_id WHERE r.orden_id = ? ORDER BY r.id DESC LIMIT 1');
+            if ($st) {
+                $oid = (int)$o['id'];
+                $st->bind_param('i', $oid);
+                $st->execute();
+                $r = $st->get_result()->fetch_assoc();
+                $st->close();
+                if ($r) { $fechaResultado = $r['fecha']; $firmado = trim((string)($r['nombre'] ?? '')); }
+            }
+            $salida[] = [
+                'orden_id' => (int)$o['id'],
+                'fecha' => $o['fecha'],
+                'estado' => (string)$o['estado'],
+                'consulta_id' => $o['consulta_id'] !== null ? (int)$o['consulta_id'] : null,
+                'solicito' => self::nombreMedico($o['med_nombre'], $o['med_apellido']),
+                'firmado_por' => $firmado,
+                'fecha_resultado' => $fechaResultado,
+                'examenes' => $examenes,
+            ];
+        }
+        return ['fecha' => $fecha, 'ordenes' => $salida, 'resumen' => $tot];
+    }
+
     private static function resultadosDeOrden(\mysqli $conn, int $ordenId): array {
         $stmt = $conn->prepare('SELECT resultados FROM resultados_laboratorio WHERE orden_id = ? ORDER BY id');
         if (!$stmt) return [];
@@ -703,6 +764,7 @@ class ContextoClinicoPaciente {
                 'categoria' => 'laboratorio',
                 'titulo' => $nombres ? implode(', ', array_slice($nombres, 0, 3)) . (count($nombres) > 3 ? ' +' . (count($nombres) - 3) : '') : 'Orden de laboratorio',
                 'fecha' => $o['fecha'],
+                'dia' => substr((string)$o['fecha'], 0, 10),
                 'estado' => (string)$o['estado'],
                 'consulta_id' => $o['consulta_id'] !== null ? (int)$o['consulta_id'] : null,
                 'solicito' => self::nombreMedico($o['med_nombre'], $o['med_apellido']),

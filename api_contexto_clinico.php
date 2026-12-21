@@ -4,6 +4,7 @@
 // seguimiento_clinico_accesos (si no se puede registrar, no se entrega). Ver modules/ContextoClinicoPaciente.php.
 //   GET  ?accion=resumen&paciente_id=X
 //   GET  ?accion=precarga&paciente_id=X&consulta_id=Y&claves=a,b   antecedentes sugeridos para una consulta nueva
+//   GET  ?accion=laboratorio_dia&paciente_id=X&fecha=AAAA-MM-DD   todos los parámetros de los exámenes de ese día
 //   GET  ?accion=historial&paciente_id=X&categoria=laboratorio|imagenologia|procedimientos&pagina=1
 //   POST ?accion=alerta_fijar   {paciente_id, texto, tipo, severidad, consulta_id}
 //   POST ?accion=alerta_resolver {paciente_id, id}
@@ -98,6 +99,16 @@ if ($metodo === 'GET' && $accion === 'resumen') {
         cc_responder(500, ['success' => false, 'error' => 'No se pudo registrar el acceso; no se entrega el contexto clínico']);
     }
     cc_responder(200, ['success' => true] + ContextoClinicoPaciente::resumen($conn, $pacienteId));
+}
+
+// Resultados de laboratorio completos de un día (todos los parámetros). Cada apertura queda registrada.
+if ($metodo === 'GET' && $accion === 'laboratorio_dia') {
+    if (!cc_registrar_acceso($conn, $actor, $pacienteId, null, 'lab_dia', $ip)) {
+        cc_responder(500, ['success' => false, 'error' => 'No se pudo registrar el acceso; no se entrega el detalle']);
+    }
+    $dia = ContextoClinicoPaciente::laboratorioDelDia($conn, $pacienteId, (string)($_GET['fecha'] ?? ''));
+    if ($dia === null) cc_responder(422, ['success' => false, 'error' => 'Fecha no válida (use AAAA-MM-DD)']);
+    cc_responder(200, ['success' => true] + $dia);
 }
 
 if ($metodo === 'GET' && $accion === 'historial') {
