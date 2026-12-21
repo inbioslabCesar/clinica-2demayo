@@ -1,4 +1,5 @@
 import React from "react";
+import { medicosParaTarifa } from "../../utils/especialidadTarifa";
 
 /**
  * Selector del médico que atiende un servicio con tarifa general (sin médico fijo).
@@ -7,7 +8,8 @@ import React from "react";
 export default function SelectorMedicoTarifaGeneral({ tarifa, medicos = [], onChange, opcional = false }) {
   if (!tarifa?.medico_general) return null;
   const valor = Number(tarifa.medico_id || 0);
-  const lista = Array.isArray(medicos) ? medicos : [];
+  // Una tarifa con especialidad (p. ej. "Consulta Ginecología") solo ofrece a los médicos que la tienen.
+  const lista = medicosParaTarifa(tarifa, medicos);
 
   return (
     <label className="mt-2 flex items-center gap-2 text-xs text-slate-700">

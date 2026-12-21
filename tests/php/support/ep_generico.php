@@ -7,7 +7,7 @@ $_SERVER['REQUEST_METHOD'] = $metodo;
 $_SERVER['REQUEST_URI'] = '/' . $archivo;
 $_SERVER['QUERY_STRING'] = $argv[2] ?? '';
 parse_str($_SERVER['QUERY_STRING'], $_GET);
-if ($metodo === 'POST') parse_str($argv[4] ?? '', $_POST);
+if (in_array($metodo, ['POST', 'PUT'], true)) parse_str($argv[4] ?? '', $_POST);
 chdir(dirname(__DIR__, 3));
 // Sesión de administrador antes de que el endpoint la lea
 require_once 'init_api.php';

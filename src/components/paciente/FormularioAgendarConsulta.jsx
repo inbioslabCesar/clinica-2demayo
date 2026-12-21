@@ -1,5 +1,6 @@
 import React from "react";
 import MedicoTarifaSelector from "./MedicoTarifaSelector";
+import { elegirTarifaConsulta } from "../../utils/especialidadTarifa";
 
 function FormularioAgendarConsulta({
   tipoConsulta,
@@ -29,9 +30,13 @@ function FormularioAgendarConsulta({
   precioReferenciaConsulta = null,
   processingAction = "",
   msg,
+  especialidades = [],
+  especialidad = "",
+  setEspecialidad = null,
 }) {
+  // La tarifa mostrada es la de la especialidad con la que se atiende (si el médico tiene varias); si no, la de siempre.
   const tarifaSeleccionada = Array.isArray(tarifas)
-    ? tarifas.find((t) => String(t.medico_id) === String(medicoId))
+    ? elegirTarifaConsulta(tarifas, medicoId, especialidad) || tarifas.find((t) => String(t.medico_id) === String(medicoId)) || null
     : null;
   const coberturaTarifa = coverageByTarifa[Number(tarifaSeleccionada?.id || 0)] || null;
   const tieneCoberturaContrato = String(coberturaTarifa?.origen_cobro || "") === "contrato";
@@ -75,7 +80,24 @@ function FormularioAgendarConsulta({
           setMedicoId={setMedicoId}
           setHora={(valor) => setHora(episodioFijo ? episodioFijo.hora : valor)}
           coverageByTarifa={coverageByTarifa}
+          onTarifaSeleccionada={(t) => { if (typeof setEspecialidad === "function") setEspecialidad(String(t?.especialidad || "")); }}
         />
+
+        {medicoId && Array.isArray(especialidades) && especialidades.length > 1 && typeof setEspecialidad === "function" ? (
+          <div className="flex flex-col gap-1">
+            <label className="font-semibold">Especialidad de la consulta</label>
+            <select
+              value={especialidad}
+              onChange={(e) => setEspecialidad(e.target.value)}
+              className="border rounded px-3 py-2 bg-white"
+            >
+              {especialidades.map((esp) => (
+                <option key={esp} value={esp}>{esp}</option>
+              ))}
+            </select>
+            <span className="text-xs text-gray-500">Este médico atiende con varias especialidades: la consulta se cobra con la tarifa de la especialidad elegida.</span>
+          </div>
+        ) : null}
 
         {medicoId ? (
           <div className="rounded border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800">

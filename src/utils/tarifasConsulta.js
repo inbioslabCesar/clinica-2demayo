@@ -11,6 +11,8 @@
  *   - si no tiene reglas, cualquier profesional que atienda (se excluye tipo_profesional "otro").
  * Si un médico ya tiene su propia tarifa con la misma descripción, esa prevalece y no se duplica.
  */
+import { medicoTieneEspecialidad } from "./especialidadTarifa.js";
+
 const norm = (s) => String(s || "")
   .toLowerCase()
   .normalize("NFD")
@@ -33,9 +35,11 @@ export function construirTarifasConsulta(tarifas, medicos) {
     const idsConRegla = (Array.isArray(g.reglas_medicos) ? g.reglas_medicos : [])
       .map((r) => Number(r.medico_id))
       .filter((id) => id > 0);
-    const elegibles = idsConRegla.length > 0
+    const conRegla = idsConRegla.length > 0
       ? profesionales.filter((m) => idsConRegla.includes(Number(m.id)))
       : profesionales;
+    // Una tarifa con especialidad ("Consulta Ginecología") solo la atienden los médicos que tienen esa especialidad.
+    const elegibles = conRegla.filter((m) => medicoTieneEspecialidad(m, g.especialidad));
 
     for (const m of elegibles) {
       const yaTienePropia = especificas.some(
@@ -53,6 +57,7 @@ export function construirTarifasConsulta(tarifas, medicos) {
         medico_colegio_sigla: m.colegio_sigla,
         medico_nro_colegiatura: m.nro_colegiatura,
         es_general: true,
+        // la especialidad con la que se atiende queda en la tarifa expandida (heredada de la general)
       });
     }
   }

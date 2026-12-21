@@ -1692,14 +1692,34 @@ function obtener_estado_cotizacion_por_id($conn, $cotizacionId) {
     return trim((string)($row['estado'] ?? ''));
 }
 
-function obtener_tarifa_consulta_para_medico($conn, $medicoId) {
+function obtener_tarifa_consulta_para_medico($conn, $medicoId, $especialidad = '') {
     $medicoId = intval($medicoId);
     if ($medicoId <= 0) {
         return null;
     }
 
     require_once __DIR__ . '/modules/FusionTarifasModule.php';
+    require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
     FusionTarifasModule::ensureColumna($conn);
+
+    // Médico con varias especialidades: primero la tarifa de consulta de la especialidad con la que se atiende (la propia del
+    // médico y, si no hay, la general). Si no existe ninguna, se sigue con la regla de siempre.
+    $claveEsp = MedicoEspecialidadesModule::clave($especialidad);
+    if ($claveEsp !== '' && MedicoEspecialidadesModule::columnaTarifaExiste($conn)) {
+        $stmtEsp = $conn->prepare('SELECT id, descripcion, precio_particular FROM tarifas
+            WHERE servicio_tipo = "consulta" AND activo = 1 AND fusionada_en IS NULL AND especialidad_clave = ?
+              AND (medico_id = ? OR medico_id IS NULL OR medico_id = 0)
+            ORDER BY (medico_id = ?) DESC, id DESC LIMIT 1');
+        if ($stmtEsp) {
+            $stmtEsp->bind_param('sii', $claveEsp, $medicoId, $medicoId);
+            $stmtEsp->execute();
+            $rowEsp = $stmtEsp->get_result()->fetch_assoc();
+            $stmtEsp->close();
+            if ($rowEsp) {
+                return $rowEsp;
+            }
+        }
+    }
     // Una tarifa de consulta fusionada en la general queda oculta: se usa la general (mismo precio, reparto por regla del médico).
     $stmt = $conn->prepare('SELECT id, descripcion, precio_particular FROM tarifas WHERE servicio_tipo = "consulta" AND activo = 1 AND fusionada_en IS NULL AND medico_id = ? ORDER BY id DESC LIMIT 1');
     if ($stmt) {
@@ -1895,7 +1915,8 @@ function sincronizar_cotizacion_por_consulta($conn, $consultaId, $medicoId, $cot
         return sincronizar_cotizacion_control_por_consulta($conn, $consultaId, $medicoId, $cotizacionId);
     }
 
-    $tarifa = obtener_tarifa_consulta_para_medico($conn, $medicoId);
+    require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
+    $tarifa = obtener_tarifa_consulta_para_medico($conn, $medicoId, MedicoEspecialidadesModule::especialidadDeConsulta($conn, $consultaId));
     if (!$tarifa) {
         return ['ok' => false, 'reason' => 'tarifa_no_encontrada'];
     }
@@ -3344,6 +3365,20 @@ switch ($method) {
 
         $es_reservada_sin_turno = ($origen_creacion === 'reservada_sin_turno');
 
+        // Médico con varias especialidades: la pantalla puede indicar con cuál se atiende (debe ser una suya).
+        $especialidadSolicitada = trim((string)($data['especialidad'] ?? ''));
+        $especialidadConsulta = '';
+        if ($especialidadSolicitada !== '') {
+            require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
+            $propia = MedicoEspecialidadesModule::especialidadDelMedico($conn, (int)$medico_id, $especialidadSolicitada);
+            if ($propia === null) {
+                echo json_encode(['success' => false, 'error' => 'El médico seleccionado no tiene esa especialidad']);
+                exit;
+            }
+            $especialidadConsulta = $propia;
+            MedicoEspecialidadesModule::asegurarColumnaConsulta($conn);
+        }
+
         if ($tipo_consulta === 'espontanea' && !$es_reservada_sin_turno) {
             $usuario_id = $_SESSION['usuario']['id'] ?? null;
             // Normalizar fecha a Y-m-d
@@ -3381,6 +3416,7 @@ switch ($method) {
                 'tipo_consulta' => $tipo_consulta,
                 'origen_creacion' => $origen_creacion,
                 'omitir_validacion_disponibilidad' => $omitir_validacion_disponibilidad,
+                'especialidad' => $especialidadConsulta,
             ], true);
             echo json_encode($resultado);
 

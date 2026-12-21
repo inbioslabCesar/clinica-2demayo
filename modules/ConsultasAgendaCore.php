@@ -438,6 +438,14 @@ function consultas_reservar_horario($conn, array $p, bool $manejarTransaccion = 
         $insertParams[] = (string)$origen_creacion;
     }
 
+    // Especialidad con la que se atiende (médicos con varias): solo si se indicó y la columna existe (ver MedicoEspecialidadesModule).
+    $especialidadConsulta = trim((string)($p['especialidad'] ?? ''));
+    if ($especialidadConsulta !== '' && consultas_column_exists($conn, 'consultas', 'especialidad')) {
+        $insertCols[] = 'especialidad';
+        $insertTypes .= 's';
+        $insertParams[] = $especialidadConsulta;
+    }
+
     if ($estadoInicial !== null) {
         $insertCols[] = 'estado';
         $insertTypes .= 's';

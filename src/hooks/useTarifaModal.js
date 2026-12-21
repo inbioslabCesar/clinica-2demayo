@@ -7,6 +7,7 @@ export function useTarifaModal() {
     servicio_tipo: "consulta",
     medico_id: "general",
     // ...existing code...
+    especialidad: "",
     descripcion: "",
     precio_particular: "",
     precio_seguro: "",
@@ -26,6 +27,7 @@ export function useTarifaModal() {
         servicio_tipo: tarifa.servicio_tipo,
         medico_id: tarifa.medico_id ? tarifa.medico_id.toString() : "general",
         // ...existing code...
+        especialidad: tarifa.especialidad || "",
         descripcion: tarifa.descripcion,
         precio_particular: tarifa.precio_particular,
         precio_seguro: tarifa.precio_seguro || "",
@@ -42,6 +44,7 @@ export function useTarifaModal() {
         servicio_tipo: "consulta",
         medico_id: "general",
         // ...existing code...
+        especialidad: "",
         descripcion: "",
         precio_particular: "",
         precio_seguro: "",
@@ -64,6 +67,7 @@ export function useTarifaModal() {
       servicio_tipo: "consulta",
       medico_id: "general",
       // ...existing code...
+      especialidad: "",
       descripcion: "",
       precio_particular: "",
       precio_seguro: "",

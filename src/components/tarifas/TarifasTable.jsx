@@ -1,5 +1,6 @@
 import React from "react";
 import { formatProfesionalName } from "../../utils/profesionalDisplay";
+import { etiquetaEspecialidadTarifa } from "../../utils/especialidadTarifa";
 
 const formatMoney = (value) => `S/ ${Number(value || 0).toFixed(2)}`;
 
@@ -118,6 +119,11 @@ function TarifasTable({ tarifas, obtenerLabelServicio, abrirModal, eliminarTarif
                     <div className="text-sm font-medium text-gray-900">
                       {tarifa.descripcion}
                     </div>
+                    {etiquetaEspecialidadTarifa(tarifa) && (
+                      <span className="mt-1 inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 border border-indigo-100">
+                        {etiquetaEspecialidadTarifa(tarifa)}
+                      </span>
+                    )}
                     {tieneReparto(tarifa) && (
                       <ul className="mt-1 space-y-0.5 text-xs text-gray-500">
                         {tarifa.reglas_medicos.slice(0, 4).map((r) => (

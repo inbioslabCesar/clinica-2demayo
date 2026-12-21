@@ -1,5 +1,6 @@
 import React from "react";
 import { formatProfesionalName } from "../../utils/profesionalDisplay";
+import { especialidadValidaPara, opcionesEspecialidadTarifa } from "../../utils/especialidadTarifa";
 
 function TarifaModal({ mostrar, cerrarModal, tarifaEditando, nuevaTarifa, setNuevaTarifa, medicos, serviciosMedicos, generarDescripcion: propGenerarDescripcion, guardarTarifa }) {
   // Ya no se genera ni guarda descripcion final, solo se edita descripcion_base
@@ -28,7 +29,8 @@ function TarifaModal({ mostrar, cerrarModal, tarifaEditando, nuevaTarifa, setNue
               value={nuevaTarifa.medico_id}
               onChange={(e) => {
                 const medicoId = e.target.value;
-                setNuevaTarifa({ ...nuevaTarifa, medico_id: medicoId });
+                // Si cambia de médico, la especialidad elegida solo se conserva si ese médico la tiene.
+                setNuevaTarifa({ ...nuevaTarifa, medico_id: medicoId, especialidad: especialidadValidaPara(medicoId, medicos, nuevaTarifa.especialidad) });
               }}
               className="w-full border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
               disabled={medicos.length === 0}
@@ -44,6 +46,24 @@ function TarifaModal({ mostrar, cerrarModal, tarifaEditando, nuevaTarifa, setNue
               <div className="text-sm text-orange-600 mt-1">⚠️ No se pudieron cargar los médicos. Verifique la conexión.</div>
             )}
           </div>
+          {nuevaTarifa.servicio_tipo === "consulta" && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Especialidad de la consulta</label>
+              <select
+                value={nuevaTarifa.especialidad || ""}
+                onChange={(e) => setNuevaTarifa({ ...nuevaTarifa, especialidad: e.target.value })}
+                className="w-full border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Sin especialidad (rige la principal del médico)</option>
+                {opcionesEspecialidadTarifa(nuevaTarifa.medico_id, medicos).map((esp) => (
+                  <option key={esp} value={esp}>{esp}</option>
+                ))}
+              </select>
+              <div className="text-xs text-gray-500 mt-1">
+                Para médicos con varias especialidades: al cotizar o agendar esta consulta solo se ofrecen los médicos que la tienen y la consulta se atiende con esa especialidad.
+              </div>
+            </div>
+          )}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Descripción del Servicio *</label>
             <input

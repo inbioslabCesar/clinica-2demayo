@@ -1,5 +1,6 @@
 import { authFetch } from "../../utils/apiClient";
 import { construirTarifasConsulta } from "../../utils/tarifasConsulta";
+import { especialidadesDelMedico, elegirTarifaConsulta } from "../../utils/especialidadTarifa";
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { BASE_URL } from "../../config/config";
@@ -99,6 +100,8 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
   const [totalConsulta, setTotalConsulta] = useState(0);
   const [medicos, setMedicos] = useState([]);
   const [medicosConTarifa, setMedicosConTarifa] = useState([]);
+  // Médico con varias especialidades: con cuál se atiende esta consulta ('' = la principal)
+  const [especialidadConsulta, setEspecialidadConsulta] = useState("");
   const [tarifasConsulta, setTarifasConsulta] = useState([]);
   const [coverageByTarifa, setCoverageByTarifa] = useState({});
   const [medicoId, setMedicoId] = useState("");
@@ -132,6 +135,12 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     : null;
   const medicoIdNormalizado = Number.parseInt(String(medicoId || "").trim(), 10) || 0;
   const medicoIdRespaldo = medicoIdNormalizado > 0 ? medicoIdNormalizado : medicoIdPrefill;
+  const medicoActualObj = medicos.find((m) => Number(m.id) === medicoIdNormalizado) || null;
+  const opcionesEspecialidad = especialidadesDelMedico(medicoActualObj);
+  // Solo hay elección si el médico tiene más de una especialidad; si lo elegido ya no vale para este médico, rige la principal.
+  const especialidadEfectiva = opcionesEspecialidad.length > 1
+    ? (opcionesEspecialidad.some((e) => e === especialidadConsulta) ? especialidadConsulta : (medicoActualObj?.especialidad || opcionesEspecialidad[0]))
+    : "";
   const horasLibresNormalizadas = Array.from(new Set(
     (Array.isArray(horariosDisponibles) ? horariosDisponibles : [])
       .map((h) => normalizeHourHm(h?.hora || h?.hora_db || h))
@@ -192,15 +201,10 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
   }, [consultaId]);
 
   const obtenerTarifaConsulta = async (medicoIdSeleccionado) => {
+    // La tarifa de la especialidad con la que se atiende (médicos con varias); si no hay, la propia del médico o la general de siempre.
     const tarifasLocales = Array.isArray(tarifasConsulta) ? tarifasConsulta : [];
-    let tarifa = tarifasLocales.find(
-      (t) =>
-        t.servicio_tipo === "consulta" &&
-        Number(t.activo) === 1 &&
-        Number(t.medico_id) === Number(medicoIdSeleccionado)
-    );
-
-    if (tarifa) return tarifa;
+    let tarifa = elegirTarifaConsulta(tarifasLocales, medicoIdSeleccionado, especialidadEfectiva);
+    if (tarifa && Number(tarifa.medico_id) === Number(medicoIdSeleccionado)) return tarifa;
 
     const r = await authFetch(BASE_URL + "api_tarifas.php", { credentials: "include" });
     const data = await r.json();
@@ -208,22 +212,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
       throw new Error("No se pudo obtener la tarifa de consulta");
     }
 
-    tarifa = data.tarifas.find(
-      (t) =>
-        t.servicio_tipo === "consulta" &&
-        Number(t.activo) === 1 &&
-        Number(t.medico_id) === Number(medicoIdSeleccionado)
-    );
-
-    if (!tarifa) {
-      tarifa = data.tarifas.find(
-        (t) =>
-          t.servicio_tipo === "consulta" &&
-          Number(t.activo) === 1 &&
-          (!t.medico_id || t.medico_id === null)
-      );
-    }
-
+    tarifa = elegirTarifaConsulta(data.tarifas, medicoIdSeleccionado, especialidadEfectiva);
     if (!tarifa) {
       throw new Error("No hay tarifa activa para la consulta seleccionada");
     }
@@ -900,6 +889,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
           hora,
           tipo_consulta: tipoConsultaPersistible || "programada",
           origen_creacion: resolverOrigenCreacion("cotizador"),
+          ...(especialidadEfectiva ? { especialidad: especialidadEfectiva } : {}),
         }),
       });
       const dataConsulta = await resConsulta.json();
@@ -1012,6 +1002,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
             hora: horaSeleccionada,
             tipo_consulta: tipoConsultaPersistible,
             origen_creacion: resolverOrigenCreacion("cotizador"),
+            ...(especialidadEfectiva ? { especialidad: especialidadEfectiva } : {}),
           }),
         });
         const dataCrear = await resCrear.json();
@@ -1939,6 +1930,9 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
             precioReferenciaConsulta={precioConsultaReferencia}
             processingAction={processingAction}
             msg={msg}
+            especialidades={opcionesEspecialidad}
+            especialidad={especialidadEfectiva}
+            setEspecialidad={setEspecialidadConsulta}
           />
           </>
           )}
