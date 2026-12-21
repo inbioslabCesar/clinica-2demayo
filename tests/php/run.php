@@ -3435,6 +3435,89 @@ prueba('especialidades del médico (BD): siembra, guardar con la principal copia
     }
 }, true);
 
+prueba('especialidad de la consulta (BD): la de la consulta manda sobre la principal del médico en la plantilla de HC, protocolos y sugerencias', function () {
+    global $mysqli, $root;
+    require_once $root . '/modules/HcTemplateResolver.php';
+    $m = MedicoEspecialidadesModule::class;
+    $m::asegurarTablas($mysqli);
+    $php = PHP_BINARY;
+    $llamar = function (string $archivo, string $query, string $metodo = 'GET', string $post = '', ?int $medicoSesion = null) use ($php, $root): array {
+        putenv($medicoSesion ? 'EP_MEDICO_ID=' . (int)$medicoSesion : 'EP_MEDICO_ID');   // sesión de médico en lugar de administrador
+        $cmd = escapeshellarg($php) . ' -d log_errors=0 ' . escapeshellarg($root . '/tests/php/support/ep_generico.php') . ' ' . escapeshellarg($archivo) . ' ' . escapeshellarg($query) . ' ' . escapeshellarg($metodo) . ' ' . escapeshellarg($post);
+        $json = json_decode((string)shell_exec($cmd), true);
+        return is_array($json) ? $json : ['success' => false, 'error' => 'respuesta no válida'];
+    };
+    $limpiar = function () use ($mysqli) {
+        $r = $mysqli->query("SELECT id FROM medicos WHERE email LIKE 'phptest_esp2%'");
+        while ($x = $r->fetch_assoc()) {
+            $id = (int)$x['id'];
+            $mysqli->query("DELETE FROM consultas WHERE medico_id = $id");
+            $mysqli->query("DELETE FROM medico_especialidades WHERE medico_id = $id");
+        }
+        $mysqli->query("DELETE FROM medicos WHERE email LIKE 'phptest_esp2%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = 'T9999984'");
+        $mysqli->query("DELETE FROM especialidades_catalogo WHERE nombre LIKE 'PHPTEST%'");
+    };
+    $limpiar();
+    try {
+        iguales(true, $m::asegurarColumnaConsulta($mysqli), 'la columna se crea (y repetirlo no falla)');
+        iguales(true, $m::asegurarColumnaConsulta($mysqli));
+        verdadero(strpos($m::sqlEspecialidadConsulta($mysqli), 'NULLIF') !== false, 'el SQL usa la especialidad de la consulta');
+
+        $mysqli->query("INSERT INTO medicos (nombre, apellido, especialidad, email, password) VALUES ('PHPTEST', 'DOBLE', 'PHPTEST Medicina General', 'phptest_esp2a@x.com', 'x')");
+        $med = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO medicos (nombre, apellido, especialidad, email, password) VALUES ('PHPTEST', 'OTRO', 'PHPTEST Pediatria', 'phptest_esp2b@x.com', 'x')");
+        $otro = (int)$mysqli->insert_id;
+        $m::agregar($mysqli, $med, 'PHPTEST Ginecologia', 'GI1');
+        $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('ESP2', 'PHPTEST', 'HCESP2', 'T9999984', 'F')");
+        $pid = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pid, $med, CURDATE(), '09:00:00', 'pendiente')");
+        $cid = (int)$mysqli->insert_id;
+
+        // Sin especialidad en la consulta: la principal del médico, igual que antes
+        iguales('PHPTEST Medicina General', $m::especialidadDeConsulta($mysqli, $cid));
+        iguales('PHPTEST Medicina General', hc_get_specialty_by_consulta_id($mysqli, $cid), 'plantilla de HC: la principal');
+        $info = $m::opcionesConsulta($mysqli, $cid);
+        iguales(['PHPTEST Medicina General', 'PHPTEST Ginecologia'], array_column($info['opciones'], 'especialidad'), 'opciones: las del médico, principal primero');
+
+        // Fijar otra: manda la de la consulta; no cambia al médico
+        $r = $m::fijarEnConsulta($mysqli, $cid, 'phptest ginecología');
+        iguales([true, 'PHPTEST Ginecologia'], [$r['ok'], $r['actual']], 'sin distinguir tildes ni mayúsculas, se guarda como la tiene el médico');
+        iguales('PHPTEST Ginecologia', hc_get_specialty_by_consulta_id($mysqli, $cid), 'la plantilla de HC se resuelve con la especialidad de la consulta');
+        iguales('PHPTEST Medicina General', $mysqli->query("SELECT especialidad FROM medicos WHERE id = $med")->fetch_assoc()['especialidad'], 'la principal del médico no cambia');
+
+        // Una que el médico no tiene: se rechaza y no cambia nada
+        $mal = $m::fijarEnConsulta($mysqli, $cid, 'Cardiología');
+        iguales(false, $mal['ok']);
+        iguales('PHPTEST Ginecologia', $m::especialidadDeConsulta($mysqli, $cid), 'un cambio rechazado no toca la consulta');
+        iguales(false, $m::fijarEnConsulta($mysqli, 987654321, 'X')['ok'], 'consulta inexistente');
+
+        // Los protocolos y sugerencias ven la especialidad de la consulta
+        foreach (['api_receta_protocolos.php', 'api_recomendaciones_protocolos.php', 'api_receta_sugerencias.php'] as $api) {
+            $j = $llamar($api, "consulta_id=$cid");
+            iguales('PHPTEST Ginecologia', $j['contexto']['especialidad'] ?? null, "$api usa la especialidad de la consulta");
+        }
+
+        // Endpoint de la consulta: dueño y administrador pueden; otro médico no
+        $g = $llamar('api_consulta_especialidad.php', "consulta_id=$cid");
+        iguales([true, 'PHPTEST Ginecologia', 2, false], [$g['success'], $g['especialidad'], count($g['opciones']), $g['hc_guardada']]);
+        $p = $llamar('api_consulta_especialidad.php', '', 'POST', "consulta_id=$cid&especialidad=PHPTEST Medicina General");
+        iguales([true, 'PHPTEST Medicina General'], [$p['success'], $p['especialidad']], 'el administrador cambia');
+        $dueno = $llamar('api_consulta_especialidad.php', "consulta_id=$cid", 'GET', '', $med);
+        iguales(true, $dueno['success'], 'el médico de la consulta puede verla');
+        $ajeno = $llamar('api_consulta_especialidad.php', "consulta_id=$cid", 'GET', '', $otro);
+        iguales(false, $ajeno['success'] ?? true, 'otro médico no');
+        iguales('Esta consulta es de otro médico', $ajeno['error'] ?? '');
+        $invalido = $llamar('api_consulta_especialidad.php', '', 'POST', "consulta_id=$cid&especialidad=Cardiologia");
+        iguales(false, $invalido['success'] ?? true, 'especialidad que el médico no tiene');
+        $reset = $llamar('api_consulta_especialidad.php', '', 'POST', "consulta_id=$cid&especialidad=");
+        iguales([true, 'PHPTEST Medicina General'], [$reset['success'], $reset['especialidad']], 'vacío vuelve a la principal');
+        iguales(null, $mysqli->query("SELECT especialidad FROM consultas WHERE id = $cid")->fetch_assoc()['especialidad'], 'y se guarda sin especialidad propia');
+    } finally {
+        $limpiar();
+    }
+}, true);
+
 $bd = null;
 if ($conBd) {
     ob_start();

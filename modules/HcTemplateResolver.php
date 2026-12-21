@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/MedicoEspecialidadesModule.php';
 
 if (!function_exists('hc_table_exists')) {
     function hc_table_exists($conn, $table) {
@@ -347,7 +348,9 @@ function hc_get_specialty_by_consulta_id($conn, $consultaId) {
         return '';
     }
 
-    $stmt = $conn->prepare('SELECT m.especialidad FROM consultas c LEFT JOIN medicos m ON m.id = c.medico_id WHERE c.id = ? LIMIT 1');
+    // La especialidad de la consulta (si la tiene) manda sobre la principal del médico.
+    $espExpr = MedicoEspecialidadesModule::sqlEspecialidadConsulta($conn);
+    $stmt = $conn->prepare("SELECT {$espExpr} AS especialidad FROM consultas c LEFT JOIN medicos m ON m.id = c.medico_id WHERE c.id = ? LIMIT 1");
     if (!$stmt) {
         return '';
     }
