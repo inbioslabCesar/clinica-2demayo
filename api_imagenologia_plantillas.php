@@ -51,6 +51,8 @@ if (!$usuario) {
 
 $isAdmin = ($rol === 'administrador');
 
+require_once __DIR__ . '/modules/ImagenologiaCamposModule.php';
+
 function img_has_column(mysqli $db, string $table, string $column): bool {
     static $cache = [];
     $cacheKey = $table . '.' . $column;
@@ -179,12 +181,12 @@ function img_normalize_secciones(array $sections): array {
             $cid = trim((string)($c['id'] ?? ''));
             if ($cid === '') continue;
             $tipo = strtolower(trim((string)($c['type'] ?? 'textarea')));
-            if (!in_array($tipo, ['text', 'textarea', 'number', 'select', 'checkbox'], true)) $tipo = 'textarea';
+            if (!in_array($tipo, img_campos_tipos_validos(), true)) $tipo = 'textarea';
             $width = strtolower(trim((string)($c['width'] ?? 'full')));
             if (!in_array($width, $allowedWidths, true)) {
                 $width = 'full';
             }
-            $campos[] = [
+            $campoNuevo = [
                 'id'          => $cid,
                 'label'       => trim((string)($c['label'] ?? '')),
                 'type'        => $tipo,
@@ -197,6 +199,12 @@ function img_normalize_secciones(array $sections): array {
                     : true,
                 'required'    => (bool)($c['required'] ?? false),
             ];
+            // Config propia de los tipos v2 (opciones, frases, checklist, tabla, grupo, cálculos)
+            $campoNuevo = array_merge($campoNuevo, img_campos_config_tipo((array)$c, $tipo));
+            if (!img_campos_tiene_contenido_estructural($campoNuevo)) {
+                continue;
+            }
+            $campos[] = $campoNuevo;
         }
         if (!empty($campos)) {
             $clean[] = ['id' => $id, 'nombre' => $nombre, 'campos' => $campos];
@@ -263,7 +271,10 @@ function img_decode_row(array $row): array {
             }
             foreach ($section['campos'] as $cIdx => $campo) {
                 $valorBase = trim((string)($campo['valor_base'] ?? ''));
-                if ($valorBase === '') {
+                $tipoCampoDecode = strtolower(trim((string)($campo['type'] ?? 'textarea')));
+                $admiteBaseGenerica = in_array($tipoCampoDecode, ['text', 'textarea', 'number', 'checkbox'], true)
+                    || ($tipoCampoDecode === 'select' && empty($campo['options']));
+                if ($valorBase === '' && $admiteBaseGenerica) {
                     $valorBase = img_default_valor_base((array)$campo, $tipoExamen, $sectionId);
                 }
                 $valorBase = img_fix_mojibake_string($valorBase);

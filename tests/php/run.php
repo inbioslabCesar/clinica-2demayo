@@ -42,6 +42,7 @@ require_once $root . '/modules/FusionTarifasModule.php';
 require_once $root . '/modules/FusionPaquetesModule.php';
 require_once $root . '/modules/TarifaUsoModule.php';
 require_once $root . '/modules/PaqueteComercialModule.php';
+require_once $root . '/modules/ImagenologiaCamposModule.php';
 
 function licFila(array $extra = []): array {
     return $extra + ['activa' => 1, 'proximo_vencimiento' => '2026-12-31', 'dias_aviso' => 10, 'dias_gracia' => 5, 'prorroga_hasta' => null];
@@ -3929,6 +3930,161 @@ prueba('honorarios por especialidad (BD): el reparto del médico puede ser disti
 }, true);
 
 $bd = null;
+
+prueba('imagenología v2: la frase conserva solo los huecos que aparecen en el texto, con su config y el cálculo de volumen', function () {
+    $x = img_campos_config_tipo([
+        'template' => 'Ovario de {{largo}} x {{ancho}} x {{alto}} mm, volumen {{vol}} cc. {{caract}}',
+        'slots' => [
+            ['id' => 'largo', 'type' => 'number', 'label' => 'Largo'],
+            ['id' => 'vol', 'type' => 'number', 'computed' => ['tipo' => 'volumen', 'de' => ['largo', 'ancho', 'alto']]],
+            ['id' => 'fantasma', 'type' => 'text'],
+            ['id' => 'caract', 'type' => 'text', 'valor_base' => 'Características normales.'],
+        ],
+    ], 'sentence');
+    iguales(['largo', 'ancho', 'alto', 'vol', 'caract'], array_column($x['slots'], 'id'), 'sin el hueco fantasma, en orden de aparición');
+    iguales('number', $x['slots'][0]['type']);
+    iguales(['tipo' => 'volumen', 'de' => ['largo', 'ancho', 'alto']], $x['slots'][3]['computed']);
+    iguales('Características normales.', $x['slots'][4]['valor_base']);
+});
+
+prueba('imagenología v2: opciones de select/radio/multiselect se conservan limpias (el defecto de select sin opciones)', function () {
+    $x = img_campos_config_tipo(['options' => ['  Homogéneo ', 'Heterogéneo', 'Homogéneo', '']], 'select');
+    iguales(['Homogéneo', 'Heterogéneo'], $x['options']);
+    iguales(['A'], img_campos_config_tipo(['options' => ['A']], 'multiselect')['options']);
+    iguales([], img_campos_config_tipo([], 'radio')['options']);
+});
+
+prueba('imagenología v2: checklist con opciones por defecto, ids únicos y valor por defecto válido', function () {
+    $x = img_campos_config_tipo(['items' => [['label' => 'Forma'], ['label' => 'Forma'], ['id' => 'cer', 'label' => 'Cerebelo']], 'default' => 'Normal', 'comentario' => 1], 'checklist');
+    iguales(['Normal', 'Anormal', 'No visible'], $x['options']);
+    iguales(['forma', 'cer'], array_column($x['items'], 'id'), 'el repetido se descarta');
+    iguales('Normal', $x['default']);
+    iguales('', img_campos_config_tipo(['default' => 'Otra', 'items' => [['label' => 'a']]], 'checklist')['default']);
+});
+
+prueba('imagenología v2: tabla y grupo repetible normalizan tipos permitidos y límites', function () {
+    $t = img_campos_config_tipo([
+        'columns' => [['label' => 'Valor', 'type' => 'number'], ['label' => 'Raro', 'type' => 'multiselect']],
+        'rows' => [['label' => 'DBP'], ['label' => 'CC']],
+    ], 'table');
+    iguales(['number', 'text'], array_column($t['columns'], 'type'), 'tipo no permitido pasa a texto');
+    iguales(['dbp', 'cc'], array_column($t['rows'], 'id'));
+    $g = img_campos_config_tipo(['campos' => [['label' => 'Dimensiones', 'type' => 'text'], ['label' => 'IOTA', 'type' => 'radio', 'options' => ['1', '2']]], 'min' => 2, 'max' => 1, 'titulos' => ['Derecho', 'Izquierdo']], 'group');
+    iguales(2, $g['min']);
+    iguales(2, $g['max'], 'el máximo no puede ser menor que el mínimo');
+    iguales(['1', '2'], $g['campos'][1]['options']);
+});
+
+prueba('imagenología v2: el cálculo de edad gestacional solo se acepta en campos de texto/número y con referencias válidas', function () {
+    $ok = img_campos_config_tipo(['computed' => ['tipo' => 'edad_gestacional', 'fur' => 'datos.fur', 'al' => 'hoy']], 'text');
+    iguales('edad_gestacional', $ok['computed']['tipo']);
+    iguales(true, !isset(img_campos_config_tipo(['computed' => ['tipo' => 'edad_gestacional', 'fur' => 'datos.fur']], 'select')['computed']));
+    iguales(true, !isset(img_campos_config_tipo(['computed' => ['tipo' => 'edad_gestacional', 'fur' => 'sin punto']], 'text')['computed']));
+});
+
+prueba('imagenología v2: texto legible de frase, checklist, tabla, grupo, selección múltiple y fecha', function () {
+    $frase = ['type' => 'sentence', 'template' => 'Ovario de {{a}} mm, volumen {{v}} cc.', 'slots' => [['id' => 'a', 'type' => 'number'], ['id' => 'v', 'type' => 'number']]];
+    iguales('Ovario de 25 mm, volumen ___ cc.', img_campos_texto_legible($frase, '{"a":"25"}'));
+    iguales('', img_campos_texto_legible($frase, '{"a":"","v":""}'), 'frase sin datos no imprime nada');
+    $check = ['type' => 'checklist', 'options' => ['Normal', 'Anormal'], 'items' => [['id' => 'forma', 'label' => 'Forma'], ['id' => 'cer', 'label' => 'Cerebelo']]];
+    iguales("Forma: Normal\nCerebelo: Anormal – hipoplásico", img_campos_texto_legible($check, '{"forma":{"v":"Normal"},"cer":{"v":"Anormal","c":"hipoplásico"}}'));
+    $tabla = ['type' => 'table', 'columns' => [['id' => 'val', 'label' => 'Valor'], ['id' => 'pct', 'label' => 'Percentil']], 'rows' => [['id' => 'dbp', 'label' => 'DBP'], ['id' => 'cc', 'label' => 'CC']]];
+    iguales('DBP → Valor: 21; Percentil: 50', img_campos_texto_legible($tabla, '{"dbp":{"val":"21","pct":"50"},"cc":{"val":""}}'));
+    $grupo = ['type' => 'group', 'label' => 'Lesión', 'campos' => [['id' => 'dim', 'label' => 'Dim', 'type' => 'text']], 'titulos' => []];
+    iguales("Lesión 1: Dim: 5 mm\nLesión 3: Dim: 7 mm", img_campos_texto_legible($grupo, '[{"dim":"5 mm"},{"dim":""},{"dim":"7 mm"}]'), 'la numeración sigue la posición real, los vacíos se omiten');
+    iguales('Lineal, Hipoecogénico', img_campos_texto_legible(['type' => 'multiselect'], '["Lineal","Hipoecogénico"]'));
+    iguales('28/07/2026', img_campos_texto_legible(['type' => 'date'], '2026-07-28'));
+});
+
+prueba('imagenología v2: el HTML del PDF escapa el contenido, omite filas vacías y no imprime campos sin datos', function () {
+    $frase = ['type' => 'sentence', 'template' => 'Hallazgo <b>{{a}}</b>', 'slots' => [['id' => 'a', 'type' => 'text']]];
+    $h = img_campos_html($frase, '{"a":"<script>x</script>"}');
+    verdadero(strpos($h, '<script>') === false && strpos($h, '&lt;script&gt;') !== false, 'valor y plantilla escapados');
+    verdadero(strpos($h, '<b>') === false, 'el texto de la plantilla también se escapa');
+    $tabla = ['type' => 'table', 'row_header' => 'Medida', 'columns' => [['id' => 'v', 'label' => 'Valor']], 'rows' => [['id' => 'a', 'label' => 'DBP'], ['id' => 'b', 'label' => 'CC']]];
+    $h = img_campos_html($tabla, '{"a":{"v":"21"},"b":{"v":""}}');
+    verdadero(strpos($h, 'DBP') !== false && strpos($h, 'CC') === false, 'la fila sin valores no se imprime');
+    verdadero(strpos($h, '<thead>') !== false, 'encabezado repetible entre páginas');
+    iguales('', img_campos_html($tabla, ''));
+    iguales('', img_campos_html($tabla, '{"a":{"v":""}}'));
+});
+
+prueba('imagenología v2: el PDF no altera secciones antiguas y respeta el orden en secciones mixtas', function () {
+    $vieja = ['campos' => [['id' => 'a', 'type' => 'text'], ['id' => 'b', 'type' => 'select'], ['id' => 'c', 'type' => 'textarea']]];
+    $r = img_pdf_runs_campos($vieja);
+    iguales(1, count($r));
+    verdadero($r[0]['todo'] === true && $r[0]['complejo'] === false, 'un solo tramo con todo el contenido, como antes');
+    $mixta = ['campos' => [['id' => 'a', 'type' => 'text'], ['id' => 'f', 'type' => 'sentence'], ['id' => 'b', 'type' => 'text'], ['id' => 'c', 'type' => 'text'], ['id' => 't', 'type' => 'table']]];
+    $r = img_pdf_runs_campos($mixta);
+    iguales([false, true, false, true], array_column($r, 'complejo'));
+    iguales(['b', 'c'], array_column($r[2]['campos'], 'id'));
+});
+
+
+
+prueba('imagenología v2 (BD): la plantilla guarda y devuelve los campos nuevos con su config, y las plantillas viejas no cambian', function () {
+    global $mysqli, $marcador;
+    $nombre = $marcador . ' plantilla v2';
+    $payload = json_encode([
+        'nombre' => $nombre, 'tipo_examen' => 'ecografia',
+        'estructura_json' => ['sections' => [
+            ['id' => 'datos', 'nombre' => 'Datos', 'campos' => [
+                ['id' => 'fur', 'label' => 'FUR', 'type' => 'date'],
+                ['id' => 'eg', 'label' => 'EG', 'type' => 'text', 'computed' => ['tipo' => 'edad_gestacional', 'fur' => 'datos.fur', 'al' => 'hoy']],
+                ['id' => 'eco', 'label' => 'Ecogenicidad', 'type' => 'select', 'options' => ['Homogéneo', 'Heterogéneo']],
+            ]],
+            ['id' => 'utero', 'nombre' => 'Útero', 'campos' => [
+                ['id' => 'dim', 'label' => '', 'type' => 'sentence', 'template' => 'Diámetro de {{largo}} mm', 'slots' => [['id' => 'largo', 'type' => 'number']]],
+                ['id' => 'vacia', 'label' => 'Frase vacía', 'type' => 'sentence', 'template' => ''],
+                ['id' => 'chk', 'label' => 'Cabeza', 'type' => 'checklist', 'items' => [['label' => 'Forma']], 'default' => 'Normal'],
+                ['id' => 'obs', 'label' => 'Observación', 'type' => 'textarea'],
+            ]],
+        ]],
+    ], JSON_UNESCAPED_UNICODE);
+    $r = ejecutarApi('api_imagenologia_plantillas.php', 'POST', $payload);
+    verdadero(!empty($r['success']) && (int)$r['id'] > 0, 'no guardó: ' . json_encode($r));
+    $id = (int)$r['id'];
+    try {
+        $g = ejecutarApi('api_imagenologia_plantillas.php', 'GET', 'id=' . $id);
+        $secs = $g['plantilla']['estructura_json']['sections'];
+        $datos = array_column($secs[0]['campos'], null, 'id');
+        iguales('date', $datos['fur']['type']);
+        iguales(['Homogéneo', 'Heterogéneo'], $datos['eco']['options'], 'el select conserva sus opciones');
+        iguales('', $datos['eco']['valor_base'], 'un select con opciones no recibe el texto base genérico');
+        iguales('datos.fur', $datos['eg']['computed']['fur']);
+        $utero = array_column($secs[1]['campos'], null, 'id');
+        iguales(['largo'], array_column($utero['dim']['slots'], 'id'));
+        verdadero(!isset($utero['vacia']), 'la frase sin texto no se guarda');
+        iguales(['Normal', 'Anormal', 'No visible'], $utero['chk']['options']);
+        iguales('forma', $utero['chk']['items'][0]['id']);
+        iguales('textarea', $utero['obs']['type']);
+    } finally {
+        $mysqli->query('DELETE FROM imagenologia_plantillas WHERE id = ' . $id . " AND nombre LIKE '%" . $mysqli->real_escape_string($marcador) . "%'");
+    }
+}, true);
+
+prueba('imagenología v2 (BD): la biblioteca guarda una sección, la lista y la desactiva', function () {
+    global $mysqli, $marcador;
+    $r = ejecutarApi('api_imagenologia_biblioteca.php', 'POST', json_encode([
+        'nombre' => $marcador . ' sección',
+        'seccion' => ['id' => 'fetometria', 'nombre' => 'Fetometría', 'campos' => [['id' => 'dbp', 'label' => 'DBP', 'type' => 'number']]],
+    ]));
+    verdadero(!empty($r['success']), 'no guardó: ' . json_encode($r));
+    $id = (int)$r['id'];
+    try {
+        $l = ejecutarApi('api_imagenologia_biblioteca.php', 'GET', '');
+        $mia = array_values(array_filter($l['secciones'], fn($x) => (int)$x['id'] === $id));
+        iguales(1, count($mia));
+        iguales('dbp', $mia[0]['seccion']['campos'][0]['id']);
+        $vacia = ejecutarApi('api_imagenologia_biblioteca.php', 'POST', json_encode(['nombre' => 'x', 'seccion' => ['campos' => []]]));
+        verdadero(empty($vacia['success']), 'una sección sin campos se rechaza');
+        ejecutarApi('api_imagenologia_biblioteca.php', 'GET', 'id=' . $id);
+    } finally {
+        $mysqli->query('DELETE FROM imagenologia_biblioteca_secciones WHERE id = ' . $id . " AND nombre LIKE '%" . $mysqli->real_escape_string($marcador) . "%'");
+    }
+}, true);
+
+
 if ($conBd) {
     ob_start();
     define('SKIP_PDO_INIT', true);

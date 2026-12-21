@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { authFetch } from "../utils/apiClient";
+import ConfigCampoPlantilla from "../components/imagenologia/ConfigCampoPlantilla";
+import { campoParaEstructura, TIPOS_CAMPO, esTipoComplejo } from "../utils/imagenologiaCampos";
 
 const TIPOS = [
   { key: "ecografia",  label: "Ecografía",  emoji: "🫀", color: "violet" },
@@ -73,6 +75,21 @@ function previewSampleValue(campo = {}) {
   return campo.placeholder || campo.valor_base || "Texto largo de ejemplo";
 }
 
+function vistaPreviaBloque(c) {
+  const n = (arr) => (Array.isArray(arr) ? arr.length : 0);
+  switch (c.type) {
+    case "select": return `▾ Lista: ${(c.options || []).slice(0, 4).join(" / ") || "sin opciones"}`;
+    case "radio": return `◉ ${(c.options || []).join("  ◯ ") || "sin opciones"}`;
+    case "multiselect": return `☑ ${(c.options || []).join("  ☐ ") || "sin opciones"}`;
+    case "date": return "📅 dd/mm/aaaa";
+    case "sentence": return (c.template || "Frase sin definir").replace(/\{\{\s*[a-z0-9_]+\s*\}\}/gi, "[___]");
+    case "checklist": return `Checklist: ${n(c.items)} estructura(s) × ${(c.options || []).join(" / ")}`;
+    case "table": return `Tabla: ${n(c.rows)} fila(s) × ${n(c.columns)} columna(s)`;
+    case "group": return `Grupo repetible${n(c.titulos) ? ` (${c.titulos.join(" / ")})` : ""}: ${n(c.campos)} campo(s) por elemento`;
+    default: return "";
+  }
+}
+
 function createCampo(label = "Nuevo campo", usedIds = new Set()) {
   return {
     _id: nextId("c"),
@@ -104,10 +121,11 @@ function estructuraToBuilder(estructura) {
     id: String(s.id || ""),
     nombre: String(s.nombre || ""),
     campos: (Array.isArray(s.campos) ? s.campos : []).map((c) => ({
+      ...c,
       _id: nextId("c"),
       id: String(c.id || ""),
       label: String(c.label || ""),
-      type: String(c.type || "textarea"),
+      type: TIPOS_CAMPO.includes(String(c.type || "").toLowerCase()) ? String(c.type).toLowerCase() : "textarea",
       width: normalizeCampoWidth(c.width),
       break_after: Boolean(c.break_after ?? c.breakAfter ?? false),
       placeholder: String(c.placeholder || ""),
@@ -128,17 +146,7 @@ function builderToEstructura(secciones, pdfLayoutMode = "normal") {
     sections: secciones.map((s) => ({
       id: s.id || slugify(s.nombre),
       nombre: s.nombre,
-      campos: (s.campos || []).map((c) => ({
-        id: c.id || slugify(c.label),
-        label: c.label,
-        type: c.type,
-        width: normalizeCampoWidth(c.width),
-        break_after: Boolean(c.break_after ?? c.breakAfter ?? false),
-        placeholder: c.placeholder,
-        valor_base: c.valor_base,
-        usar_valor_base_si_vacio: c.usar_valor_base_si_vacio !== false,
-        required: c.required,
-      })),
+      campos: (s.campos || []).map((c) => campoParaEstructura(c, normalizeCampoWidth)),
     })),
   };
 }
@@ -357,6 +365,85 @@ export default function PlantillasImagenologiaPage() {
     });
     return { ...f, secciones };
   });
+
+  // ─ Biblioteca de secciones reutilizables ───────────────────────────────────
+  const [bibliotecaAbierta, setBibliotecaAbierta] = useState(false);
+  const [biblioteca, setBiblioteca] = useState([]);
+
+  const cargarBiblioteca = async () => {
+    try {
+      const res = await authFetch("api_imagenologia_biblioteca.php");
+      const data = await res.json();
+      if (data.success) setBiblioteca(data.secciones || []);
+      else showMsg(data.error || "No se pudo cargar la biblioteca", "error");
+    } catch {
+      showMsg("Error de conexión con la biblioteca", "error");
+    }
+  };
+
+  const abrirBiblioteca = () => {
+    setBibliotecaAbierta(true);
+    cargarBiblioteca();
+  };
+
+  const guardarEnBiblioteca = async (sec) => {
+    const nombre = window.prompt("Nombre para guardar la sección en la biblioteca:", sec.nombre || "");
+    if (!nombre || !nombre.trim()) return;
+    const [seccion] = builderToEstructura([sec], form.pdf_layout_mode).sections;
+    try {
+      const res = await authFetch("api_imagenologia_biblioteca.php", {
+        method: "POST",
+        body: JSON.stringify({ nombre: nombre.trim(), seccion }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showMsg(`Sección «${nombre.trim()}» guardada en la biblioteca`, "success");
+        if (bibliotecaAbierta) cargarBiblioteca();
+      } else showMsg(data.error || "No se pudo guardar en la biblioteca", "error");
+    } catch {
+      showMsg("Error de conexión con la biblioteca", "error");
+    }
+  };
+
+  const insertarDesdeBiblioteca = (item) => {
+    // Copia independiente con ids de sección y de campos libres de choques en esta plantilla.
+    const copia = estructuraToBuilder({ sections: [item.seccion] }).secciones[0];
+    if (!copia) return;
+    setForm((f) => {
+      const usados = new Set((f.secciones || []).map((x) => slugify(x.id || x.nombre || "")));
+      copia.id = ensureUniqueId(copia.id || copia.nombre, usados);
+      return { ...f, secciones: [...f.secciones, copia] };
+    });
+    showMsg(`Sección «${item.nombre}» insertada al final; puedes moverla y editarla`, "success");
+  };
+
+  const quitarDeBiblioteca = async (item) => {
+    if (!window.confirm(`¿Quitar «${item.nombre}» de la biblioteca? Las plantillas que ya la usan no cambian.`)) return;
+    try {
+      const res = await authFetch(`api_imagenologia_biblioteca.php?id=${item.id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (data.success) cargarBiblioteca();
+      else showMsg(data.error || "No se pudo quitar", "error");
+    } catch {
+      showMsg("Error de conexión con la biblioteca", "error");
+    }
+  };
+
+  // Campos de tipo Fecha de toda la plantilla (para el cálculo de edad gestacional)
+  const fechasDisponibles = (form?.secciones || []).flatMap((sec) => (sec.campos || [])
+    .filter((c) => c.type === "date" && c.id)
+    .map((c) => ({ ref: `${sec.id || slugify(sec.nombre)}.${c.id}`, label: `${sec.nombre || sec.id} › ${c.label || c.id}` })));
+
+  // Al cambiar el tipo se parte de una configuración válida para ese tipo.
+  const tipoPatch = (tipo) => {
+    const base = { type: tipo };
+    if (["select", "radio", "multiselect"].includes(tipo)) return { ...base, options: [] };
+    if (tipo === "sentence") return { ...base, width: "full", template: "", slots: [] };
+    if (tipo === "checklist") return { ...base, width: "full", options: ["Normal", "Anormal", "No visible"], items: [], default: "", comentario: false };
+    if (tipo === "table") return { ...base, width: "full", row_header: "", columns: [], rows: [] };
+    if (tipo === "group") return { ...base, width: "full", campos: [], titulos: [], min: 0, max: 12, item_label: "" };
+    return base;
+  };
 
   const plantillasFiltradas = plantillas.filter((p) => {
     if (p.tipo_examen !== tipoActivo) return false;
@@ -648,14 +735,51 @@ export default function PlantillasImagenologiaPage() {
                       <h3 className="text-base font-bold text-slate-800">
                         Secciones del informe
                       </h3>
-                      <button
-                        type="button"
-                        onClick={addSeccion}
-                        className="text-sm px-3 py-1.5 bg-indigo-50 text-indigo-700 rounded-lg border border-indigo-200 hover:bg-indigo-100 transition"
-                      >
-                        + Agregar sección
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={abrirBiblioteca}
+                          className="text-sm px-3 py-1.5 bg-white text-slate-700 rounded-lg border border-slate-300 hover:bg-slate-50 transition"
+                        >
+                          📚 Insertar de la biblioteca
+                        </button>
+                        <button
+                          type="button"
+                          onClick={addSeccion}
+                          className="text-sm px-3 py-1.5 bg-indigo-50 text-indigo-700 rounded-lg border border-indigo-200 hover:bg-indigo-100 transition"
+                        >
+                          + Agregar sección
+                        </button>
+                      </div>
                     </div>
+
+                    {bibliotecaAbierta ? (
+                      <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3">
+                        <div className="flex items-center justify-between mb-2">
+                          <p className="text-sm font-semibold text-slate-800">Biblioteca de secciones</p>
+                          <button type="button" onClick={() => setBibliotecaAbierta(false)} className="text-xs text-slate-500 hover:text-slate-800">Cerrar</button>
+                        </div>
+                        {biblioteca.length === 0 ? (
+                          <p className="text-xs text-slate-500">
+                            Aún no hay secciones guardadas. Usa «📚 Guardar» en el encabezado de una sección para reutilizarla en otras plantillas
+                            (datos de paciente, fetometría, notas legales, recomendaciones…).
+                          </p>
+                        ) : (
+                          <ul className="space-y-1.5">
+                            {biblioteca.map((b) => (
+                              <li key={b.id} className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2">
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-sm font-medium text-slate-800 truncate">{b.nombre}</p>
+                                  <p className="text-[11px] text-slate-500">{(b.seccion?.campos || []).length} campo(s) · se inserta como una copia editable</p>
+                                </div>
+                                <button type="button" onClick={() => insertarDesdeBiblioteca(b)} className="text-xs px-2.5 py-1 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">Insertar</button>
+                                <button type="button" onClick={() => quitarDeBiblioteca(b)} className="text-xs px-2 py-1 text-red-600 hover:underline">Quitar</button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ) : null}
 
                     <div className="space-y-4">
                       {form.secciones.map((sec, sIdx) => (
@@ -710,9 +834,15 @@ export default function PlantillasImagenologiaPage() {
 
                           <button
                             type="button"
+                            onClick={() => guardarEnBiblioteca(sec)}
+                            className="ml-auto text-xs px-2.5 py-1 text-slate-600 border border-slate-300 rounded-lg hover:bg-white transition"
+                            title="Guardar esta sección en la biblioteca para reutilizarla"
+                          >📚 Guardar</button>
+                          <button
+                            type="button"
                             onClick={() => removeSeccion(sec._id)}
                             disabled={form.secciones.length <= 1}
-                            className="ml-auto text-slate-400 hover:text-red-500 transition disabled:opacity-20 text-lg leading-none"
+                            className="text-slate-400 hover:text-red-500 transition disabled:opacity-20 text-lg leading-none"
                             title="Eliminar sección"
                           >✕</button>
                         </div>
@@ -758,13 +888,27 @@ export default function PlantillasImagenologiaPage() {
                                   <label className="block text-xs font-semibold text-slate-500 mb-1">Tipo</label>
                                   <select
                                     value={campo.type}
-                                    onChange={(e) => updateCampo(sec._id, campo._id, { type: e.target.value })}
+                                    onChange={(e) => updateCampo(sec._id, campo._id, tipoPatch(e.target.value))}
                                     className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none"
                                   >
-                                    <option value="textarea">Texto largo</option>
-                                    <option value="text">Texto corto</option>
-                                    <option value="number">Número</option>
-                                    <option value="checkbox">Casilla (marcar)</option>
+                                    <optgroup label="Básicos">
+                                      <option value="textarea">Texto largo</option>
+                                      <option value="text">Texto corto</option>
+                                      <option value="number">Número</option>
+                                      <option value="date">Fecha</option>
+                                      <option value="checkbox">Casilla (marcar)</option>
+                                    </optgroup>
+                                    <optgroup label="Con opciones">
+                                      <option value="select">Lista desplegable</option>
+                                      <option value="radio">Opción única (botones)</option>
+                                      <option value="multiselect">Selección múltiple</option>
+                                    </optgroup>
+                                    <optgroup label="Bloques">
+                                      <option value="sentence">Frase con huecos</option>
+                                      <option value="checklist">Checklist Normal / Anormal</option>
+                                      <option value="table">Tabla</option>
+                                      <option value="group">Grupo repetible</option>
+                                    </optgroup>
                                   </select>
                                 </div>
                                 {/* Ancho */}
@@ -819,7 +963,16 @@ export default function PlantillasImagenologiaPage() {
                                   </label>
                                 </div>
 
+                                {/* Configuración propia del tipo (opciones, frase, checklist, tabla, grupo, cálculo) */}
+                                <ConfigCampoPlantilla
+                                  key={`${campo._id}_${campo.type}`}
+                                  campo={campo}
+                                  fechas={fechasDisponibles}
+                                  onChange={(patch) => updateCampo(sec._id, campo._id, patch)}
+                                />
+
                                 {/* Texto base automatico */}
+                                {!["sentence", "checklist", "table", "group"].includes(campo.type) ? (<>
                                 <div className="col-span-12 sm:col-span-11">
                                   <label className="block text-xs font-semibold text-slate-500 mb-1">
                                     Texto base automatico
@@ -844,6 +997,7 @@ export default function PlantillasImagenologiaPage() {
                                     <span className="text-[11px] text-slate-600">Fallback PDF</span>
                                   </label>
                                 </div>
+                                </>) : null}
                               </div>
 
                               {/* Eliminar campo */}
@@ -904,7 +1058,11 @@ export default function PlantillasImagenologiaPage() {
                                       {campo.required ? <span className="text-rose-500"> *</span> : null}
                                     </label>
 
-                                    {String(campo.type || "").toLowerCase() === "checkbox" ? (
+                                    {esTipoComplejo(campo.type) || ["select", "radio", "date"].includes(String(campo.type || "").toLowerCase()) ? (
+                                      <div className="rounded-lg border border-dashed border-indigo-200 bg-indigo-50/40 px-2 py-2 text-[11px] text-slate-600">
+                                        {vistaPreviaBloque(campo)}
+                                      </div>
+                                    ) : String(campo.type || "").toLowerCase() === "checkbox" ? (
                                       <div className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-700">
                                         {previewSampleValue(campo)} Marcar
                                       </div>

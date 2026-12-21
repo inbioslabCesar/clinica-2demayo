@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { esTipoComplejo, textoLegibleCampo } from '../../utils/imagenologiaCampos';
 import { FiDownload, FiEye, FiChevronDown } from 'react-icons/fi';
 import Swal from 'sweetalert2';
 import { authFetch, resolveAppUrl } from '../../utils/apiClient';
@@ -144,14 +145,20 @@ export default function VisorInformeImagenologiaHC({
                   </h4>
                   <div className="text-sm text-gray-700 space-y-1 pl-3 border-l-3 border-blue-300">
                     {typeof sectionData === 'object' ? (
-                      Object.entries(sectionData).map(([key, value]) =>
-                        value ? (
+                      Object.entries(sectionData).map(([key, value]) => {
+                        // Campos v2 (frase, checklist, tabla…): se muestran como texto legible con su etiqueta.
+                        const campoTpl = (section.campos || []).find((c) => c.id === key);
+                        const esV2 = Boolean(campoTpl) && (esTipoComplejo(campoTpl.type) || campoTpl.type === 'date');
+                        const texto = esV2 ? textoLegibleCampo(campoTpl, value) : value;
+                        // Las frases se leen solas (sin etiqueta); el resto mantiene "Etiqueta:".
+                        const etiqueta = esV2 ? (campoTpl.type === 'sentence' ? '' : campoTpl.label || key) : key;
+                        return texto ? (
                           <div key={key}>
-                            <strong className="text-gray-800">{key}:</strong>{' '}
-                            <p className="text-gray-600 ml-4 mb-2">{value}</p>
+                            {etiqueta ? <><strong className="text-gray-800">{etiqueta}:</strong>{' '}</> : null}
+                            <p className="text-gray-600 ml-4 mb-2 whitespace-pre-line">{texto}</p>
                           </div>
-                        ) : null
-                      )
+                        ) : null;
+                      })
                     ) : (
                       <p className="text-gray-600">{sectionData}</p>
                     )}

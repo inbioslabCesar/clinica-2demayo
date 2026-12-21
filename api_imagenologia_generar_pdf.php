@@ -23,6 +23,7 @@ require_once __DIR__ . '/imagenologia_encoding.php';
 require_once __DIR__ . '/modules/EpisodioAtencionModule.php';
 require_once __DIR__ . '/modules/LogoParaPdf.php';
 require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
+require_once __DIR__ . '/modules/ImagenologiaCamposModule.php';
 
 use Mpdf\Mpdf;
 use Mpdf\Config\ConfigVariables;
@@ -875,6 +876,28 @@ if (!empty($plantillaSections)) {
                 : [];
             $html .= '<div class="section-title">' . htmlspecialchars($sectionNombre) . '</div>';
 
+            $sectionBase = $section;
+            $sectionContenidoBase = $sectionContenido;
+            foreach (img_pdf_runs_campos($sectionBase) as $runPdf) {
+            if ($runPdf['complejo']) {
+                // Campos v2 (frase, checklist, tabla, grupo, selección múltiple, fecha)
+                $campoV2 = (array)$runPdf['campos'][0];
+                $htmlV2 = img_campos_html($campoV2, $sectionContenidoBase[(string)($campoV2['id'] ?? '')] ?? '');
+                if ($htmlV2 !== '') {
+                    $labelV2 = trim((string)($campoV2['label'] ?? ''));
+                    $html .= '<div class="field-row">';
+                    if ($labelV2 !== '' && ($campoV2['type'] ?? '') !== 'sentence') {
+                        $html .= '<span class="field-name">' . htmlspecialchars($labelV2) . '</span>';
+                    }
+                    $html .= $htmlV2 . '</div>';
+                }
+                continue;
+            }
+            $section = $sectionBase;
+            $section['campos'] = $runPdf['campos'];
+            $sectionContenido = !empty($runPdf['todo'])
+                ? $sectionContenidoBase
+                : array_intersect_key($sectionContenidoBase, array_flip(array_map(fn($c) => (string)($c['id'] ?? ''), $runPdf['campos'])));
             if (is_array($sectionContenido)) {
                 $labelMap = [];
                 $typeMap = [];
@@ -1130,6 +1153,7 @@ if (!empty($plantillaSections)) {
                 }
             } else {
                 $html .= '<div class="content">' . nl2br(htmlspecialchars((string)$contenido[$sectionId])) . '</div>';
+            }
             }
         }
     }
