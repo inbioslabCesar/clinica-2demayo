@@ -1,7 +1,7 @@
 // node tests/js/contexto_clinico.test.mjs
 import assert from "node:assert/strict";
 import {
-  CARDS_DEFAULT, normalizarConfig, cargarConfig, guardarConfig, moverCard, alternarCard, unirAlertas, clasesSeveridad, fechaCorta, rolAutomaticoCampo, rolCampoAlerta, alertaDesdeCampo, clavesTextoDePlantilla, debeAplicarPrecarga, aplicarPrecarga, etiquetaPrecarga, agruparPorDia, estadoParametro, textoReferencia, filasVisibles, resumenDia
+  CARDS_DEFAULT, normalizarConfig, cargarConfig, guardarConfig, moverCard, alternarCard, unirAlertas, clasesSeveridad, fechaCorta, rolAutomaticoCampo, rolCampoAlerta, alertaDesdeCampo, clavesTextoDePlantilla, debeAplicarPrecarga, aplicarPrecarga, etiquetaPrecarga, agruparPorDia, conReintentos, estadoParametro, textoReferencia, filasVisibles, resumenDia
 } from "../../src/components/hc/ContextoClinico/contextoClinicoUtils.js";
 
 let n = 0;
@@ -166,6 +166,28 @@ t("laboratorio: resumen del día", () => {
   assert.equal(resumenDia({ parametros: 16, fuera_de_rango: 2, sin_referencia: 2, sin_validar: 0, pendientes: 1 }), "16 resultados · 2 fuera de rango · 2 sin referencia determinada · 1 examen pendiente");
   assert.equal(resumenDia({ parametros: 1, fuera_de_rango: 0, sin_referencia: 0, sin_validar: 1, pendientes: 2 }), "1 resultados · ninguno fuera de rango · 1 sin validar · 2 exámenes pendientes");
   assert.equal(resumenDia(null), "");
+});
+
+const dormirFalso = () => Promise.resolve();
+const tAsync = async (nombre, fn) => { await fn(); n++; console.log("  ok  " + nombre); };
+
+await tAsync("reintentos: un corte pasajero se absorbe; si no se recupera, se informa el último error", async () => {
+  let llamadas = 0;
+  const r = await conReintentos(async () => { llamadas++; if (llamadas < 3) throw new Error("Error de conexión a la base de datos"); return "ok"; }, { dormir: dormirFalso });
+  assert.equal(r, "ok");
+  assert.equal(llamadas, 3, "falló dos veces y a la tercera respondió");
+
+  llamadas = 0;
+  await assert.rejects(conReintentos(async () => { llamadas++; throw new Error(`fallo ${llamadas}`); }, { intentos: 3, dormir: dormirFalso }), /fallo 3/);
+  assert.equal(llamadas, 3, "no insiste más de los intentos indicados");
+
+  const esperas = [];
+  await assert.rejects(conReintentos(async () => { throw new Error("x"); }, { intentos: 4, esperaMs: 100, dormir: async (ms) => { esperas.push(ms); } }));
+  assert.deepEqual(esperas, [100, 200, 300], "espera creciente entre intentos y ninguna tras el último");
+
+  let una = 0;
+  assert.equal(await conReintentos(async () => { una++; return 7; }, { dormir: dormirFalso }), 7);
+  assert.equal(una, 1, "si funciona a la primera no se repite");
 });
 
 console.log(`\n${n} pruebas pasaron`);

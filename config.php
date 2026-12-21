@@ -30,8 +30,10 @@ $dbSessionTimeZone = '-05:00'; // Hora oficial de Lima (sin DST)
 
 $scriptName = strtolower((string)basename((string)($_SERVER['SCRIPT_NAME'] ?? '')));
 $isApiScript = strpos($scriptName, 'api_') === 0;
-$defaultDbConnectRetries = $isApiScript ? '2' : '5';
-$defaultDbConnectRetryDelayUs = $isApiScript ? '120000' : '220000';
+// En horas pico el hosting rechaza conexiones por momentos ("Operation not permitted"): 2 intentos con 120 ms no alcanzaban.
+// Con 4 intentos y espera creciente (150, 300, 450 ms) se absorbe la mayoría de esos cortes sin demorar las consultas normales.
+$defaultDbConnectRetries = $isApiScript ? '4' : '5';
+$defaultDbConnectRetryDelayUs = $isApiScript ? '150000' : '220000';
 
 $dbConnectMaxAttempts = max(1, (int)(getenv('DB_CONNECT_RETRIES') ?: $defaultDbConnectRetries));
 $dbConnectBaseDelayUs = max(0, (int)(getenv('DB_CONNECT_RETRY_DELAY_US') ?: $defaultDbConnectRetryDelayUs));

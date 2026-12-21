@@ -11,6 +11,7 @@ import {
   clasesSeveridad,
   fechaCorta,
   agruparPorDia,
+  conReintentos,
 } from "./contextoClinicoUtils";
 import DetalleLaboratorioDia from "./DetalleLaboratorioDia";
 
@@ -339,10 +340,14 @@ export default function ContextoClinicoPaciente({ pacienteId, consultaId, refres
   const pid = Number(pacienteId || 0);
   const cargarResumen = useCallback(() => {
     if (pid <= 0) return Promise.resolve();
-    return authFetch(`api_contexto_clinico.php?accion=resumen&paciente_id=${pid}&consulta_id=${Number(consultaId || 0)}`)
+    // Se reintenta un par de veces: un corte pasajero de conexión no debe dejar la barra de alertas en rojo.
+    return conReintentos(() => authFetch(`api_contexto_clinico.php?accion=resumen&paciente_id=${pid}&consulta_id=${Number(consultaId || 0)}`)
       .then((r) => r.json())
       .then((d) => {
         if (!d?.success) throw new Error(d?.error || "No se pudo cargar el contexto clínico");
+        return d;
+      }))
+      .then((d) => {
         setDatos(d);
         setError("");
         if (typeof onResumen === "function") onResumen(d);
@@ -390,7 +395,12 @@ export default function ContextoClinicoPaciente({ pacienteId, consultaId, refres
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-slate-600">Alertas clínicas</span>
           {!datos && !error && <span className="text-xs text-slate-400">cargando…</span>}
-          {error && <span className="text-xs text-red-600">{error}</span>}
+          {error && (
+            <span className="text-xs text-red-600">
+              No se pudieron cargar las alertas{" "}
+              <button type="button" className="underline" onClick={() => { setError(""); cargarResumen(); }}>Reintentar</button>
+            </span>
+          )}
           {datos && alertas.length === 0 && <span className="text-xs text-slate-500">Sin alertas</span>}
           {chips.map((a, i) => <Chip key={i} alerta={a} onClick={() => { setAbierto(true); setCardsAbiertas((c) => ({ ...c, alertas: true })); }} />)}
           {alertas.length > chips.length && <span className="text-xs text-slate-500">+{alertas.length - chips.length} más</span>}

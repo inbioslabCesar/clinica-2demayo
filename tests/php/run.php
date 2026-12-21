@@ -3307,6 +3307,22 @@ prueba('laboratorio del día (BD): todos los exámenes y parámetros de la fecha
     }
 }, true);
 
+prueba('conexiones a la BD: los endpoints que la HC pide en paralelo usan solo mysqli (no abren una segunda conexión PDO) y la conexión reintenta ante cortes del hosting', function () {
+    global $root;
+    $archivos = ['api_contexto_clinico.php', 'api_receta_sugerencias.php', 'api_receta_protocolos.php', 'api_recomendaciones_protocolos.php', 'api_examenes_laboratorio.php', 'api_ordenes_imagen.php', 'api_ordenes_procedimientos.php'];
+    foreach ($archivos as $a) {
+        $src = file_get_contents($root . '/' . $a);
+        verdadero($src !== false, "existe $a");
+        $posSkip = strpos($src, "define('SKIP_PDO_INIT', true)");
+        $posConfig = strpos($src, 'config.php');
+        verdadero($posSkip !== false && $posConfig !== false && $posSkip < $posConfig, "$a define SKIP_PDO_INIT antes de cargar config.php");
+        iguales(0, preg_match('/\$pdo\b/', $src), "$a no usa \$pdo (si lo usara, sin PDO fallaría)");
+    }
+    $cfg = file_get_contents($root . '/config.php');
+    verdadero(strpos($cfg, "\$isApiScript ? '4' : '5'") !== false, 'los endpoints reintentan la conexión 4 veces');
+    verdadero(strpos($cfg, "'operation not permitted'") !== false, 'el corte "Operation not permitted" se considera reintentable');
+});
+
 $bd = null;
 if ($conBd) {
     ob_start();
