@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/LaboratorioResultadosDia.php';
+require_once __DIR__ . '/MedicoEspecialidadesModule.php';
 
 require_once __DIR__ . '/ConsultasAgendaCore.php';
 
@@ -257,8 +258,9 @@ final class SeguimientoClinico {
         $total = (int)($stmt->get_result()->fetch_assoc()['n'] ?? 0);
         $stmt->close();
 
+        $espExpr = \MedicoEspecialidadesModule::sqlEspecialidadConsulta($conn);   // la especialidad con la que se atendió cada consulta
         $stmt = $conn->prepare("SELECT c.id, c.fecha, c.hora, c.estado, c.tipo_consulta, c.es_control, c.medico_id,
-                m.nombre AS medico_nombre, m.apellido AS medico_apellido, m.especialidad AS medico_especialidad,
+                m.nombre AS medico_nombre, m.apellido AS medico_apellido, {$espExpr} AS medico_especialidad,
                 h.id AS hc_id, h.datos AS hc_datos,
                 (SELECT COUNT(*) FROM ordenes_laboratorio ol WHERE ol.consulta_id = c.id) AS n_lab,
                 (SELECT COUNT(*) FROM ordenes_imagen oi WHERE oi.consulta_id = c.id) AS n_img
@@ -316,8 +318,9 @@ final class SeguimientoClinico {
      * @return array<string,mixed>|null
      */
     public static function detalleConsulta(\mysqli $conn, int $consultaId): ?array {
+        $espExpr = \MedicoEspecialidadesModule::sqlEspecialidadConsulta($conn);
         $stmt = $conn->prepare("SELECT c.id, c.paciente_id, c.fecha, c.hora, c.estado, c.tipo_consulta, c.es_control, c.medico_id,
-                m.nombre AS medico_nombre, m.apellido AS medico_apellido, m.especialidad AS medico_especialidad
+                m.nombre AS medico_nombre, m.apellido AS medico_apellido, {$espExpr} AS medico_especialidad
             FROM consultas c LEFT JOIN medicos m ON m.id = c.medico_id WHERE c.id = ? LIMIT 1");
         $stmt->bind_param('i', $consultaId);
         $stmt->execute();
