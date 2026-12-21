@@ -3,6 +3,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { authFetch } from '../../utils/apiClient';
 import ReglasRepartoMedico from './ReglasRepartoMedico';
+import EspecialidadesMedico from './EspecialidadesMedico';
+import { itemsDesdeMedico, principalDe } from '../../utils/especialidadesMedico';
 
 const MedicoFormModal = ({ 
   isOpen, 
@@ -12,7 +14,8 @@ const MedicoFormModal = ({
   onChange,
   onSubmit,
   error,
-  isSaving 
+  isSaving,
+  catalogoEspecialidades = []
 }) => {
   const [previewFirma, setPreviewFirma] = useState(formData.firma || null);
   const [firmaError, setFirmaError] = useState('');
@@ -31,6 +34,14 @@ const MedicoFormModal = ({
       cargarConfiguracion();
     }
   }, [isOpen, formData.firma]);
+
+  // Cambia la lista y mantiene "especialidad" y "rne" (de la principal) para la vista previa y para lo que aún los lee.
+  const cambiarEspecialidades = (items) => {
+    const p = principalDe(items);
+    onChange({ target: { name: 'especialidades', value: items } });
+    onChange({ target: { name: 'especialidad', value: p.especialidad } });
+    onChange({ target: { name: 'rne', value: p.rne } });
+  };
 
   const cargarConfiguracion = async () => {
     try {
@@ -229,25 +240,11 @@ const MedicoFormModal = ({
                   </div>
                 </div>
                 
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    <span className="flex items-center gap-2">
-                      <svg className="h-4 w-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
-                      </svg>
-                      Especialidad *
-                    </span>
-                  </label>
-                  <input
-                    type="text"
-                    name="especialidad"
-                    value={formData.especialidad || ''}
-                    onChange={onChange}
-                    className="w-full border border-gray-300 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-transparent transition-all duration-200 bg-gray-50 focus:bg-white"
-                    placeholder="Cardiología"
-                    required
-                  />
-                </div>
+                <EspecialidadesMedico
+                  items={formData.especialidades && formData.especialidades.length ? formData.especialidades : itemsDesdeMedico(formData)}
+                  catalogo={catalogoEspecialidades}
+                  onChange={cambiarEspecialidades}
+                />
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
@@ -305,7 +302,7 @@ const MedicoFormModal = ({
                   <h4 className="text-lg font-semibold text-gray-800">Códigos Profesionales</h4>
                 </div>
                 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-2">
                       <span className="flex items-center gap-2">
@@ -356,25 +353,6 @@ const MedicoFormModal = ({
                     )}
                   </div>
 
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">
-                      <span className="flex items-center gap-2">
-                        <svg className="h-4 w-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
-                        </svg>
-                        R.N.E. (opcional)
-                      </span>
-                    </label>
-                    <input
-                      type="text"
-                      name="rne"
-                      value={formData.rne || ''}
-                      onChange={onChange}
-                      className="w-full border border-gray-300 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-transparent transition-all duration-200 bg-gray-50 focus:bg-white"
-                      placeholder="Solo si aplica"
-                    />
-                    <p className="text-xs text-gray-500 mt-1">Registro de especialidad, cuando exista.</p>
-                  </div>
                 </div>
               </div>
               
@@ -666,7 +644,7 @@ const MedicoFormModal = ({
                           : <span className="text-gray-400 italic">Nombre Apellido</span>}
                       </div>
                       {formData.especialidad
-                        ? <div className="text-xs text-gray-600">{formData.especialidad}</div>
+                        ? <div className="text-xs text-gray-600">{formData.especialidad}{formData.rne ? ` · R.N.E. ${formData.rne}` : ''}</div>
                         : <div className="text-xs text-gray-400 italic">Especialidad</div>}
                       <div className="text-xs text-gray-600">
                         {(formData.colegio_sigla || '').trim() && (formData.nro_colegiatura || formData.cmp)

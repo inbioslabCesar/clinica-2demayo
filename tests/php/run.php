@@ -3323,6 +3323,118 @@ prueba('conexiones a la BD: los endpoints que la HC pide en paralelo usan solo m
     verdadero(strpos($cfg, "'operation not permitted'") !== false, 'el corte "Operation not permitted" se considera reintentable');
 });
 
+require_once $root . '/modules/MedicoEspecialidadesModule.php';
+
+prueba('especialidades del médico: reglas de la lista (una principal, sin repetidas, R.N.E. válido, nombres limpios)', function () {
+    $n = fn(array $items) => MedicoEspecialidadesModule::normalizarLista($items);
+    $r = $n([['especialidad' => '  Medicina   General ', 'rne' => '', 'es_principal' => 0], ['especialidad' => 'Ginecología', 'rne' => ' 047057 ', 'es_principal' => 1]]);
+    iguales(true, $r['ok']);
+    iguales(['Medicina General', 'Ginecología'], array_column($r['items'], 'especialidad'), 'espacios limpios');
+    iguales([0, 1], array_column($r['items'], 'es_principal'), 'la marcada es la principal');
+    iguales('047057', $r['items'][1]['rne']);
+    $sin = $n([['especialidad' => 'Pediatría'], ['especialidad' => 'Neonatología']]);
+    iguales([1, 0], array_column($sin['items'], 'es_principal'), 'sin ninguna marcada: la primera');
+    $dos = $n([['especialidad' => 'A', 'es_principal' => 1], ['especialidad' => 'B', 'es_principal' => 1]]);
+    iguales([1, 0], array_column($dos['items'], 'es_principal'), 'con dos marcadas: solo la primera');
+    iguales(2, count($n([['especialidad' => 'A'], ['especialidad' => '  '], ['especialidad' => 'B']])['items']), 'las filas vacías de la pantalla se ignoran');
+    $rep = $n([['especialidad' => 'Ginecología'], ['especialidad' => 'GINECOLOGIA']]);
+    iguales(false, $rep['ok'], 'repetida aunque cambien tildes y mayúsculas');
+    verdadero(strpos($rep['error'], 'repetida') !== false);
+    iguales(false, $n([])['ok'], 'al menos una');
+    iguales(false, $n([['especialidad' => '  ']])['ok']);
+    iguales(false, $n([['especialidad' => 'A', 'rne' => 'ab-12']])['ok'], 'R.N.E. con símbolos');
+    iguales(false, $n([['especialidad' => 'A', 'rne' => str_repeat('1', 21)]])['ok'], 'R.N.E. de más de 20');
+    iguales(false, $n(array_map(fn($i) => ['especialidad' => "Esp $i"], range(1, 11)))['ok'], 'máximo 10');
+    iguales('ginecologia', MedicoEspecialidadesModule::clave('  GINECOLOGÍA '));
+    iguales(100, mb_strlen(MedicoEspecialidadesModule::normalizarNombre(str_repeat('x', 300))));
+});
+
+prueba('especialidades del médico (BD): siembra, guardar con la principal copiada a medicos, agregar, cambio de principal, duplicados', function () {
+    global $mysqli;
+    $m = MedicoEspecialidadesModule::class;
+    $m::asegurarTablas($mysqli);   // el sistema las crea solo al usar el módulo; aquí se piden antes de limpiar
+    $limpiar = function () use ($mysqli) {
+        $r = $mysqli->query("SELECT id FROM medicos WHERE email LIKE 'phptest_esp%'");
+        while ($x = $r->fetch_assoc()) $mysqli->query('DELETE FROM medico_especialidades WHERE medico_id = ' . (int)$x['id']);
+        $mysqli->query("DELETE FROM medicos WHERE email LIKE 'phptest_esp%'");
+        $mysqli->query("DELETE FROM especialidades_catalogo WHERE nombre LIKE 'PHPTEST%'");
+    };
+    $limpiar();
+    $mysqli->query("INSERT INTO medicos (nombre, apellido, especialidad, email, password, cmp, rne, nro_colegiatura) VALUES ('PHPTEST', 'ESP', 'GINECOLOGO OBSTETRA', 'phptest_esp1@x.com', 'x', 'PT44879', '047057', 'PT44879')");
+    $id = (int)$mysqli->insert_id;
+    try {
+        // Siembra: el médico existente recibe su especialidad actual como principal, con su R.N.E.; repetirlo no hace nada
+        $m::sembrar($mysqli);
+        $l = $m::listarPorMedicos($mysqli, [$id])[$id];
+        iguales([1, 'GINECOLOGO OBSTETRA', '047057', true], [count($l), $l[0]['especialidad'], $l[0]['rne'], $l[0]['es_principal']], 'sembrado desde medicos.especialidad');
+        iguales(0, $m::sembrar($mysqli), 'idempotente: la segunda vez no siembra a nadie');
+
+        // Agregar una segunda especialidad: la principal no cambia
+        $r = $m::agregar($mysqli, $id, 'PHPTEST Medicina General', null);
+        iguales(true, $r['ok']);
+        $l = $m::listarPorMedicos($mysqli, [$id])[$id];
+        iguales(['GINECOLOGO OBSTETRA', 'PHPTEST Medicina General'], array_column($l, 'especialidad'), 'principal primero');
+        $med = $mysqli->query("SELECT especialidad, rne FROM medicos WHERE id = $id")->fetch_assoc();
+        iguales(['GINECOLOGO OBSTETRA', '047057'], [$med['especialidad'], $med['rne']], 'medicos.especialidad/rne siguen siendo los de la principal');
+        // Agregar la misma (otra escritura) solo actualiza el R.N.E.
+        $m::agregar($mysqli, $id, 'phptest medicina general', 'MG123');
+        $l = $m::listarPorMedicos($mysqli, [$id])[$id];
+        iguales(2, count($l), 'no se duplica');
+        iguales('MG123', $l[1]['rne']);
+
+        // Cambiar la principal: medicos.especialidad y medicos.rne cambian con ella
+        $r = $m::guardar($mysqli, $id, [['especialidad' => 'GINECOLOGO OBSTETRA', 'rne' => '047057', 'es_principal' => 0], ['especialidad' => 'PHPTEST Medicina General', 'rne' => 'MG123', 'es_principal' => 1]]);
+        iguales(true, $r['ok']);
+        $med = $mysqli->query("SELECT especialidad, rne FROM medicos WHERE id = $id")->fetch_assoc();
+        iguales(['PHPTEST Medicina General', 'MG123'], [$med['especialidad'], $med['rne']], 'la nueva principal se copia');
+        iguales(['PHPTEST Medicina General', 'GINECOLOGO OBSTETRA'], array_column($m::listarPorMedicos($mysqli, [$id])[$id], 'especialidad'));
+
+        // Quitar una: desaparece; guardar inválido no toca nada
+        $m::guardar($mysqli, $id, [['especialidad' => 'PHPTEST Medicina General', 'rne' => 'MG123', 'es_principal' => 1]]);
+        iguales(1, count($m::listarPorMedicos($mysqli, [$id])[$id]), 'la quitada desaparece');
+        $malo = $m::guardar($mysqli, $id, [['especialidad' => 'A', 'rne' => 'x y'], ['especialidad' => 'B']]);
+        iguales(false, $malo['ok']);
+        iguales(1, count($m::listarPorMedicos($mysqli, [$id])[$id]), 'un guardado inválido no cambia nada');
+
+        // Cliente antiguo (solo "especialidad" y "rne"): cambia la principal sin perder las secundarias
+        $m::agregar($mysqli, $id, 'PHPTEST Pediatria', 'PE1');
+        $m::actualizarPrincipalLegacy($mysqli, $id, 'PHPTEST Medicina Interna', 'MI9');
+        $l = $m::listarPorMedicos($mysqli, [$id])[$id];
+        iguales(['PHPTEST Medicina Interna', 'PHPTEST Pediatria'], array_column($l, 'especialidad'), 'la principal se renombra y la secundaria se conserva');
+        iguales(['MI9', true], [$l[0]['rne'], $l[0]['es_principal']]);
+        $m::actualizarPrincipalLegacy($mysqli, $id, 'phptest pediatria', null);
+        $l = $m::listarPorMedicos($mysqli, [$id])[$id];
+        iguales('PHPTEST Pediatria', $l[0]['especialidad'], 'si coincide con una secundaria, esa pasa a principal');
+        iguales(2, count($l));
+
+        // Detección de médico ya registrado y de email ajeno
+        $porEmail = $m::buscarExistente($mysqli, 'phptest_esp1@x.com', '', '');
+        iguales([$id, 'email'], [$porEmail['id'], $porEmail['motivo']]);
+        $porCmp = $m::buscarExistente($mysqli, 'otro@x.com', 'PT44879', '');
+        iguales([$id, 'colegiatura'], [$porCmp['id'], $porCmp['motivo']], 'mismo CMP aunque el email sea otro');
+        iguales($id, $m::buscarExistente($mysqli, 'otro@x.com', '', 'PT44879')['id'], 'por número de colegiatura');
+        iguales(null, $m::buscarExistente($mysqli, 'nadie@x.com', 'ZZ0', 'ZZ0'), 'médico nuevo');
+        iguales(null, $m::buscarExistente($mysqli, '', '', ''), 'sin datos no confunde con nadie');
+        $mysqli->query("INSERT INTO medicos (nombre, apellido, especialidad, email, password) VALUES ('PHPTEST', 'DOS', 'X', 'phptest_esp2@x.com', 'x')");
+        $id2 = (int)$mysqli->insert_id;
+        iguales($id2, $m::emailUsadoPorOtro($mysqli, 'phptest_esp2@x.com', $id)['id'], 'email usado por otro médico');
+        iguales(null, $m::emailUsadoPorOtro($mysqli, 'phptest_esp2@x.com', $id2), 'el propio email no cuenta');
+
+        // Catálogo: lo usado por los médicos más lo agregado, sin repetidas
+        $m::agregarAlCatalogo($mysqli, 'PHPTEST Cardiologia');
+        $m::agregarAlCatalogo($mysqli, 'phptest cardiología');   // repetida (tilde y mayúsculas)
+        $cat = $m::catalogo($mysqli);
+        iguales(1, count(array_filter($cat, fn($c) => $m::clave($c) === 'phptest cardiologia')), 'sin repetidas');
+        verdadero(in_array('PHPTEST Pediatria', $cat, true), 'incluye lo que ya usan los médicos');
+
+        // Eliminar médico limpia sus especialidades
+        $m::eliminarDeMedico($mysqli, $id);
+        iguales([], $m::listarPorMedicos($mysqli, [$id]));
+    } finally {
+        $limpiar();
+    }
+}, true);
+
 $bd = null;
 if ($conBd) {
     ob_start();

@@ -65,7 +65,8 @@ function MedicoList() {
     handleEditSubmit,
     handleSort,
     deleteMedico,
-    verDeudaMedico
+    verDeudaMedico,
+    catalogoEspecialidades
   } = useMedicos();
 
   return (
@@ -116,6 +117,7 @@ function MedicoList() {
             onSubmit={handleSubmit}
             error={formError}
             isSaving={saving}
+            catalogoEspecialidades={catalogoEspecialidades}
           />
 
           {/* Modal para editar médico */}
@@ -128,6 +130,7 @@ function MedicoList() {
             onSubmit={handleEditSubmit}
             error={editError}
             isSaving={editSaving}
+            catalogoEspecialidades={catalogoEspecialidades}
           />
 
           {/* Modal cuenta corriente */}

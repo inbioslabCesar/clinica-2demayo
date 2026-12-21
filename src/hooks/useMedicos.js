@@ -2,11 +2,13 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import Swal from 'sweetalert2';
 import { BASE_URL } from '../config/config';
+import { datosParaGuardar, filaVacia, itemsDesdeMedico, textoBusquedaEspecialidades, validarEspecialidades } from '../utils/especialidadesMedico';
 
 const EMPTY_MEDICO_FORM = {
   nombre: '',
   apellido: '',
   especialidad: '',
+  especialidades: [filaVacia(true)],
   tipo_profesional: 'medico',
   abreviatura_profesional: 'Dr(a).',
   colegio_sigla: 'CMP',
@@ -43,6 +45,8 @@ const useMedicos = () => {
   const [editForm, setEditForm] = useState({ id: null, ...EMPTY_MEDICO_FORM });
   const [editError, setEditError] = useState('');
   const [editSaving, setEditSaving] = useState(false);
+
+  const [catalogoEspecialidades, setCatalogoEspecialidades] = useState([]);
 
   const [busqueda, setBusqueda] = useState('');
   const [sortBy, setSortBy] = useState('id');
@@ -103,6 +107,19 @@ const useMedicos = () => {
     }
   }, []);
 
+  const fetchCatalogoEspecialidades = useCallback(async () => {
+    try {
+      const res = await axios.get(BASE_URL + 'api_medico_especialidades.php', { params: { accion: 'catalogo' }, withCredentials: true });
+      if (res.data?.success && Array.isArray(res.data.catalogo)) setCatalogoEspecialidades(res.data.catalogo);
+    } catch {
+      // Sin catálogo se puede escribir la especialidad igual.
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchCatalogoEspecialidades();
+  }, [fetchCatalogoEspecialidades]);
+
   useEffect(() => {
     fetchMedicos();
     return () => {
@@ -127,9 +144,48 @@ const useMedicos = () => {
         data.tope_adelanto_periodo = Math.round(parseFloat(data.tope_adelanto_periodo) * 100) / 100;
       }
       
+      const errorEsp = validarEspecialidades(data.especialidades);
+      if (errorEsp) {
+        setFormError(errorEsp);
+        return;
+      }
+      Object.assign(data, datosParaGuardar(data.especialidades));
+
       const res = await axios.post(BASE_URL + 'api_medicos.php', data);
+      if (res.data.codigo === 'medico_existente') {
+        // El médico ya está registrado: en lugar de duplicarlo se ofrece agregarle la especialidad.
+        const existente = res.data.medico || {};
+        const nombre = `${existente.nombre || ''} ${existente.apellido || ''}`.trim();
+        const confirmar = await Swal.fire({
+          title: 'Este médico ya está registrado',
+          text: `${nombre || 'Ya existe un médico con ese CMP o email'}. ¿Quieres agregarle ${res.data.especialidades_nuevas?.length > 1 ? 'estas especialidades' : 'esta especialidad'} en lugar de crearlo otra vez?`,
+          icon: 'question',
+          showCancelButton: true,
+          confirmButtonText: 'Sí, agregar especialidad',
+          cancelButtonText: 'Cancelar',
+        });
+        if (!confirmar.isConfirmed) {
+          setFormError(res.data.error || 'Este médico ya está registrado');
+          return;
+        }
+        let fallo = '';
+        for (const esp of res.data.especialidades_nuevas || []) {
+          const r = await axios.post(BASE_URL + 'api_medico_especialidades.php', { accion: 'agregar_a_medico', medico_id: existente.id, especialidad: esp.especialidad, rne: esp.rne });
+          if (!r.data?.success) { fallo = r.data?.error || 'No se pudo agregar la especialidad'; break; }
+        }
+        if (fallo) {
+          setFormError(fallo);
+          return;
+        }
+        await fetchMedicos();
+        await fetchCatalogoEspecialidades();
+        handleCloseModal();
+        Swal.fire({ title: 'Listo', text: 'Se agregó la especialidad al médico existente', icon: 'success', timer: 2200, showConfirmButton: false });
+        return;
+      }
       if (res.data.success) {
         await fetchMedicos();
+        await fetchCatalogoEspecialidades();
         handleCloseModal();
         Swal.fire({
           title: 'Exito',
@@ -162,9 +218,17 @@ const useMedicos = () => {
         data.tope_adelanto_periodo = Math.round(parseFloat(data.tope_adelanto_periodo) * 100) / 100;
       }
       
+      const errorEsp = validarEspecialidades(data.especialidades);
+      if (errorEsp) {
+        setEditError(errorEsp);
+        return;
+      }
+      Object.assign(data, datosParaGuardar(data.especialidades));
+
       const res = await axios.put(BASE_URL + 'api_medicos.php', data);
       if (res.data.success) {
         await fetchMedicos();
+        await fetchCatalogoEspecialidades();
         handleEditClose();
         Swal.fire({
           title: 'Exito',
@@ -290,6 +354,7 @@ const useMedicos = () => {
       nombre: medico.nombre || '',
       apellido: medico.apellido || '',
       especialidad: medico.especialidad || '',
+      especialidades: itemsDesdeMedico(medico),
       tipo_profesional: medico.tipo_profesional || 'medico',
       abreviatura_profesional: medico.abreviatura_profesional || 'Dr(a).',
       colegio_sigla: medico.colegio_sigla || 'CMP',
@@ -343,7 +408,7 @@ const useMedicos = () => {
     return (
       String(medico.nombre || '').toLowerCase().includes(searchTerm) ||
       String(medico.apellido || '').toLowerCase().includes(searchTerm) ||
-      String(medico.especialidad || '').toLowerCase().includes(searchTerm) ||
+      textoBusquedaEspecialidades(medico).includes(searchTerm) ||
       String(medico.email || '').toLowerCase().includes(searchTerm)
     );
   });
@@ -413,6 +478,7 @@ const useMedicos = () => {
     deleteMedico,
     verDeudaMedico,
     fetchMedicos,
+    catalogoEspecialidades,
   };
 };
 
