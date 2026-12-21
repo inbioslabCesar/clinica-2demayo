@@ -4,6 +4,7 @@ if (!defined('SKIP_PDO_INIT')) {
     define('SKIP_PDO_INIT', true);
 }
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
 
 function ensure_medico_condiciones_table($conn) {
     $sql = "CREATE TABLE IF NOT EXISTS medico_condiciones_pago (
@@ -133,6 +134,8 @@ function upsert_condiciones_pago($conn, $medicoId, $condiciones) {
 
 ensure_medico_condiciones_table($conn);
 ensure_medicos_profesional_columns($conn);
+// Varias especialidades por médico: cada médico conserva su especialidad actual como principal (idempotente).
+MedicoEspecialidadesModule::sembrar($conn);
 
 $method = $_SERVER['REQUEST_METHOD'];
 
@@ -189,6 +192,12 @@ switch ($method) {
             $row['permite_adelanto'] = intval($row['permite_adelanto'] ?? 0);
             $rows[] = $row;
         }
+        $espPorMedico = MedicoEspecialidadesModule::listarPorMedicos($conn, array_column($rows, 'id'));
+        foreach ($rows as &$r) {
+            $r['especialidades'] = $espPorMedico[(int)$r['id']] ?? (trim((string)($r['especialidad'] ?? '')) !== ''
+                ? [['id' => 0, 'especialidad' => $r['especialidad'], 'rne' => (string)($r['rne'] ?? ''), 'es_principal' => true]] : []);
+        }
+        unset($r);
         echo json_encode(['success' => true, 'medicos' => $rows]);
         exit;
     case 'POST':
@@ -206,6 +215,19 @@ switch ($method) {
         $abreviatura_profesional = trim((string)($data['abreviatura_profesional'] ?? ''));
         $colegio_sigla = strtoupper(trim((string)($data['colegio_sigla'] ?? '')));
         $nro_colegiatura = trim((string)($data['nro_colegiatura'] ?? ''));
+
+        // Especialidades: lista nueva (con una principal y R.N.E. propio) o, para pantallas antiguas, solo "especialidad" y "rne".
+        $listaEspecialidades = isset($data['especialidades']) && is_array($data['especialidades'])
+            ? $data['especialidades']
+            : [['especialidad' => (string)$especialidad, 'rne' => (string)($rne ?? ''), 'es_principal' => 1]];
+        $valEsp = MedicoEspecialidadesModule::normalizarLista($listaEspecialidades);
+        if (!$valEsp['ok']) {
+            echo json_encode(['success' => false, 'error' => $valEsp['error']]);
+            exit;
+        }
+        $principalEsp = array_values(array_filter($valEsp['items'], static fn($i) => $i['es_principal'] === 1))[0];
+        $especialidad = $principalEsp['especialidad'];
+        $rne = $principalEsp['rne'];
 
         if ($cmp === null) $cmp = '';
         $cmp = trim((string)$cmp);
@@ -266,7 +288,21 @@ switch ($method) {
             echo json_encode(['success' => false, 'error' => $errorCondiciones]);
             exit;
         }
-        
+
+        // Un médico no se registra dos veces: si ya existe (mismo email, CMP o colegiatura) se ofrece agregarle la especialidad.
+        $existente = MedicoEspecialidadesModule::buscarExistente($conn, (string)$email, (string)$cmp, (string)$nro_colegiatura);
+        if ($existente) {
+            $espExistente = MedicoEspecialidadesModule::listarPorMedicos($conn, [$existente['id']])[$existente['id']] ?? [];
+            echo json_encode([
+                'success' => false,
+                'codigo' => 'medico_existente',
+                'error' => 'Este médico ya está registrado (' . trim($existente['nombre'] . ' ' . $existente['apellido']) . '). Puedes agregarle esta especialidad en lugar de crearlo otra vez.',
+                'medico' => $existente + ['especialidades' => $espExistente],
+                'especialidades_nuevas' => $valEsp['items'],
+            ]);
+            exit;
+        }
+
         $password_hash = password_hash($password, PASSWORD_DEFAULT);
         $stmt = $conn->prepare('INSERT INTO medicos (nombre, apellido, especialidad, email, password, cmp, rne, firma, tipo_profesional, abreviatura_profesional, colegio_sigla, nro_colegiatura) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $stmt->bind_param('ssssssssssss', $nombre, $apellido, $especialidad, $email, $password_hash, $cmp, $rne, $firma, $tipo_profesional, $abreviatura_profesional, $colegio_sigla, $nro_colegiatura);
@@ -276,6 +312,7 @@ switch ($method) {
 
         if ($ok && $newId) {
             upsert_condiciones_pago($conn, $newId, $condicionesPago);
+            MedicoEspecialidadesModule::guardar($conn, $newId, $valEsp['items']);
         }
 
         echo json_encode(['success' => $ok, 'id' => $newId]);
@@ -296,6 +333,19 @@ switch ($method) {
         $abreviatura_profesional = trim((string)($data['abreviatura_profesional'] ?? ''));
         $colegio_sigla = strtoupper(trim((string)($data['colegio_sigla'] ?? '')));
         $nro_colegiatura = trim((string)($data['nro_colegiatura'] ?? ''));
+
+        // Con la lista nueva, la principal manda sobre "especialidad" y "rne"; sin ella (cliente antiguo) solo cambia la principal.
+        $valEsp = null;
+        if (isset($data['especialidades']) && is_array($data['especialidades'])) {
+            $valEsp = MedicoEspecialidadesModule::normalizarLista($data['especialidades']);
+            if (!$valEsp['ok']) {
+                echo json_encode(['success' => false, 'error' => $valEsp['error']]);
+                exit;
+            }
+            $principalEsp = array_values(array_filter($valEsp['items'], static fn($i) => $i['es_principal'] === 1))[0];
+            $especialidad = $principalEsp['especialidad'];
+            $rne = $principalEsp['rne'];
+        }
 
         if ($cmp === null) $cmp = '';
         $cmp = trim((string)$cmp);
@@ -357,6 +407,12 @@ switch ($method) {
             exit;
         }
         
+        $otro = $id && $email ? MedicoEspecialidadesModule::emailUsadoPorOtro($conn, (string)$email, (int)$id) : null;
+        if ($otro) {
+            echo json_encode(['success' => false, 'error' => 'Ese email ya lo usa otro médico (' . trim($otro['nombre'] . ' ' . $otro['apellido']) . '). Usa un email distinto.']);
+            exit;
+        }
+
         if (!empty($password)) {
             $password_hash = password_hash($password, PASSWORD_DEFAULT);
             $stmt = $conn->prepare('UPDATE medicos SET nombre=?, apellido=?, especialidad=?, email=?, password=?, cmp=?, rne=?, firma=?, tipo_profesional=?, abreviatura_profesional=?, colegio_sigla=?, nro_colegiatura=? WHERE id=?');
@@ -370,6 +426,11 @@ switch ($method) {
 
         if ($ok) {
             upsert_condiciones_pago($conn, intval($id), $condicionesPago);
+            if ($valEsp !== null) {
+                MedicoEspecialidadesModule::guardar($conn, intval($id), $valEsp['items']);
+            } else {
+                MedicoEspecialidadesModule::actualizarPrincipalLegacy($conn, intval($id), (string)$especialidad, $rne !== null ? (string)$rne : null);
+            }
         }
 
         echo json_encode(['success' => $ok]);
@@ -386,6 +447,8 @@ switch ($method) {
         $stmtCleanup->bind_param('i', $id);
         $stmtCleanup->execute();
         $stmtCleanup->close();
+
+        MedicoEspecialidadesModule::eliminarDeMedico($conn, (int)$id);
 
         $stmt = $conn->prepare('DELETE FROM medicos WHERE id=?');
         $stmt->bind_param('i', $id);
