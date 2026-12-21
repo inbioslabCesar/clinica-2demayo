@@ -6,6 +6,7 @@ if (!defined('SKIP_PDO_INIT')) {
 }
 require_once __DIR__ . '/auth_check.php';
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -456,7 +457,7 @@ $medicoId = 0;
 $especialidad = '';
 
 if ($consultaId > 0) {
-    $stmtCtx = $conn->prepare('SELECT c.medico_id, COALESCE(m.especialidad, "") AS especialidad FROM consultas c LEFT JOIN medicos m ON m.id = c.medico_id WHERE c.id = ? LIMIT 1');
+    $stmtCtx = $conn->prepare('SELECT c.medico_id, ' . MedicoEspecialidadesModule::sqlEspecialidadConsulta($conn) . ' AS especialidad FROM consultas c LEFT JOIN medicos m ON m.id = c.medico_id WHERE c.id = ? LIMIT 1');
     if ($stmtCtx) {
         $stmtCtx->bind_param('i', $consultaId);
         $stmtCtx->execute();
@@ -480,7 +481,8 @@ if ($medicoId > 0) {
 $bucketEspecialidad = [];
 if ($especialidad !== '') {
     $espNorm = rs_lower_trim($especialidad);
-    $sqlEsp = $sqlBase . ' INNER JOIN medicos m2 ON m2.id = c.medico_id WHERE LOWER(TRIM(COALESCE(m2.especialidad, ""))) = ? ORDER BY hc.id DESC LIMIT ?';
+    // Se compara con la especialidad con la que se atendió cada consulta (la de la consulta o, si no la tiene, la del médico).
+    $sqlEsp = $sqlBase . ' INNER JOIN medicos m2 ON m2.id = c.medico_id WHERE LOWER(TRIM(' . MedicoEspecialidadesModule::sqlEspecialidadConsulta($conn, 'c', 'm2') . ')) = ? ORDER BY hc.id DESC LIMIT ?';
     $bucketEspecialidad = rs_collect_bucket($conn, $sqlEsp, 'si', [$espNorm, $sample], $limit);
 }
 

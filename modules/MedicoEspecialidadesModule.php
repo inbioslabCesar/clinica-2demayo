@@ -270,6 +270,97 @@ class MedicoEspecialidadesModule {
         return self::guardar($conn, $medicoId, $items);
     }
 
+    // ---------------- Especialidad de la consulta (fase 2) ----------------
+    // Cada consulta puede guardar con qué especialidad se atiende (consultas.especialidad). Si está vacía (consultas antiguas o
+    // médicos de una sola especialidad) se usa la principal del médico, como siempre.
+
+    /** ¿Existe la columna consultas.especialidad? (se consulta una vez por petición) */
+    public static function columnaConsultaExiste(\mysqli $conn, bool $recalcular = false): bool {
+        static $existe = null;
+        if ($existe === null || $recalcular) {
+            $r = $conn->query("SHOW COLUMNS FROM consultas LIKE 'especialidad'");
+            $existe = (bool)($r && $r->num_rows > 0);
+        }
+        return $existe;
+    }
+
+    /** Crea consultas.especialidad si falta (columna opcional al final de la tabla; no reescribe las filas existentes). */
+    public static function asegurarColumnaConsulta(\mysqli $conn): bool {
+        if (self::columnaConsultaExiste($conn)) return true;
+        foreach (["ALTER TABLE consultas ADD COLUMN especialidad VARCHAR(100) NULL, ALGORITHM=INSTANT", "ALTER TABLE consultas ADD COLUMN especialidad VARCHAR(100) NULL"] as $sql) {
+            try {
+                $conn->query($sql);
+            } catch (\Throwable $e) {
+                continue;   // p. ej. la versión no admite INSTANT: se prueba sin eso
+            }
+            if (self::columnaConsultaExiste($conn, true)) return true;
+        }
+        return self::columnaConsultaExiste($conn, true);
+    }
+
+    /**
+     * Fragmento SQL de la especialidad con la que se atiende una consulta: la de la consulta si la tiene y, si no, la del médico.
+     * Si la columna aún no existe devuelve solo la del médico (nada cambia hasta que se use la función).
+     */
+    public static function sqlEspecialidadConsulta(\mysqli $conn, string $alias = 'c', string $aliasMedico = 'm'): string {
+        return self::columnaConsultaExiste($conn)
+            ? "COALESCE(NULLIF(TRIM($alias.especialidad), ''), $aliasMedico.especialidad, '')"
+            : "COALESCE($aliasMedico.especialidad, '')";
+    }
+
+    public static function especialidadDeConsulta(\mysqli $conn, int $consultaId): string {
+        $expr = self::sqlEspecialidadConsulta($conn);
+        $st = $conn->prepare("SELECT $expr AS esp FROM consultas c LEFT JOIN medicos m ON m.id = c.medico_id WHERE c.id = ? LIMIT 1");
+        if (!$st) return '';
+        $st->bind_param('i', $consultaId);
+        $st->execute();
+        $r = $st->get_result()->fetch_assoc();
+        $st->close();
+        return trim((string)($r['esp'] ?? ''));
+    }
+
+    /**
+     * Especialidades con las que se puede atender la consulta (las de su médico, principal primero) y la que tiene ahora.
+     * @return array{medico_id:int,actual:string,opciones:array<int,array{especialidad:string,es_principal:bool}>}|null null si no existe la consulta
+     */
+    public static function opcionesConsulta(\mysqli $conn, int $consultaId): ?array {
+        $st = $conn->prepare('SELECT c.medico_id FROM consultas c WHERE c.id = ? LIMIT 1');
+        $st->bind_param('i', $consultaId);
+        $st->execute();
+        $c = $st->get_result()->fetch_assoc();
+        $st->close();
+        if (!$c) return null;
+        $medicoId = (int)$c['medico_id'];
+        self::sembrar($conn);
+        $lista = self::listarPorMedicos($conn, [$medicoId])[$medicoId] ?? [];
+        $opciones = array_map(static fn($e) => ['especialidad' => $e['especialidad'], 'es_principal' => $e['es_principal']], $lista);
+        return ['medico_id' => $medicoId, 'actual' => self::especialidadDeConsulta($conn, $consultaId), 'opciones' => $opciones];
+    }
+
+    /**
+     * Fija la especialidad de la consulta. Debe ser una de las de su médico (se guarda con la escritura registrada en el médico);
+     * vacío vuelve a la principal del médico.
+     * @return array{ok:bool,error?:string,actual?:string}
+     */
+    public static function fijarEnConsulta(\mysqli $conn, int $consultaId, string $especialidad): array {
+        $info = self::opcionesConsulta($conn, $consultaId);
+        if ($info === null) return ['ok' => false, 'error' => 'Consulta no encontrada'];
+        if (!self::asegurarColumnaConsulta($conn)) return ['ok' => false, 'error' => 'No se pudo preparar el registro de la especialidad'];
+        $nombre = self::normalizarNombre($especialidad);
+        $guardar = null;
+        if ($nombre !== '') {
+            foreach ($info['opciones'] as $o) {
+                if (self::clave($o['especialidad']) === self::clave($nombre)) $guardar = $o['especialidad'];
+            }
+            if ($guardar === null) return ['ok' => false, 'error' => 'Esa especialidad no está registrada para el médico de esta consulta'];
+        }
+        $st = $conn->prepare('UPDATE consultas SET especialidad = ? WHERE id = ?');
+        $st->bind_param('si', $guardar, $consultaId);
+        $st->execute();
+        $st->close();
+        return ['ok' => true, 'actual' => self::especialidadDeConsulta($conn, $consultaId)];
+    }
+
     public static function eliminarDeMedico(\mysqli $conn, int $medicoId): void {
         $conn->query('DELETE FROM medico_especialidades WHERE medico_id = ' . (int)$medicoId);
     }

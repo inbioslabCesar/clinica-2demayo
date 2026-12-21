@@ -7,6 +7,7 @@ if (!defined('SKIP_PDO_INIT')) {
     define('SKIP_PDO_INIT', true);
 }
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
 require_once __DIR__ . '/modules/RecetaProtocolos.php';
 require_once __DIR__ . '/modules/LaboratorioProtocolos.php';
 api_liberar_sesion_lectura();
@@ -29,7 +30,7 @@ function lp_load_context($conn, $consultaId) {
     $ctx = ['medico_id' => 0, 'especialidad' => ''];
     $consultaId = (int)$consultaId;
     if ($consultaId <= 0) return $ctx;
-    $stmt = $conn->prepare('SELECT c.medico_id, COALESCE(m.especialidad, "") AS especialidad FROM consultas c LEFT JOIN medicos m ON m.id = c.medico_id WHERE c.id = ? LIMIT 1');
+    $stmt = $conn->prepare('SELECT c.medico_id, ' . MedicoEspecialidadesModule::sqlEspecialidadConsulta($conn) . ' AS especialidad FROM consultas c LEFT JOIN medicos m ON m.id = c.medico_id WHERE c.id = ? LIMIT 1');
     if (!$stmt) return $ctx;
     $stmt->bind_param('i', $consultaId);
     $stmt->execute();

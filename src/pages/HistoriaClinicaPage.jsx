@@ -22,6 +22,7 @@ import { textoProtocoloTalCual } from "../utils/aplicarProtocoloRecomendaciones"
 import { formatColegiatura, formatProfesionalName } from "../utils/profesionalDisplay";
 import ReevaluacionHcCard from "../components/reevaluacion/ReevaluacionHcCard";
 import ContextoClinicoPaciente from "../components/hc/ContextoClinico/ContextoClinicoPaciente";
+import EspecialidadConsulta from "../components/hc/EspecialidadConsulta";
 import { aplicarPrecarga, clavesTextoDePlantilla, debeAplicarPrecarga } from "../components/hc/ContextoClinico/contextoClinicoUtils";
 import { DEFAULT_REEVALUACION, buildReevaluacionForm, formatReevaluacionCuando } from "../utils/reevaluacion";
 
@@ -3148,6 +3149,8 @@ function HistoriaClinicaPage() {
           readOnly={readOnly}
           onResumen={(d) => setClavesAlerta(d?.claves_mapa || {})}
         />
+        {/* Médico con varias especialidades: con cuál se atiende esta consulta (rige la plantilla de una HC nueva y los protocolos) */}
+        <EspecialidadConsulta consultaId={Number(consultaId || 0)} readOnly={readOnly} antesDeCambiar={persistDraftNow} />
         {/* Información sobre firma digital */}
         {medicoInfo && (
           <div className={`mb-6 p-4 rounded-2xl border ${
