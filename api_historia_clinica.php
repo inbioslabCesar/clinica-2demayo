@@ -1774,6 +1774,18 @@ function hc_programar_proxima_cita($conn, $consultaIdActual, $proximaData, $hcOr
         }
     }
 
+    // El control continúa con la especialidad de la consulta de origen (médicos con varias especialidades).
+    if ($consultaProgramadaId > 0 && $hcOrigenIdActual > 0) {
+        $stmtOrig = $conn->prepare('SELECT consulta_id FROM historia_clinica WHERE id = ? LIMIT 1');
+        if ($stmtOrig) {
+            $stmtOrig->bind_param('i', $hcOrigenIdActual);
+            $stmtOrig->execute();
+            $rowOrig = $stmtOrig->get_result()->fetch_assoc();
+            $stmtOrig->close();
+            MedicoEspecialidadesModule::copiarEspecialidadAControl($conn, (int)($rowOrig['consulta_id'] ?? 0), $consultaProgramadaId);
+        }
+    }
+
     $cotizacionControl = null;
     if ($esControl === 1 && $consultaProgramadaId > 0) {
         $cotizacionControl = hc_asegurar_cotizacion_control($conn, $pacienteId, $medicoId, $consultaProgramadaId);

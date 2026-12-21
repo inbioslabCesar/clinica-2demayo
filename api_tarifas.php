@@ -5,6 +5,7 @@ require_once "auth_check.php";
 require_once __DIR__ . '/modules/FusionTarifasModule.php';
 require_once __DIR__ . '/modules/ReglaRepartoMedicoModule.php';
 require_once __DIR__ . '/modules/TarifaUsoModule.php';
+require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
 
 function ensure_medicos_profesional_columns_tarifas($conn) {
     $checks = [
@@ -72,13 +73,15 @@ function obtenerTarifasServiciosGestionables($conn, $tipo = '') {
     $types = str_repeat('s', count($serviciosGestionables));
     $params = $serviciosGestionables;
 
+    // Especialidad de la tarifa de consulta (columna opcional: si aún no existe, sale vacía)
+    $espCol = MedicoEspecialidadesModule::columnaTarifaExiste($conn) ? 't.especialidad' : 'NULL AS especialidad';
     $sql = $hasMedicoId
         ? "SELECT t.id, t.servicio_tipo, t.descripcion, t.precio_particular, t.precio_seguro, t.precio_convenio, t.activo,
                   t.medico_id,
                   m.nombre as medico_nombre, m.apellido as medico_apellido, m.especialidad as medico_especialidad,
                   m.tipo_profesional as medico_tipo_profesional, m.abreviatura_profesional as medico_abreviatura_profesional,
                   m.colegio_sigla as medico_colegio_sigla, m.nro_colegiatura as medico_nro_colegiatura,
-                  t.porcentaje_medico, t.porcentaje_clinica, t.monto_medico, t.monto_clinica
+                  t.porcentaje_medico, t.porcentaje_clinica, t.monto_medico, t.monto_clinica, " . $espCol . "
            FROM tarifas t
            LEFT JOIN medicos m ON t.medico_id = m.id
            WHERE t.activo = 1 AND t.fusionada_en IS NULL AND t.servicio_tipo IN ($placeholders)"
@@ -87,7 +90,7 @@ function obtenerTarifasServiciosGestionables($conn, $tipo = '') {
                   NULL as medico_nombre, NULL as medico_apellido, NULL as medico_especialidad,
                   NULL as medico_tipo_profesional, NULL as medico_abreviatura_profesional,
                   NULL as medico_colegio_sigla, NULL as medico_nro_colegiatura,
-                  t.porcentaje_medico, t.porcentaje_clinica, t.monto_medico, t.monto_clinica
+                  t.porcentaje_medico, t.porcentaje_clinica, t.monto_medico, t.monto_clinica, " . $espCol . "
            FROM tarifas t
            WHERE t.activo = 1 AND t.fusionada_en IS NULL AND t.servicio_tipo IN ($placeholders)";
 
@@ -123,6 +126,7 @@ function obtenerTarifasServiciosGestionables($conn, $tipo = '') {
             'medico_abreviatura_profesional' => $row['medico_abreviatura_profesional'],
             'medico_colegio_sigla' => $row['medico_colegio_sigla'],
             'medico_nro_colegiatura' => $row['medico_nro_colegiatura'],
+            'especialidad' => ($row['especialidad'] ?? '') !== '' ? $row['especialidad'] : null,
             'porcentaje_medico' => isset($row['porcentaje_medico']) ? floatval($row['porcentaje_medico']) : null,
             'porcentaje_clinica' => isset($row['porcentaje_clinica']) ? floatval($row['porcentaje_clinica']) : null,
             'monto_medico' => isset($row['monto_medico']) ? floatval($row['monto_medico']) : null,
@@ -176,6 +180,7 @@ function obtenerTodasLasTarifas($conn) {
             'medico_abreviatura_profesional' => $hasMedicoId ? $row['medico_abreviatura_profesional'] : null,
             'medico_colegio_sigla' => $hasMedicoId ? $row['medico_colegio_sigla'] : null,
             'medico_nro_colegiatura' => $hasMedicoId ? $row['medico_nro_colegiatura'] : null,
+            'especialidad' => (($row['especialidad'] ?? '') !== '') ? $row['especialidad'] : null,
             'porcentaje_medico' => isset($row['porcentaje_medico']) ? floatval($row['porcentaje_medico']) : null,
             'porcentaje_clinica' => isset($row['porcentaje_clinica']) ? floatval($row['porcentaje_clinica']) : null,
             'monto_medico' => isset($row['monto_medico']) ? floatval($row['monto_medico']) : null,
@@ -245,6 +250,7 @@ switch($method) {
         ensure_medicos_profesional_columns_tarifas($conn);
         // Crear nueva tarifa (solo servicios médicos)
         $data = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($data)) $data = $_POST;   // formulario (pruebas); el sistema envía JSON
         
     $servicio_tipo = $data['servicio_tipo'] ?? '';
     // Si servicio_tipo es vacío o null, obtener el actual de la BD
@@ -280,11 +286,21 @@ switch($method) {
             break;
         }
         
+    $valEspTarifa = MedicoEspecialidadesModule::validarEspecialidadTarifa($conn, (string)$servicio_tipo, $medico_id, $data['especialidad'] ?? '');
+    if (!$valEspTarifa['ok']) {
+        echo json_encode(['success' => false, 'error' => $valEspTarifa['error']]);
+        break;
+    }
     $stmt = $conn->prepare("INSERT INTO tarifas (servicio_tipo, descripcion, precio_particular, precio_seguro, precio_convenio, medico_id, porcentaje_medico, porcentaje_clinica, monto_medico, monto_clinica) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     $stmt->bind_param("ssdddidddd", $servicio_tipo, $descripcion, $precio_particular, $precio_seguro, $precio_convenio, $medico_id, $porcentaje_medico, $porcentaje_clinica, $monto_medico, $monto_clinica);
         
         if ($stmt->execute()) {
-            echo json_encode(['success' => true, 'id' => $conn->insert_id]);
+            $nuevaId = (int)$conn->insert_id;
+            // Especialidad de la tarifa de consulta (opcional)
+            if (isset($valEspTarifa) && $valEspTarifa['valor'] !== null) {
+                MedicoEspecialidadesModule::guardarEspecialidadTarifa($conn, $nuevaId, $valEspTarifa['valor']);
+            }
+            echo json_encode(['success' => true, 'id' => $nuevaId]);
         } else {
             echo json_encode(['success' => false, 'error' => 'Error al crear tarifa']);
         }
@@ -294,6 +310,7 @@ switch($method) {
         ensure_medicos_profesional_columns_tarifas($conn);
         // Actualizar tarifa (solo servicios médicos)
         $data = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($data)) $data = $_POST;   // formulario (pruebas); el sistema envía JSON
         
     $id = $data['id'] ?? 0;
     $servicio_tipo = $data['servicio_tipo'] ?? '';
@@ -352,10 +369,22 @@ switch($method) {
             }
         }
 
+    // La especialidad solo se toca si la pantalla la envía (los clientes antiguos no la conocen y no deben borrarla).
+    $valEspTarifa = null;
+    if (array_key_exists('especialidad', $data)) {
+        $valEspTarifa = MedicoEspecialidadesModule::validarEspecialidadTarifa($conn, (string)$servicio_tipo, $medico_id, $data['especialidad']);
+        if (!$valEspTarifa['ok']) {
+            echo json_encode(['success' => false, 'error' => $valEspTarifa['error']]);
+            break;
+        }
+    }
     $stmt = $conn->prepare("UPDATE tarifas SET servicio_tipo = ?, descripcion = ?, precio_particular = ?, precio_seguro = ?, precio_convenio = ?, activo = ?, medico_id = ?, porcentaje_medico = ?, porcentaje_clinica = ?, monto_medico = ?, monto_clinica = ? WHERE id = ?");
     $stmt->bind_param("ssdddiiidddi", $servicio_tipo, $descripcion, $precio_particular, $precio_seguro, $precio_convenio, $activo, $medico_id, $porcentaje_medico, $porcentaje_clinica, $monto_medico, $monto_clinica, $id);
         
         if ($stmt->execute()) {
+            if ($valEspTarifa !== null) {
+                MedicoEspecialidadesModule::guardarEspecialidadTarifa($conn, (int)$id, $valEspTarifa['valor']);
+            }
             echo json_encode(['success' => true]);
         } else {
             echo json_encode(['success' => false, 'error' => 'Error al actualizar tarifa']);

@@ -12,6 +12,7 @@ function MedicoTarifaSelector({
   setTarifaId,
   setHora,
   coverageByTarifa = {},
+  onTarifaSeleccionada = null,
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -55,6 +56,7 @@ function MedicoTarifaSelector({
       setTarifaId(String(tarifa.id || ""));
     }
     setHora("");
+    if (typeof onTarifaSeleccionada === "function") onTarifaSeleccionada(tarifa);
     setQuery("");
     setOpen(false);
   };

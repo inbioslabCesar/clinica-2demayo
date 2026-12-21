@@ -3518,6 +3518,163 @@ prueba('especialidad de la consulta (BD): la de la consulta manda sobre la princ
     }
 }, true);
 
+prueba('especialidad de la tarifa de consulta (BD): se valida con el médico o el catálogo, la consulta cotizada con esa tarifa se atiende con esa especialidad, y la agenda la guarda', function () {
+    global $mysqli, $root;
+    $m = MedicoEspecialidadesModule::class;
+    require_once $root . '/modules/ConsultasAgendaCore.php';
+    $m::asegurarTablas($mysqli);
+    $php = PHP_BINARY;
+    $llamar = function (string $archivo, string $query, string $metodo = 'GET', string $post = '') use ($php, $root): array {
+        putenv('EP_MEDICO_ID');
+        $cmd = escapeshellarg($php) . ' -d log_errors=0 ' . escapeshellarg($root . '/tests/php/support/ep_generico.php') . ' ' . escapeshellarg($archivo) . ' ' . escapeshellarg($query) . ' ' . escapeshellarg($metodo) . ' ' . escapeshellarg($post);
+        $json = json_decode((string)shell_exec($cmd), true);
+        return is_array($json) ? $json : ['success' => false, 'error' => 'respuesta no válida'];
+    };
+    $ids = ['tarifas' => [], 'cons' => [], 'cots' => []];
+    $limpiar = function () use ($mysqli, &$ids) {
+        foreach ($ids['cons'] as $c) $mysqli->query("DELETE FROM cotizaciones_detalle WHERE consulta_id = " . (int)$c);
+        foreach ($ids['cots'] as $c) $mysqli->query("DELETE FROM cotizaciones WHERE id = " . (int)$c);
+        foreach ($ids['cons'] as $c) $mysqli->query("DELETE FROM consultas WHERE id = " . (int)$c);
+        foreach ($ids['tarifas'] as $t) $mysqli->query("DELETE FROM tarifas WHERE id = " . (int)$t);
+        $mysqli->query("DELETE FROM tarifas WHERE descripcion LIKE 'PHPTEST%'");
+        $r = $mysqli->query("SELECT id FROM medicos WHERE email LIKE 'phptest_esp3%'");
+        while ($x = $r->fetch_assoc()) $mysqli->query('DELETE FROM medico_especialidades WHERE medico_id = ' . (int)$x['id']);
+        $mysqli->query("DELETE FROM medicos WHERE email LIKE 'phptest_esp3%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = 'T9999985'");
+        $mysqli->query("DELETE FROM especialidades_catalogo WHERE nombre LIKE 'PHPTEST%'");
+    };
+    $limpiar();
+    try {
+        iguales(true, $m::asegurarColumnaTarifa($mysqli), 'las columnas de tarifas y consultas se crean (repetirlo no falla)');
+        iguales(true, $m::asegurarColumnaTarifa($mysqli));
+
+        $mysqli->query("INSERT INTO medicos (nombre, apellido, especialidad, email, password) VALUES ('PHPTEST', 'DOBLE', 'PHPTEST Medicina General', 'phptest_esp3a@x.com', 'x')");
+        $med = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO medicos (nombre, apellido, especialidad, email, password) VALUES ('PHPTEST', 'SOLO', 'PHPTEST Pediatria', 'phptest_esp3b@x.com', 'x')");
+        $solo = (int)$mysqli->insert_id;
+        $m::agregar($mysqli, $med, 'PHPTEST Ginecologia', 'GI1');
+
+        // Validación de la especialidad de una tarifa
+        iguales(['ok' => true, 'valor' => 'PHPTEST Ginecologia'], $m::validarEspecialidadTarifa($mysqli, 'consulta', $med, 'phptest ginecología'), 'con médico: una suya, tal como la tiene él');
+        $malM = $m::validarEspecialidadTarifa($mysqli, 'consulta', $solo, 'PHPTEST Ginecologia');
+        iguales(false, $malM['ok'], 'con médico: una que no tiene');
+        iguales(['ok' => true, 'valor' => 'PHPTEST Ginecologia'], $m::validarEspecialidadTarifa($mysqli, 'consulta', null, 'PHPTEST GINECOLOGIA'), 'tarifa general: una del catálogo');
+        iguales(false, $m::validarEspecialidadTarifa($mysqli, 'consulta', null, 'Inventada XYZ')['ok'], 'tarifa general: una que no existe en la clínica');
+        iguales(['ok' => true, 'valor' => null], $m::validarEspecialidadTarifa($mysqli, 'consulta', $med, ''), 'vacío = sin especialidad');
+        iguales(['ok' => true, 'valor' => null], $m::validarEspecialidadTarifa($mysqli, 'ecografia', null, 'PHPTEST Ginecologia'), 'solo cuenta en tarifas de consulta');
+
+        // Por el endpoint real: crear, leer y editar sin perder la especialidad
+        $c = $llamar('api_tarifas.php', '', 'POST', 'servicio_tipo=consulta&descripcion=PHPTEST Consulta Gineco&precio_particular=100&medico_id=general&especialidad=PHPTEST Ginecologia');
+        iguales(true, $c['success'] ?? false, 'crear tarifa general con especialidad: ' . json_encode($c));
+        $tg = (int)$c['id']; $ids['tarifas'][] = $tg;
+        $mal = $llamar('api_tarifas.php', '', 'POST', 'servicio_tipo=consulta&descripcion=PHPTEST Mala&precio_particular=100&medico_id=general&especialidad=Inventada XYZ');
+        iguales(false, $mal['success'] ?? true, 'especialidad inexistente se rechaza');
+        $malP = $llamar('api_tarifas.php', '', 'POST', "servicio_tipo=consulta&descripcion=PHPTEST MalaP&precio_particular=100&medico_id=$solo&especialidad=PHPTEST Ginecologia");
+        iguales(false, $malP['success'] ?? true, 'médico sin esa especialidad se rechaza');
+        $lista = $llamar('api_tarifas.php', 'tipo=consulta');
+        $fila = array_values(array_filter($lista['tarifas'] ?? [], fn($t) => (int)$t['id'] === $tg))[0] ?? null;
+        iguales('PHPTEST Ginecologia', $fila['especialidad'] ?? null, 'la lista trae la especialidad');
+        $ed = $llamar('api_tarifas.php', '', 'PUT', "id=$tg&servicio_tipo=consulta&descripcion=PHPTEST Consulta Gineco&precio_particular=120&medico_id=general&especialidad=");
+        iguales(true, $ed['success'] ?? false, 'editar quitando la especialidad: ' . json_encode($ed));
+        iguales('', $m::especialidadDeTarifa($mysqli, $tg), 'queda sin especialidad');
+        $llamar('api_tarifas.php', '', 'PUT', "id=$tg&servicio_tipo=consulta&descripcion=PHPTEST Consulta Gineco&precio_particular=120&medico_id=general&especialidad=PHPTEST Ginecologia");
+        iguales('PHPTEST Ginecologia', $m::especialidadDeTarifa($mysqli, $tg));
+        // Un cliente antiguo que no manda "especialidad" no la borra
+        $llamar('api_tarifas.php', '', 'PUT', "id=$tg&servicio_tipo=consulta&descripcion=PHPTEST Consulta Gineco&precio_particular=130&medico_id=general");
+        iguales('PHPTEST Ginecologia', $m::especialidadDeTarifa($mysqli, $tg), 'editar sin enviar la especialidad no la borra');
+
+        // Consulta cotizada con esa tarifa: se atiende con esa especialidad aunque la principal del médico sea otra
+        $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('ESP3', 'PHPTEST', 'HCESP3', 'T9999985', 'F')");
+        $pid = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pid, $med, CURDATE(), '09:00:00', 'pendiente')");
+        $cid = (int)$mysqli->insert_id; $ids['cons'][] = $cid;
+        $mysqli->query("INSERT INTO cotizaciones (paciente_id, usuario_id, total, estado, observaciones) VALUES ($pid, 1, 130, 'pendiente', 'PHPTEST_DELETE_ME esp3')");
+        $cot = (int)$mysqli->insert_id; $ids['cots'][] = $cot;
+        $mysqli->query("INSERT INTO cotizaciones_detalle (cotizacion_id, servicio_tipo, servicio_id, descripcion, cantidad, precio_unitario, subtotal, consulta_id, medico_id) VALUES ($cot, 'consulta', $tg, 'PHPTEST Consulta Gineco', 1, 130, 130, $cid, $med)");
+        $det = (int)$mysqli->insert_id;
+        iguales('PHPTEST Ginecologia', $m::especialidadDeConsulta($mysqli, $cid), 'la tarifa cotizada manda sobre la principal');
+        iguales('PHPTEST Ginecologia', hc_get_specialty_by_consulta_id($mysqli, $cid), 'y la plantilla de la HC la usa');
+        $mysqli->query("UPDATE consultas SET especialidad = 'PHPTEST Medicina General' WHERE id = $cid");
+        iguales('PHPTEST Medicina General', $m::especialidadDeConsulta($mysqli, $cid), 'lo fijado en la consulta manda sobre la tarifa');
+        $mysqli->query("UPDATE consultas SET especialidad = NULL WHERE id = $cid");
+        // Si se reasigna a un médico que no tiene esa especialidad, la tarifa ya no cuenta
+        $mysqli->query("UPDATE consultas SET medico_id = $solo WHERE id = $cid");
+        iguales('PHPTEST Pediatria', $m::especialidadDeConsulta($mysqli, $cid), 'médico sin la especialidad de la tarifa: su principal');
+        $mysqli->query("UPDATE consultas SET medico_id = $med WHERE id = $cid");
+        // Detalle eliminado: vuelve la principal
+        $mysqli->query("UPDATE cotizaciones_detalle SET estado_item = 'eliminado' WHERE id = $det");
+        iguales('PHPTEST Medicina General', $m::especialidadDeConsulta($mysqli, $cid), 'detalle eliminado: la principal del médico');
+        // Una tarifa sin especialidad no cambia nada
+        $mysqli->query("UPDATE cotizaciones_detalle SET estado_item = 'activo' WHERE id = $det");
+        $m::guardarEspecialidadTarifa($mysqli, $tg, null);
+        iguales('PHPTEST Medicina General', $m::especialidadDeConsulta($mysqli, $cid), 'tarifa sin especialidad: como siempre');
+
+        // Agenda: la consulta nueva guarda la especialidad elegida
+        $r = consultas_reservar_horario($mysqli, ['paciente_id' => $pid, 'medico_id' => $med, 'fecha' => date('Y-m-d', strtotime('+3 day')), 'hora' => '10:00:00', 'tipo_consulta' => 'espontanea', 'origen_creacion' => 'agendada', 'omitir_validacion_disponibilidad' => true, 'especialidad' => 'PHPTEST Ginecologia'], true);
+        iguales(true, $r['success'] ?? false, 'la agenda crea la consulta: ' . json_encode($r));
+        $nuevo = (int)($r['id'] ?? $r['consulta_id'] ?? 0); $ids['cons'][] = $nuevo;
+        iguales('PHPTEST Ginecologia', $mysqli->query("SELECT especialidad FROM consultas WHERE id = $nuevo")->fetch_assoc()['especialidad'], 'consultas.especialidad se guarda');
+        iguales('PHPTEST Ginecologia', $m::especialidadDeConsulta($mysqli, $nuevo));
+        $r2 = consultas_reservar_horario($mysqli, ['paciente_id' => $pid, 'medico_id' => $med, 'fecha' => date('Y-m-d', strtotime('+4 day')), 'hora' => '10:00:00', 'tipo_consulta' => 'espontanea', 'origen_creacion' => 'agendada', 'omitir_validacion_disponibilidad' => true], true);
+        $sin = (int)($r2['id'] ?? $r2['consulta_id'] ?? 0); $ids['cons'][] = $sin;
+        iguales(null, $mysqli->query("SELECT especialidad FROM consultas WHERE id = $sin")->fetch_assoc()['especialidad'], 'sin especialidad indicada: queda vacía y rige la principal');
+    } finally {
+        $limpiar();
+    }
+}, true);
+
+prueba('control de la HC (BD): la próxima cita continúa con la especialidad de la consulta de origen, solo si el médico la tiene y no tiene otra', function () {
+    global $mysqli;
+    $m = MedicoEspecialidadesModule::class;
+    $m::asegurarTablas($mysqli);
+    $m::asegurarColumnaConsulta($mysqli);
+    $cons = [];
+    $limpiar = function () use ($mysqli, &$cons) {
+        foreach ($cons as $c) $mysqli->query('DELETE FROM consultas WHERE id = ' . (int)$c);
+        $r = $mysqli->query("SELECT id FROM medicos WHERE email LIKE 'phptest_esp4%'");
+        while ($x = $r->fetch_assoc()) $mysqli->query('DELETE FROM medico_especialidades WHERE medico_id = ' . (int)$x['id']);
+        $mysqli->query("DELETE FROM medicos WHERE email LIKE 'phptest_esp4%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = 'T9999986'");
+        $mysqli->query("DELETE FROM especialidades_catalogo WHERE nombre LIKE 'PHPTEST%'");
+    };
+    $limpiar();
+    try {
+        $mysqli->query("INSERT INTO medicos (nombre, apellido, especialidad, email, password) VALUES ('PHPTEST', 'CTRL', 'PHPTEST Medicina General', 'phptest_esp4a@x.com', 'x')");
+        $med = (int)$mysqli->insert_id;
+        $m::agregar($mysqli, $med, 'PHPTEST Ginecologia', null);
+        $mysqli->query("INSERT INTO medicos (nombre, apellido, especialidad, email, password) VALUES ('PHPTEST', 'OTRO', 'PHPTEST Pediatria', 'phptest_esp4b@x.com', 'x')");
+        $otro = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('ESP4', 'PHPTEST', 'HCESP4', 'T9999986', 'F')");
+        $pid = (int)$mysqli->insert_id;
+        $nueva = function (int $medico, ?string $esp = null) use ($mysqli, $pid, &$cons): int {
+            $e = $esp === null ? 'NULL' : "'" . $mysqli->real_escape_string($esp) . "'";
+            $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado, especialidad) VALUES ($pid, $medico, CURDATE(), '09:00:00', 'pendiente', $e)");
+            return $cons[] = (int)$mysqli->insert_id;
+        };
+        $origen = $nueva($med, 'PHPTEST Ginecologia');
+        $control = $nueva($med);
+        $m::copiarEspecialidadAControl($mysqli, $origen, $control);
+        iguales('PHPTEST Ginecologia', $mysqli->query("SELECT especialidad FROM consultas WHERE id = $control")->fetch_assoc()['especialidad'], 'el control continúa con la especialidad de la consulta de origen');
+        // No pisa una especialidad ya fijada
+        $control2 = $nueva($med, 'PHPTEST Medicina General');
+        $m::copiarEspecialidadAControl($mysqli, $origen, $control2);
+        iguales('PHPTEST Medicina General', $mysqli->query("SELECT especialidad FROM consultas WHERE id = $control2")->fetch_assoc()['especialidad'], 'no pisa una especialidad ya fijada');
+        // Otro médico que no la tiene: no se copia
+        $control3 = $nueva($otro);
+        $m::copiarEspecialidadAControl($mysqli, $origen, $control3);
+        iguales(null, $mysqli->query("SELECT especialidad FROM consultas WHERE id = $control3")->fetch_assoc()['especialidad'], 'un médico que no tiene esa especialidad no la hereda');
+        // Origen sin especialidad propia: rige la principal del médico, y eso es lo que continúa si el médico la tiene
+        $origenSin = $nueva($med);
+        $control4 = $nueva($med);
+        $m::copiarEspecialidadAControl($mysqli, $origenSin, $control4);
+        iguales('PHPTEST Medicina General', $mysqli->query("SELECT especialidad FROM consultas WHERE id = $control4")->fetch_assoc()['especialidad'], 'origen sin especialidad fijada: continúa con la principal');
+        $m::copiarEspecialidadAControl($mysqli, 0, $control4);
+        $m::copiarEspecialidadAControl($mysqli, $origen, 987654321);
+    } finally {
+        $limpiar();
+    }
+}, true);
+
 $bd = null;
 if ($conBd) {
     ob_start();

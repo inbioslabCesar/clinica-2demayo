@@ -482,7 +482,7 @@ $bucketEspecialidad = [];
 if ($especialidad !== '') {
     $espNorm = rs_lower_trim($especialidad);
     // Se compara con la especialidad con la que se atendió cada consulta (la de la consulta o, si no la tiene, la del médico).
-    $sqlEsp = $sqlBase . ' INNER JOIN medicos m2 ON m2.id = c.medico_id WHERE LOWER(TRIM(' . MedicoEspecialidadesModule::sqlEspecialidadConsulta($conn, 'c', 'm2') . ')) = ? ORDER BY hc.id DESC LIMIT ?';
+    $sqlEsp = $sqlBase . ' INNER JOIN medicos m2 ON m2.id = c.medico_id WHERE LOWER(TRIM(' . MedicoEspecialidadesModule::sqlEspecialidadConsulta($conn, 'c', 'm2', false) . ')) = ? ORDER BY hc.id DESC LIMIT ?';
     $bucketEspecialidad = rs_collect_bucket($conn, $sqlEsp, 'si', [$espNorm, $sample], $limit);
 }
 
