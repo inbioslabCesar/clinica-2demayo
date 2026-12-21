@@ -286,7 +286,7 @@ switch($method) {
             break;
         }
         
-    $valEspTarifa = MedicoEspecialidadesModule::validarEspecialidadTarifa($conn, (string)$servicio_tipo, $medico_id, $data['especialidad'] ?? '');
+    $valEspTarifa = MedicoEspecialidadesModule::validarEspecialidadTarifa($conn, (string)$servicio_tipo, $medico_id, $data['especialidad'] ?? '', !empty($data['agregar_especialidad_al_medico']));
     if (!$valEspTarifa['ok']) {
         echo json_encode(['success' => false, 'error' => $valEspTarifa['error']]);
         break;
@@ -372,7 +372,7 @@ switch($method) {
     // La especialidad solo se toca si la pantalla la envía (los clientes antiguos no la conocen y no deben borrarla).
     $valEspTarifa = null;
     if (array_key_exists('especialidad', $data)) {
-        $valEspTarifa = MedicoEspecialidadesModule::validarEspecialidadTarifa($conn, (string)$servicio_tipo, $medico_id, $data['especialidad']);
+        $valEspTarifa = MedicoEspecialidadesModule::validarEspecialidadTarifa($conn, (string)$servicio_tipo, $medico_id, $data['especialidad'], !empty($data['agregar_especialidad_al_medico']));
         if (!$valEspTarifa['ok']) {
             echo json_encode(['success' => false, 'error' => $valEspTarifa['error']]);
             break;

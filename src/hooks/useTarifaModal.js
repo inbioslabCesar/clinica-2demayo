@@ -8,6 +8,7 @@ export function useTarifaModal() {
     medico_id: "general",
     // ...existing code...
     especialidad: "",
+    agregar_especialidad_al_medico: false,
     descripcion: "",
     precio_particular: "",
     precio_seguro: "",

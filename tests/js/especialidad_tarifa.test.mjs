@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {
   especialidadesDelMedico, medicoTieneEspecialidad, medicosParaTarifa, opcionesEspecialidadTarifa, especialidadValidaPara,
-  elegirTarifaConsulta, etiquetaEspecialidadTarifa, resolverTarifaSeleccionada,
+  elegirTarifaConsulta, etiquetaEspecialidadTarifa, resolverTarifaSeleccionada, opcionesAgregablesTarifa, esEspecialidadAgregable,
 } from "../../src/utils/especialidadTarifa.js";
 import { construirTarifasConsulta } from "../../src/utils/tarifasConsulta.js";
 
@@ -93,6 +93,21 @@ t("agendar: la consulta elegida en la lista (médico + tarifa) manda sobre la pr
   const conEsp = [{ ...tarifas[0], especialidad: "Ginecología" }, { ...tarifas[1], especialidad: "Medicina General" }];
   assert.equal(resolverTarifaSeleccionada(conEsp, 7, "", "Medicina General").id, 31, "sin entrada elegida, decide la especialidad");
   assert.equal(resolverTarifaSeleccionada(null, 7, "31", ""), null);
+});
+
+t("Gestión de Tarifas: se pueden elegir especialidades de la clínica que el médico aún no tiene (se le agregan al guardar)", () => {
+  // Caso real: médico solo ginecólogo; en la clínica existe Medicina General (la tiene otro médico)
+  const gineco = { id: 5, nombre: "Pagan", especialidad: "GINECOLOGO OBSTETRA" };
+  const general = { id: 6, nombre: "Ana", especialidad: "MEDICINA GENERAL" };
+  const medicos = [gineco, general, pedia];
+  assert.deepEqual(opcionesAgregablesTarifa(5, medicos), ["MEDICINA GENERAL", "Pediatría"], "las de la clínica que no tiene");
+  assert.deepEqual(opcionesAgregablesTarifa(5, [gineco, { ...general, especialidades: [{ especialidad: "MEDICINA GENERAL" }, { especialidad: "GINECOLOGO OBSTETRA" }] }]), ["MEDICINA GENERAL"], "no repite las que ya tiene aunque cambien tildes o mayúsculas");
+  assert.deepEqual(opcionesAgregablesTarifa("general", medicos), [], "en una tarifa general no hay nada que agregar");
+  assert.deepEqual(opcionesAgregablesTarifa("", medicos), []);
+  assert.equal(esEspecialidadAgregable(5, medicos, "medicina general"), true);
+  assert.equal(esEspecialidadAgregable(5, medicos, "GINECOLOGO OBSTETRA"), false, "una propia no se agrega");
+  assert.equal(esEspecialidadAgregable(5, medicos, ""), false);
+  assert.equal(esEspecialidadAgregable(5, medicos, "Cardiología"), false, "una que no existe en la clínica no se puede agregar así");
 });
 
 console.log(`\n${n} pruebas pasaron`);

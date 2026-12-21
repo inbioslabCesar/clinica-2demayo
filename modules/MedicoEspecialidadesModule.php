@@ -416,16 +416,29 @@ class MedicoEspecialidadesModule {
     /**
      * Valida la especialidad de una tarifa. Solo cuenta en tarifas de consulta; vacío = sin especialidad (rige la principal del médico).
      * Con médico fijo debe ser una de las suyas; en una tarifa general, una del catálogo de la clínica.
-     * @return array{ok:bool,error?:string,valor:?string}
+     * Con $agregarAlMedico (pedido explícito de la pantalla), una especialidad de la clínica que el médico aún no tiene se le agrega.
+     * @return array{ok:bool,error?:string,valor:?string,agregada_al_medico?:bool}
      */
-    public static function validarEspecialidadTarifa(\mysqli $conn, string $servicioTipo, ?int $medicoId, $especialidad): array {
+    public static function validarEspecialidadTarifa(\mysqli $conn, string $servicioTipo, ?int $medicoId, $especialidad, bool $agregarAlMedico = false): array {
         $nombre = self::normalizarNombre($especialidad);
         if ($nombre === '' || strtolower(trim($servicioTipo)) !== 'consulta') return ['ok' => true, 'valor' => null];
         if ($medicoId !== null && $medicoId > 0) {
             $propia = self::especialidadDelMedico($conn, $medicoId, $nombre);
-            return $propia === null
-                ? ['ok' => false, 'error' => 'El médico de esta tarifa no tiene la especialidad "' . $nombre . '"', 'valor' => null]
-                : ['ok' => true, 'valor' => $propia];
+            if ($propia !== null) return ['ok' => true, 'valor' => $propia];
+            if (!$agregarAlMedico) {
+                return ['ok' => false, 'error' => 'El médico de esta tarifa no tiene la especialidad "' . $nombre . '"', 'valor' => null];
+            }
+            // Pedido explícito de la pantalla: la especialidad (de la clínica) se agrega al médico y la consulta queda con ella.
+            $delCatalogo = null;
+            foreach (self::catalogo($conn) as $c) {
+                if (self::clave($c) === self::clave($nombre)) $delCatalogo = $c;
+            }
+            if ($delCatalogo === null) {
+                return ['ok' => false, 'error' => 'La especialidad "' . $nombre . '" no existe en la clínica: regístrala primero en un médico', 'valor' => null];
+            }
+            $r = self::agregar($conn, $medicoId, $delCatalogo, null);
+            return $r['ok'] ? ['ok' => true, 'valor' => $delCatalogo, 'agregada_al_medico' => true]
+                            : ['ok' => false, 'error' => $r['error'] ?? 'No se pudo agregar la especialidad al médico', 'valor' => null];
         }
         self::sembrar($conn);
         foreach (self::catalogo($conn) as $c) {

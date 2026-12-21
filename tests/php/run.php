@@ -3736,6 +3736,73 @@ prueba('consulta con varias tarifas del mismo médico (BD): al reprogramar/sincr
     }
 }, true);
 
+prueba('tarifa con especialidad que el médico aún no tiene (BD): solo con el pedido explícito se le agrega, y la consulta cotizada con esa tarifa pasa a esa especialidad', function () {
+    global $mysqli, $root;
+    require_once $root . '/modules/HcTemplateResolver.php';
+    $m = MedicoEspecialidadesModule::class;
+    $m::asegurarTablas($mysqli);
+    $m::asegurarColumnaTarifa($mysqli);
+    $php = PHP_BINARY;
+    $llamar = function (string $post) use ($php, $root): array {
+        putenv('EP_MEDICO_ID');
+        $cmd = escapeshellarg($php) . ' -d log_errors=0 ' . escapeshellarg($root . '/tests/php/support/ep_generico.php') . ' api_tarifas.php "" POST ' . escapeshellarg($post);
+        $j = json_decode((string)shell_exec($cmd), true);
+        return is_array($j) ? $j : ['success' => false, 'error' => 'respuesta no válida'];
+    };
+    $ids = ['c' => [], 'k' => []];
+    $limpiar = function () use ($mysqli, &$ids) {
+        foreach ($ids['c'] as $c) $mysqli->query('DELETE FROM cotizaciones_detalle WHERE consulta_id = ' . (int)$c);
+        foreach ($ids['k'] as $k) $mysqli->query('DELETE FROM cotizaciones WHERE id = ' . (int)$k);
+        foreach ($ids['c'] as $c) $mysqli->query('DELETE FROM consultas WHERE id = ' . (int)$c);
+        $mysqli->query("DELETE FROM tarifas WHERE descripcion LIKE 'PHPTEST%'");
+        $r = $mysqli->query("SELECT id FROM medicos WHERE email LIKE 'phptest_ag%'");
+        while ($x = $r->fetch_assoc()) $mysqli->query('DELETE FROM medico_especialidades WHERE medico_id = ' . (int)$x['id']);
+        $mysqli->query("DELETE FROM medicos WHERE email LIKE 'phptest_ag%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = 'T9999988'");
+        $mysqli->query("DELETE FROM especialidades_catalogo WHERE nombre LIKE 'PHPTEST%'");
+    };
+    $limpiar();
+    try {
+        // Médico solo "Gineco"; en la clínica existe también "Medicina General" (la tiene otro médico)
+        $mysqli->query("INSERT INTO medicos (nombre, apellido, especialidad, email, password) VALUES ('PHPTEST', 'GINE', 'PHPTEST Gineco', 'phptest_ag1@x.com', 'x')");
+        $med = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO medicos (nombre, apellido, especialidad, email, password) VALUES ('PHPTEST', 'GENERAL', 'PHPTEST Medicina General', 'phptest_ag2@x.com', 'x')");
+        $m::sembrar($mysqli);
+
+        // Sin el pedido explícito se rechaza (como antes) y el médico no cambia
+        $sin = $llamar("servicio_tipo=consulta&descripcion=PHPTEST Consulta MG&precio_particular=50&medico_id=$med&especialidad=PHPTEST Medicina General");
+        iguales(false, $sin['success'] ?? true, 'sin pedido explícito no se agrega nada');
+        iguales(1, count($m::listarPorMedicos($mysqli, [$med])[$med]), 'el médico sigue con una sola especialidad');
+
+        // Con el pedido explícito: se agrega al médico y la tarifa queda con ella
+        $con = $llamar("servicio_tipo=consulta&descripcion=PHPTEST Consulta MG&precio_particular=50&medico_id=$med&especialidad=PHPTEST Medicina General&agregar_especialidad_al_medico=1");
+        iguales(true, $con['success'] ?? false, 'con pedido explícito: ' . json_encode($con));
+        $tarifa = (int)$con['id'];
+        iguales('PHPTEST Medicina General', $m::especialidadDeTarifa($mysqli, $tarifa));
+        iguales(['PHPTEST Gineco', 'PHPTEST Medicina General'], array_column($m::listarPorMedicos($mysqli, [$med])[$med], 'especialidad'), 'al médico se le agregó (la principal sigue siendo la suya)');
+        $princ = $mysqli->query("SELECT especialidad FROM medicos WHERE id = $med")->fetch_assoc()['especialidad'];
+        iguales('PHPTEST Gineco', $princ, 'medicos.especialidad (principal) no cambia');
+
+        // Una especialidad que no existe en la clínica no se agrega ni con el pedido
+        $malo = $llamar("servicio_tipo=consulta&descripcion=PHPTEST Consulta X&precio_particular=50&medico_id=$med&especialidad=Inventada XYZ&agregar_especialidad_al_medico=1");
+        iguales(false, $malo['success'] ?? true, 'una especialidad inexistente no se agrega');
+        iguales(2, count($m::listarPorMedicos($mysqli, [$med])[$med]));
+
+        // La consulta cotizada con esa tarifa se atiende con Medicina General (el caso de la HC que salía como Ginecología)
+        $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('AG', 'PHPTEST', 'HCAG', 'T9999988', 'F')");
+        $pid = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pid, $med, CURDATE(), '09:00:00', 'pendiente')");
+        $cid = (int)$mysqli->insert_id; $ids['c'][] = $cid;
+        $mysqli->query("INSERT INTO cotizaciones (paciente_id, usuario_id, total, estado, observaciones) VALUES ($pid, 1, 50, 'pendiente', 'PHPTEST_DELETE_ME ag')");
+        $cot = (int)$mysqli->insert_id; $ids['k'][] = $cot;
+        $mysqli->query("INSERT INTO cotizaciones_detalle (cotizacion_id, servicio_tipo, servicio_id, descripcion, cantidad, precio_unitario, subtotal, consulta_id, medico_id) VALUES ($cot, 'consulta', $tarifa, 'PHPTEST Consulta MG', 1, 50, 50, $cid, $med)");
+        iguales('PHPTEST Medicina General', $m::especialidadDeConsulta($mysqli, $cid), 'la consulta se atiende con Medicina General');
+        iguales('PHPTEST Medicina General', hc_get_specialty_by_consulta_id($mysqli, $cid), 'y la plantilla de HC se resuelve con ella');
+    } finally {
+        $limpiar();
+    }
+}, true);
+
 $bd = null;
 if ($conBd) {
     ob_start();

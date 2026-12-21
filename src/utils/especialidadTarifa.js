@@ -36,6 +36,23 @@ export function opcionesEspecialidadTarifa(medicoId, medicos) {
   return [...vistas.values()].sort((a, b) => k(a).localeCompare(k(b)));
 }
 
+/**
+ * Especialidades de la clínica que el médico elegido aún NO tiene: se pueden elegir en la tarifa y, al guardar, se le agregan
+ * (así no hace falta saber que antes había que añadirlas en la ficha del médico). Solo con un médico concreto.
+ */
+export function opcionesAgregablesTarifa(medicoId, medicos) {
+  const id = Number(medicoId);
+  if (!Number.isFinite(id) || id <= 0) return [];
+  const propias = new Set(opcionesEspecialidadTarifa(id, medicos).map(k));
+  return opcionesEspecialidadTarifa("general", medicos).filter((e) => !propias.has(k(e)));
+}
+
+/** ¿La especialidad elegida es de las que hay que agregar al médico? */
+export function esEspecialidadAgregable(medicoId, medicos, especialidad) {
+  const buscada = k(especialidad);
+  return buscada !== "" && opcionesAgregablesTarifa(medicoId, medicos).some((e) => k(e) === buscada);
+}
+
 /** ¿La especialidad elegida sigue siendo válida al cambiar de médico? Si no, se limpia. */
 export function especialidadValidaPara(medicoId, medicos, especialidad) {
   if (!String(especialidad ?? "").trim()) return "";
