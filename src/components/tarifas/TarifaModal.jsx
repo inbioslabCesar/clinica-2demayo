@@ -1,6 +1,6 @@
 import React from "react";
 import { formatProfesionalName } from "../../utils/profesionalDisplay";
-import { especialidadValidaPara, opcionesEspecialidadTarifa } from "../../utils/especialidadTarifa";
+import { especialidadValidaPara, esEspecialidadAgregable, opcionesAgregablesTarifa, opcionesEspecialidadTarifa } from "../../utils/especialidadTarifa";
 
 function TarifaModal({ mostrar, cerrarModal, tarifaEditando, nuevaTarifa, setNuevaTarifa, medicos, serviciosMedicos, generarDescripcion: propGenerarDescripcion, guardarTarifa }) {
   // Ya no se genera ni guarda descripcion final, solo se edita descripcion_base
@@ -30,7 +30,7 @@ function TarifaModal({ mostrar, cerrarModal, tarifaEditando, nuevaTarifa, setNue
               onChange={(e) => {
                 const medicoId = e.target.value;
                 // Si cambia de médico, la especialidad elegida solo se conserva si ese médico la tiene.
-                setNuevaTarifa({ ...nuevaTarifa, medico_id: medicoId, especialidad: especialidadValidaPara(medicoId, medicos, nuevaTarifa.especialidad) });
+                setNuevaTarifa({ ...nuevaTarifa, medico_id: medicoId, especialidad: especialidadValidaPara(medicoId, medicos, nuevaTarifa.especialidad), agregar_especialidad_al_medico: false });
               }}
               className="w-full border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
               disabled={medicos.length === 0}
@@ -51,14 +51,26 @@ function TarifaModal({ mostrar, cerrarModal, tarifaEditando, nuevaTarifa, setNue
               <label className="block text-sm font-medium text-gray-700 mb-1">Especialidad de la consulta</label>
               <select
                 value={nuevaTarifa.especialidad || ""}
-                onChange={(e) => setNuevaTarifa({ ...nuevaTarifa, especialidad: e.target.value })}
+                onChange={(e) => setNuevaTarifa({ ...nuevaTarifa, especialidad: e.target.value, agregar_especialidad_al_medico: esEspecialidadAgregable(nuevaTarifa.medico_id, medicos, e.target.value) })}
                 className="w-full border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">Sin especialidad (rige la principal del médico)</option>
                 {opcionesEspecialidadTarifa(nuevaTarifa.medico_id, medicos).map((esp) => (
                   <option key={esp} value={esp}>{esp}</option>
                 ))}
+                {opcionesAgregablesTarifa(nuevaTarifa.medico_id, medicos).length > 0 && (
+                  <optgroup label="Agregar al médico (aún no la tiene)">
+                    {opcionesAgregablesTarifa(nuevaTarifa.medico_id, medicos).map((esp) => (
+                      <option key={`nueva-${esp}`} value={esp}>{esp}</option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
+              {nuevaTarifa.agregar_especialidad_al_medico && (
+                <div className="text-xs text-amber-700 mt-1">
+                  Al guardar, “{nuevaTarifa.especialidad}” se agregará a las especialidades de este médico, y esta consulta se atenderá con la plantilla de esa especialidad.
+                </div>
+              )}
               <div className="text-xs text-gray-500 mt-1">
                 Para médicos con varias especialidades: al cotizar o agendar esta consulta solo se ofrecen los médicos que la tienen y la consulta se atiende con esa especialidad.
               </div>

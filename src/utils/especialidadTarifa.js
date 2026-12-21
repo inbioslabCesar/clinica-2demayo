@@ -36,6 +36,23 @@ export function opcionesEspecialidadTarifa(medicoId, medicos) {
   return [...vistas.values()].sort((a, b) => k(a).localeCompare(k(b)));
 }
 
+/**
+ * Especialidades de la clínica que el médico elegido aún NO tiene: se pueden elegir en la tarifa y, al guardar, se le agregan
+ * (así no hace falta saber que antes había que añadirlas en la ficha del médico). Solo con un médico concreto.
+ */
+export function opcionesAgregablesTarifa(medicoId, medicos) {
+  const id = Number(medicoId);
+  if (!Number.isFinite(id) || id <= 0) return [];
+  const propias = new Set(opcionesEspecialidadTarifa(id, medicos).map(k));
+  return opcionesEspecialidadTarifa("general", medicos).filter((e) => !propias.has(k(e)));
+}
+
+/** ¿La especialidad elegida es de las que hay que agregar al médico? */
+export function esEspecialidadAgregable(medicoId, medicos, especialidad) {
+  const buscada = k(especialidad);
+  return buscada !== "" && opcionesAgregablesTarifa(medicoId, medicos).some((e) => k(e) === buscada);
+}
+
 /** ¿La especialidad elegida sigue siendo válida al cambiar de médico? Si no, se limpia. */
 export function especialidadValidaPara(medicoId, medicos, especialidad) {
   if (!String(especialidad ?? "").trim()) return "";
@@ -58,6 +75,32 @@ export function elegirTarifaConsulta(tarifas, medicoId, especialidad) {
     if (hallada) return hallada;
   }
   return lista.find(propia) || lista.find(general) || null;
+}
+
+/**
+ * Tarifa de consulta que corresponde a lo elegido en pantalla. Si el usuario eligió una entrada concreta de la lista (médico + tarifa),
+ * esa es la tarifa —un médico puede tener varias consultas, p. ej. "Medicina General" y "Ginecología" con precios distintos—; si no, se
+ * decide por la especialidad y, por último, como siempre.
+ */
+export function resolverTarifaSeleccionada(tarifas, medicoId, tarifaId, especialidad = "") {
+  const lista = Array.isArray(tarifas) ? tarifas : [];
+  const tid = Number(tarifaId);
+  if (Number.isFinite(tid) && tid > 0) {
+    const elegida = lista.find((t) => Number(t?.id) === tid && Number(t?.medico_id) === Number(medicoId) && Number(t?.activo ?? 1) === 1);
+    if (elegida) return elegida;
+  }
+  return elegirTarifaConsulta(lista, medicoId, especialidad);
+}
+
+/**
+ * Consultas de un médico que tiene VARIAS consultas activas y esta no lleva especialidad: la HC de esa consulta se abrirá con la
+ * plantilla de la principal del médico (p. ej. "Medicina General" de un ginecólogo abre como Ginecología). Devuelve los ids a avisar.
+ */
+export function consultasSinEspecialidadAmbiguas(tarifas) {
+  const consultas = (Array.isArray(tarifas) ? tarifas : []).filter((t) => String(t?.servicio_tipo) === "consulta" && Number(t?.activo ?? 1) === 1 && Number(t?.medico_id) > 0);
+  const porMedico = new Map();
+  for (const t of consultas) porMedico.set(Number(t.medico_id), (porMedico.get(Number(t.medico_id)) || 0) + 1);
+  return new Set(consultas.filter((t) => porMedico.get(Number(t.medico_id)) > 1 && !String(t.especialidad ?? "").trim()).map((t) => Number(t.id)));
 }
 
 export function etiquetaEspecialidadTarifa(tarifa) {

@@ -1916,7 +1916,9 @@ function sincronizar_cotizacion_por_consulta($conn, $consultaId, $medicoId, $cot
     }
 
     require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
-    $tarifa = obtener_tarifa_consulta_para_medico($conn, $medicoId, MedicoEspecialidadesModule::especialidadDeConsulta($conn, $consultaId));
+    // Si la cotización ya tiene una consulta válida para este médico se conserva (puede tener varias, con precios distintos).
+    $tarifa = MedicoEspecialidadesModule::tarifaConsultaDelDetalle($conn, $cotizacionId, $consultaId, $medicoId)
+        ?? obtener_tarifa_consulta_para_medico($conn, $medicoId, MedicoEspecialidadesModule::especialidadDeConsulta($conn, $consultaId));
     if (!$tarifa) {
         return ['ok' => false, 'reason' => 'tarifa_no_encontrada'];
     }

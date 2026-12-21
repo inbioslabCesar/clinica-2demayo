@@ -416,16 +416,29 @@ class MedicoEspecialidadesModule {
     /**
      * Valida la especialidad de una tarifa. Solo cuenta en tarifas de consulta; vacío = sin especialidad (rige la principal del médico).
      * Con médico fijo debe ser una de las suyas; en una tarifa general, una del catálogo de la clínica.
-     * @return array{ok:bool,error?:string,valor:?string}
+     * Con $agregarAlMedico (pedido explícito de la pantalla), una especialidad de la clínica que el médico aún no tiene se le agrega.
+     * @return array{ok:bool,error?:string,valor:?string,agregada_al_medico?:bool}
      */
-    public static function validarEspecialidadTarifa(\mysqli $conn, string $servicioTipo, ?int $medicoId, $especialidad): array {
+    public static function validarEspecialidadTarifa(\mysqli $conn, string $servicioTipo, ?int $medicoId, $especialidad, bool $agregarAlMedico = false): array {
         $nombre = self::normalizarNombre($especialidad);
         if ($nombre === '' || strtolower(trim($servicioTipo)) !== 'consulta') return ['ok' => true, 'valor' => null];
         if ($medicoId !== null && $medicoId > 0) {
             $propia = self::especialidadDelMedico($conn, $medicoId, $nombre);
-            return $propia === null
-                ? ['ok' => false, 'error' => 'El médico de esta tarifa no tiene la especialidad "' . $nombre . '"', 'valor' => null]
-                : ['ok' => true, 'valor' => $propia];
+            if ($propia !== null) return ['ok' => true, 'valor' => $propia];
+            if (!$agregarAlMedico) {
+                return ['ok' => false, 'error' => 'El médico de esta tarifa no tiene la especialidad "' . $nombre . '"', 'valor' => null];
+            }
+            // Pedido explícito de la pantalla: la especialidad (de la clínica) se agrega al médico y la consulta queda con ella.
+            $delCatalogo = null;
+            foreach (self::catalogo($conn) as $c) {
+                if (self::clave($c) === self::clave($nombre)) $delCatalogo = $c;
+            }
+            if ($delCatalogo === null) {
+                return ['ok' => false, 'error' => 'La especialidad "' . $nombre . '" no existe en la clínica: regístrala primero en un médico', 'valor' => null];
+            }
+            $r = self::agregar($conn, $medicoId, $delCatalogo, null);
+            return $r['ok'] ? ['ok' => true, 'valor' => $delCatalogo, 'agregada_al_medico' => true]
+                            : ['ok' => false, 'error' => $r['error'] ?? 'No se pudo agregar la especialidad al médico', 'valor' => null];
         }
         self::sembrar($conn);
         foreach (self::catalogo($conn) as $c) {
@@ -477,6 +490,34 @@ class MedicoEspecialidadesModule {
         $st->bind_param('si', $propia, $consultaNuevaId);
         $st->execute();
         $st->close();
+    }
+
+    /**
+     * Tarifa de consulta que ya tiene la cotización para esa consulta, si sigue siendo válida para el médico (activa, de consulta,
+     * propia del médico o general). Un médico puede tener varias consultas con precios distintos (p. ej. Medicina General y
+     * Ginecología): al reprogramar o cambiar datos de la cita NO se debe cambiar a otra consulta del mismo médico.
+     * @return array{id:int|string,descripcion:string,precio_particular:float|string}|null
+     */
+    public static function tarifaConsultaDelDetalle(\mysqli $conn, int $cotizacionId, int $consultaId, int $medicoId): ?array {
+        if ($cotizacionId <= 0 || $consultaId <= 0 || $medicoId <= 0) return null;
+        $filtroEstado = '';
+        $r = $conn->query("SHOW COLUMNS FROM cotizaciones_detalle LIKE 'estado_item'");
+        if ($r && $r->num_rows > 0) $filtroEstado = " AND cd.estado_item <> 'eliminado'";
+        $fusion = '';
+        $r = $conn->query("SHOW COLUMNS FROM tarifas LIKE 'fusionada_en'");
+        if ($r && $r->num_rows > 0) $fusion = ' AND t.fusionada_en IS NULL';
+        $st = $conn->prepare("SELECT t.id, t.descripcion, t.precio_particular FROM cotizaciones_detalle cd
+            INNER JOIN tarifas t ON t.id = cd.servicio_id
+            WHERE cd.cotizacion_id = ? AND cd.consulta_id = ? AND LOWER(TRIM(cd.servicio_tipo)) = 'consulta'{$filtroEstado}
+              AND t.servicio_tipo = 'consulta' AND t.activo = 1{$fusion}
+              AND (t.medico_id = ? OR t.medico_id IS NULL OR t.medico_id = 0)
+            ORDER BY cd.id DESC LIMIT 1");
+        if (!$st) return null;
+        $st->bind_param('iii', $cotizacionId, $consultaId, $medicoId);
+        $st->execute();
+        $row = $st->get_result()->fetch_assoc();
+        $st->close();
+        return $row ?: null;
     }
 
     public static function eliminarDeMedico(\mysqli $conn, int $medicoId): void {

@@ -15,7 +15,8 @@ const describirRepartoRegla = (regla, precio) => {
   return `Médico ${v.toFixed(2)}% · Clínica ${(100 - v).toFixed(2)}%`;
 };
 
-function TarifasTable({ tarifas, obtenerLabelServicio, abrirModal, eliminarTarifa, medicos }) {
+function TarifasTable({ tarifas, obtenerLabelServicio, abrirModal, eliminarTarifa, medicos, idsSinEspecialidad = null }) {
+  const sinEspecialidad = (tarifa) => idsSinEspecialidad instanceof Set && idsSinEspecialidad.has(Number(tarifa?.id));
   return (
     <div className="bg-white rounded-lg shadow overflow-hidden">
       {/* Vista tipo card en móvil */}
@@ -119,6 +120,14 @@ function TarifasTable({ tarifas, obtenerLabelServicio, abrirModal, eliminarTarif
                     <div className="text-sm font-medium text-gray-900">
                       {tarifa.descripcion}
                     </div>
+                    {sinEspecialidad(tarifa) && (
+                      <span
+                        className="mt-1 inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 border border-amber-200"
+                        title="Este médico tiene varias consultas. Sin especialidad, la HC de esta consulta se abre con la plantilla de la especialidad principal del médico. Edita la tarifa y elige su especialidad."
+                      >
+                        ⚠ Sin especialidad: la HC usará la principal del médico
+                      </span>
+                    )}
                     {etiquetaEspecialidadTarifa(tarifa) && (
                       <span className="mt-1 inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 border border-indigo-100">
                         {etiquetaEspecialidadTarifa(tarifa)}

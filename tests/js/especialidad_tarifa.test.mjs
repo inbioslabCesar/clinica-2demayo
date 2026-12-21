@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {
   especialidadesDelMedico, medicoTieneEspecialidad, medicosParaTarifa, opcionesEspecialidadTarifa, especialidadValidaPara,
-  elegirTarifaConsulta, etiquetaEspecialidadTarifa,
+  elegirTarifaConsulta, etiquetaEspecialidadTarifa, resolverTarifaSeleccionada, opcionesAgregablesTarifa, esEspecialidadAgregable, consultasSinEspecialidadAmbiguas,
 } from "../../src/utils/especialidadTarifa.js";
 import { construirTarifasConsulta } from "../../src/utils/tarifasConsulta.js";
 
@@ -77,6 +77,52 @@ t("agendar: una tarifa general con especialidad solo se expande a los médicos q
   assert.deepEqual(por(22), [1, 2, 3], "sin especialidad: todos, como siempre");
   assert.equal(r.find((x) => x.id === 20 && x.medico_id === 1).especialidad, "Ginecología", "la especialidad viaja en la tarifa expandida");
   assert.equal(r.filter((x) => x.medico_id === 1).length, 3, "el médico de dos especialidades aparece con sus dos tarifas y la general");
+});
+
+t("agendar: la consulta elegida en la lista (médico + tarifa) manda sobre la primera del médico", () => {
+  // Caso real: el mismo médico con dos consultas de precio distinto
+  const tarifas = [
+    { id: 30, servicio_tipo: "consulta", activo: 1, medico_id: 7, descripcion: "CONSULTA GINECOLOGICA", precio_particular: 100 },
+    { id: 31, servicio_tipo: "consulta", activo: 1, medico_id: 7, descripcion: "MEDICINA GENERAL", precio_particular: 50 },
+  ];
+  assert.equal(resolverTarifaSeleccionada(tarifas, 7, "31", "").precio_particular, 50, "eligió Medicina General: S/ 50");
+  assert.equal(resolverTarifaSeleccionada(tarifas, 7, "30", "").precio_particular, 100);
+  assert.equal(resolverTarifaSeleccionada(tarifas, 7, "", "").id, 30, "sin elegir una entrada: la primera, como siempre");
+  assert.equal(resolverTarifaSeleccionada(tarifas, 8, "31", ""), null, "la tarifa elegida de otro médico no vale");
+  assert.equal(resolverTarifaSeleccionada([{ ...tarifas[1], activo: 0 }, tarifas[0]], 7, "31", "").id, 30, "una tarifa inactiva no se usa");
+  const conEsp = [{ ...tarifas[0], especialidad: "Ginecología" }, { ...tarifas[1], especialidad: "Medicina General" }];
+  assert.equal(resolverTarifaSeleccionada(conEsp, 7, "", "Medicina General").id, 31, "sin entrada elegida, decide la especialidad");
+  assert.equal(resolverTarifaSeleccionada(null, 7, "31", ""), null);
+});
+
+t("Gestión de Tarifas: se pueden elegir especialidades de la clínica que el médico aún no tiene (se le agregan al guardar)", () => {
+  // Caso real: médico solo ginecólogo; en la clínica existe Medicina General (la tiene otro médico)
+  const gineco = { id: 5, nombre: "Pagan", especialidad: "GINECOLOGO OBSTETRA" };
+  const general = { id: 6, nombre: "Ana", especialidad: "MEDICINA GENERAL" };
+  const medicos = [gineco, general, pedia];
+  assert.deepEqual(opcionesAgregablesTarifa(5, medicos), ["MEDICINA GENERAL", "Pediatría"], "las de la clínica que no tiene");
+  assert.deepEqual(opcionesAgregablesTarifa(5, [gineco, { ...general, especialidades: [{ especialidad: "MEDICINA GENERAL" }, { especialidad: "GINECOLOGO OBSTETRA" }] }]), ["MEDICINA GENERAL"], "no repite las que ya tiene aunque cambien tildes o mayúsculas");
+  assert.deepEqual(opcionesAgregablesTarifa("general", medicos), [], "en una tarifa general no hay nada que agregar");
+  assert.deepEqual(opcionesAgregablesTarifa("", medicos), []);
+  assert.equal(esEspecialidadAgregable(5, medicos, "medicina general"), true);
+  assert.equal(esEspecialidadAgregable(5, medicos, "GINECOLOGO OBSTETRA"), false, "una propia no se agrega");
+  assert.equal(esEspecialidadAgregable(5, medicos, ""), false);
+  assert.equal(esEspecialidadAgregable(5, medicos, "Cardiología"), false, "una que no existe en la clínica no se puede agregar así");
+});
+
+t("Gestión de Tarifas avisa de las consultas sin especialidad de un médico con varias consultas", () => {
+  const tarifas = [
+    { id: 1, servicio_tipo: "consulta", activo: 1, medico_id: 7, especialidad: "Ginecología" },
+    { id: 2, servicio_tipo: "consulta", activo: 1, medico_id: 7, especialidad: null },                // ambigua: la HC usaría la principal
+    { id: 3, servicio_tipo: "consulta", activo: 1, medico_id: 8, especialidad: null },                // un solo médico con una sola consulta: normal
+    { id: 4, servicio_tipo: "consulta", activo: 1, medico_id: null, especialidad: null },             // general: no aplica
+    { id: 5, servicio_tipo: "consulta", activo: 0, medico_id: 9, especialidad: null },
+    { id: 6, servicio_tipo: "consulta", activo: 1, medico_id: 9, especialidad: "" },                  // la otra de 9 está inactiva: no es ambigua
+    { id: 7, servicio_tipo: "ecografia", activo: 1, medico_id: 7, especialidad: null },
+  ];
+  assert.deepEqual([...consultasSinEspecialidadAmbiguas(tarifas)], [2]);
+  assert.equal(consultasSinEspecialidadAmbiguas(null).size, 0);
+  assert.deepEqual([...consultasSinEspecialidadAmbiguas([{ id: 1, servicio_tipo: "consulta", activo: 1, medico_id: 7 }, { id: 2, servicio_tipo: "consulta", activo: 1, medico_id: 7 }])].sort(), [1, 2], "dos consultas sin especialidad: ambas");
 });
 
 console.log(`\n${n} pruebas pasaron`);

@@ -14,6 +14,7 @@ import { useFiltrosTarifas } from "../hooks/useFiltrosTarifas";
 import { useTarifasCrud } from "../hooks/useTarifasCrud";
 import { useTarifaModal } from "../hooks/useTarifaModal";
 import { generarDescripcion } from "../utils/generarDescripcion";
+import { consultasSinEspecialidadAmbiguas } from "../utils/especialidadTarifa";
 
 
 const serviciosMedicos = [
@@ -215,6 +216,7 @@ function GestionTarifasPage() {
         abrirModal={abrirModal}
         eliminarTarifa={eliminarTarifa}
         medicos={medicos}
+        idsSinEspecialidad={consultasSinEspecialidadAmbiguas(tarifas)}
       />
       <FusionTarifasModal abierto={mostrarFusion} onClose={() => setMostrarFusion(false)} onCambio={cargarTarifas} />
       <TarifaModal
