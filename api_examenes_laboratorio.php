@@ -1,6 +1,10 @@
 
 <?php
 require_once __DIR__ . '/init_api.php';
+// Este endpoint solo usa mysqli: no abre la segunda conexion (PDO), que duplicaba las conexiones por pagina de la HC.
+if (!defined('SKIP_PDO_INIT')) {
+    define('SKIP_PDO_INIT', true);
+}
 // --- Verificación de sesión ---
 require_once __DIR__ . '/auth_check.php';
 

@@ -236,3 +236,25 @@ export function resumenDia(resumen) {
   if (resumen.pendientes > 0) partes.push(`${resumen.pendientes} ${resumen.pendientes === 1 ? "examen pendiente" : "exámenes pendientes"}`);
   return partes.join(" · ");
 }
+
+// ---------------- Reintentos ante fallos pasajeros de conexión ----------------
+
+/**
+ * Ejecuta `fn` y, si falla (error de red o respuesta sin éxito del servidor), la repite con una espera creciente.
+ * Los cortes pasajeros de la base de datos del hosting son frecuentes en horas pico; con un par de reintentos el médico
+ * ni se entera. Lanza el último error si se agotan los intentos.
+ * @param {() => Promise<any>} fn
+ * @param {{intentos?: number, esperaMs?: number, dormir?: (ms:number)=>Promise<void>}} opciones
+ */
+export async function conReintentos(fn, { intentos = 3, esperaMs = 500, dormir = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  let ultimo;
+  for (let i = 1; i <= intentos; i++) {
+    try {
+      return await fn(i);
+    } catch (e) {
+      ultimo = e;
+      if (i < intentos) await dormir(esperaMs * i);
+    }
+  }
+  throw ultimo;
+}

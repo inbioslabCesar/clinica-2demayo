@@ -11,6 +11,10 @@
 //   GET  ?accion=claves                      campos de las plantillas y su rol (alergia/antecedente/ignorar/auto)
 //   POST ?accion=claves_guardar {claves:{clave:rol}}
 require_once __DIR__ . '/init_api.php';
+// Este endpoint solo usa mysqli: no abre la segunda conexion (PDO), que duplicaba las conexiones por pagina de la HC.
+if (!defined('SKIP_PDO_INIT')) {
+    define('SKIP_PDO_INIT', true);
+}
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/modules/SeguimientoClinico.php';
 require_once __DIR__ . '/modules/ContextoClinicoPaciente.php';
