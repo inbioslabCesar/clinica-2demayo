@@ -117,7 +117,12 @@ final class SeguimientoClinico {
      * @param array<string,mixed> $resultados
      * @return array<int,array{examen:string,parametros:array<int,array{nombre:string,valor:string,unidad:string,referencia:string}>}>
      */
-    public static function resultadosLaboratorio(array $examenes, array $resultados): array {
+    /**
+     * @param callable|null $elegirReferencia recibe las referencias del parámetro y devuelve ['texto'=>, 'determinada'=>, 'candidatas'=>];
+     *        sin él se mantiene el comportamiento histórico (primera referencia con valor). Con él cada parámetro trae además
+     *        'referencia_determinada' y 'referencias' (todas las candidatas).
+     */
+    public static function resultadosLaboratorio(array $examenes, array $resultados, ?callable $elegirReferencia = null): array {
         $salida = [];
         foreach ($examenes as $examen) {
             if (!is_array($examen)) continue;
@@ -131,15 +136,22 @@ final class SeguimientoClinico {
                 $valor = $resultados[$id . '__' . $nombre] ?? ($codigo !== '' ? ($resultados[$id . '__' . $codigo] ?? null) : null);
                 if ($valor === null || (is_string($valor) && trim($valor) === '')) continue;
                 $ref = '';
-                foreach ((array)($vr['referencias'] ?? []) as $r) {
-                    if (is_array($r) && trim((string)($r['valor'] ?? '')) !== '') { $ref = trim((string)$r['valor']); break; }
+                $extra = [];
+                if ($elegirReferencia !== null) {
+                    $sel = $elegirReferencia(array_values((array)($vr['referencias'] ?? [])));
+                    $ref = (string)($sel['texto'] ?? '');
+                    $extra = ['referencia_determinada' => (bool)($sel['determinada'] ?? false), 'referencias' => array_values((array)($sel['candidatas'] ?? []))];
+                } else {
+                    foreach ((array)($vr['referencias'] ?? []) as $r) {
+                        if (is_array($r) && trim((string)($r['valor'] ?? '')) !== '') { $ref = trim((string)$r['valor']); break; }
+                    }
                 }
                 $parametros[] = [
                     'nombre' => trim($nombre),
                     'valor' => is_scalar($valor) ? trim((string)$valor) : json_encode($valor, JSON_UNESCAPED_UNICODE),
                     'unidad' => trim((string)($vr['unidad'] ?? '')),
                     'referencia' => $ref,
-                ];
+                ] + $extra;
             }
             $salida[] = ['examen' => trim((string)($examen['nombre'] ?? 'Examen')), 'parametros' => $parametros];
         }

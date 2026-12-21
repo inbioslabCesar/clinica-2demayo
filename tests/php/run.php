@@ -3064,6 +3064,113 @@ prueba('abrir caja (BD): si el usuario ya tiene caja hoy, la respuesta trae los 
     }
 }, true);
 
+require_once $root . '/modules/LaboratorioReferencia.php';
+
+prueba('referencia de laboratorio: se elige por sexo y edad (no la primera de la lista) y, si no se puede decidir, no se marca', function () {
+    // Hemoglobina tal como la define un examen real: incluye una referencia de bebés con rango de edad mal puesto (0-100)
+    $hb = [
+        ['valor' => '15.5 - 22.5', 'valor_min' => '15.5', 'valor_max' => '22.5 (Al nacer)', 'sexo' => 'cualquiera', 'edad_min' => '0', 'edad_max' => '0'],
+        ['valor' => '9.9 - 15.5 ', 'valor_min' => '9.9', 'valor_max' => '15.5 (1 mes - 1 año)', 'sexo' => 'cualquiera', 'edad_min' => '0', 'edad_max' => '100'],
+        ['valor' => '13.5 - 16.6 ', 'valor_min' => '13.5', 'valor_max' => '16.6 (Adultos varones)', 'sexo' => 'masculino', 'edad_min' => '15', 'edad_max' => '120'],
+        ['valor' => '11.5 - 14.1', 'valor_min' => '11.5', 'valor_max' => '14.1 (Adultas mujeres)', 'sexo' => 'femenino', 'edad_min' => '18', 'edad_max' => '120'],
+    ];
+    $t = fn($sexo, $edad) => LaboratorioReferencia::elegir($hb, $sexo, $edad);
+    iguales(['11.5 - 14.1', true], [$t('F', 30.0)['texto'], $t('F', 30.0)['determinada']], 'adulta: referencia de mujeres adultas');
+    iguales('13.5 - 16.6', $t('masculino', 40.0)['texto'], 'adulto varón');
+    iguales('15.5 - 22.5', $t('F', 0.0)['texto'], 'recién nacido');
+    iguales('9.9 - 15.5', $t('M', 5.0)['texto'], 'niño de 5 años: la general de edad 0-100 (no hay otra que cuadre)');
+    iguales('9.9 - 15.5', $t('F', 16.0)['texto'], 'adolescente de 16 años (mujer): aún no entra en la de adultas');
+
+    // Sin edad registrada: rangos distintos => no se decide (antes se tomaba la primera: la de recién nacidos)
+    $sinEdad = $t('F', null);
+    iguales([false, ''], [$sinEdad['determinada'], $sinEdad['texto']], 'sin edad y con rangos distintos: no determinada');
+    iguales(true, count($sinEdad['candidatas']) >= 2, 'pero se conocen las referencias posibles');
+    // Sin edad pero una sola referencia posible (o todas iguales): sí se decide
+    iguales(['0-4', true], [LaboratorioReferencia::elegir([['valor' => '0-4', 'sexo' => 'cualquiera', 'edad_min' => '0', 'edad_max' => '120']], 'F', null)['texto'], true]);
+    $iguales = [['valor' => '70 - 110', 'sexo' => 'masculino'], ['valor' => '70-110', 'sexo' => 'femenino'], ['valor' => '70 - 110', 'sexo' => 'cualquiera']];
+    iguales('70 - 110', LaboratorioReferencia::elegir($iguales, '', null)['texto'] !== '' ? '70 - 110' : '', 'sexo desconocido: solo vale la general');
+
+    // Sexo desconocido: una referencia propia de un sexo no se aplica
+    iguales('9.9 - 15.5', LaboratorioReferencia::elegir($hb, '', 30.0)['texto'], 'sin sexo: solo las "cualquiera" que cuadran por edad');
+    // Sin referencias o con texto vacío
+    iguales([false, ''], [LaboratorioReferencia::elegir([], 'F', 30.0)['determinada'], LaboratorioReferencia::elegir([['valor' => '']], 'F', 30.0)['texto']]);
+    // Empate real con rangos distintos: no se adivina
+    $empate = [['valor' => '1 - 2', 'sexo' => 'cualquiera', 'edad_min' => '18', 'edad_max' => '60'], ['valor' => '3 - 4', 'sexo' => 'cualquiera', 'edad_min' => '18', 'edad_max' => '60']];
+    iguales(false, LaboratorioReferencia::elegir($empate, 'F', 30.0)['determinada'], 'dos referencias igual de específicas y distintas');
+    // Texto sin "valor": se arma desde mínimo y máximo
+    iguales('13.5 - 16.6', LaboratorioReferencia::textoReferencia(['valor_min' => '13.5', 'valor_max' => '16.6 (Adultos)']));
+    iguales('', LaboratorioReferencia::textoReferencia(['desc' => 'x']));
+});
+
+prueba('referencia de laboratorio: edad del paciente a la fecha del examen', function () {
+    $e = fn($p, $f) => LaboratorioReferencia::edadEnAnios($p, $f);
+    iguales(30, (int)$e(['fecha_nacimiento' => '1996-06-15'], '2026-12-01'), 'por fecha de nacimiento');
+    iguales(null, $e(['fecha_nacimiento' => '2030-01-01'], '2026-12-01'), 'nacimiento posterior al examen: no se usa');
+    iguales(null, $e(['edad' => null], '2026-12-01'), 'sin datos de edad');
+    iguales(25, (int)$e(['edad' => '25', 'edad_unidad' => 'años'], '2026-12-01'), 'edad registrada sin fecha de alta');
+    iguales(0, (int)$e(['edad' => '6', 'edad_unidad' => 'meses'], '2026-12-01'), '6 meses = 0 años');
+    verdadero(abs($e(['edad' => '6', 'edad_unidad' => 'meses'], '2026-12-01') - 0.5) < 0.01);
+    iguales(26, (int)$e(['edad' => '25', 'edad_unidad' => 'años', 'creado_en' => '2025-11-30 10:00:00'], '2026-12-01'), 'la edad avanza desde la fecha de alta hasta el examen');
+    iguales(25, (int)$e(['edad' => '25', 'edad_unidad' => 'años', 'creado_en' => '2027-01-01 10:00:00'], '2026-12-01'), 'alta posterior al examen: se usa la edad tal cual');
+    iguales('femenino', LaboratorioReferencia::normalizarSexo('F'));
+    iguales('masculino', LaboratorioReferencia::normalizarSexo('Masculino'));
+    iguales('', LaboratorioReferencia::normalizarSexo('cualquiera'));
+    iguales(22.5, LaboratorioReferencia::numero('22.5 (Al nacer)'));
+    iguales(3.5, LaboratorioReferencia::numero('3,5'));
+    iguales(null, LaboratorioReferencia::numero('Positivo'));
+});
+
+prueba('laboratorio (BD): la hemoglobina de una adulta no se compara con la referencia de recién nacidos; sin edad no se marca como anormal', function () {
+    global $mysqli;
+    $m = (int)($mysqli->query('SELECT id FROM medicos ORDER BY id LIMIT 1')->fetch_assoc()['id'] ?? 0);
+    $ids = [];
+    $crearPaciente = function (string $dni, ?int $edad) use ($mysqli, &$ids) {
+        $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+        $e = $edad === null ? 'NULL' : $edad;
+        $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo, edad, edad_unidad) VALUES ('LABREF', 'PHPTEST', 'HC$dni', '$dni', 'F', $e, " . ($edad === null ? 'NULL' : "'años'") . ")");
+        return $ids['pac'][] = (int)$mysqli->insert_id;
+    };
+    $ex = json_encode([['id' => 7, 'nombre' => 'HEMOGRAMA', 'valores_referenciales' => [[
+        'nombre' => 'Hemoglobina', 'tipo' => 'Parámetro', 'unidad' => 'g/dl',
+        'referencias' => [
+            ['valor' => '15.5 - 22.5', 'sexo' => 'cualquiera', 'edad_min' => '0', 'edad_max' => '0'],
+            ['valor' => '11.5 - 14.1', 'sexo' => 'femenino', 'edad_min' => '18', 'edad_max' => '120'],
+            ['valor' => '13.5 - 16.6', 'sexo' => 'masculino', 'edad_min' => '15', 'edad_max' => '120'],
+        ]]]]], JSON_UNESCAPED_UNICODE);
+    $exSql = $mysqli->real_escape_string($ex);
+    try {
+        $conEdad = $crearPaciente('T9999981', 30);
+        $sinEdad = $crearPaciente('T9999982', null);
+        $n = 0;
+        $crearOrden = function ($pid, $valor) use ($mysqli, $m, $exSql, &$ids, &$n) {
+            $n++;
+            $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pid, $m, CURDATE(), '09:0$n:00', 'completada')");
+            $cid = (int)$mysqli->insert_id; $ids['cons'][] = $cid;
+            $mysqli->query("INSERT INTO ordenes_laboratorio (consulta_id, paciente_id, examenes, fecha, estado) VALUES ($cid, $pid, '$exSql', NOW(), 'completado')");
+            $oid = (int)$mysqli->insert_id; $ids['ord'][] = $oid;
+            $res = $mysqli->real_escape_string(json_encode(['7__Hemoglobina' => $valor]));
+            $mysqli->query("INSERT INTO resultados_laboratorio (consulta_id, orden_id, tipo_examen, resultados) VALUES ($cid, $oid, 'HEMOGRAMA', '$res')");
+        };
+        $crearOrden($conEdad, '13.0');
+        $crearOrden($sinEdad, '13.0');
+        // Adulta con 13.0: dentro de 11.5-14.1 => sin alerta (antes: "bajo" contra 15.5-22.5)
+        iguales([], ContextoClinicoPaciente::laboratorioFueraDeRango($mysqli, $conEdad), 'adulta con 13.0 está en rango');
+        // Sin edad registrada: rangos distintos => no se marca, y el resumen lo dice
+        iguales([], ContextoClinicoPaciente::laboratorioFueraDeRango($mysqli, $sinEdad), 'sin edad: no se marca');
+        $h = ContextoClinicoPaciente::historial($mysqli, $sinEdad, 'laboratorio', 1, 10)['items'][0];
+        verdadero(strpos($h['resumen'], 'sin referencia determinada') !== false && strpos($h['resumen'], 'todos en rango') === false, 'no afirma que esté en rango: ' . $h['resumen']);
+        // Adulta con 9.0 (examen más reciente): ahora sí es anormal (bajo 11.5)
+        $crearOrden($conEdad, '9.0');
+        $a = ContextoClinicoPaciente::laboratorioFueraDeRango($mysqli, $conEdad);
+        iguales(1, count($a), 'la adulta con 9.0 sí se marca');
+        iguales(true, strpos($a[0]['titulo'], 'bajo') !== false && strpos($a[0]['detalle'], '11.5 - 14.1') !== false, 'con su referencia correcta: ' . $a[0]['detalle']);
+    } finally {
+        foreach ($ids['ord'] ?? [] as $o) { $mysqli->query("DELETE FROM resultados_laboratorio WHERE orden_id = $o"); $mysqli->query("DELETE FROM ordenes_laboratorio WHERE id = $o"); }
+        foreach ($ids['cons'] ?? [] as $c) $mysqli->query("DELETE FROM consultas WHERE id = $c");
+        foreach ($ids['pac'] ?? [] as $p) $mysqli->query("DELETE FROM pacientes WHERE id = $p");
+    }
+}, true);
+
 $bd = null;
 if ($conBd) {
     ob_start();

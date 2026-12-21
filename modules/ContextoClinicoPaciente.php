@@ -4,6 +4,8 @@
 //   - Historial por categoría (laboratorio, imagenología, procedimientos) por paciente, sin depender de la consulta actual.
 // Solo lectura salvo las alertas fijadas por el médico. No modifica ninguna tabla existente. Ver api_contexto_clinico.php.
 
+require_once __DIR__ . '/LaboratorioReferencia.php';
+
 class ContextoClinicoPaciente {
     public const POR_PAGINA = 10;
     public const MAX_POR_PAGINA = 30;
@@ -316,7 +318,7 @@ class ContextoClinicoPaciente {
     // ---------------- Paciente ----------------
 
     public static function paciente(\mysqli $conn, int $pacienteId): ?array {
-        $stmt = $conn->prepare('SELECT id, nombre, apellido, dni, sexo, edad, edad_unidad, fecha_nacimiento FROM pacientes WHERE id = ? LIMIT 1');
+        $stmt = $conn->prepare('SELECT id, nombre, apellido, dni, sexo, edad, edad_unidad, fecha_nacimiento, creado_en FROM pacientes WHERE id = ? LIMIT 1');
         if (!$stmt) return null;
         $stmt->bind_param('i', $pacienteId);
         $stmt->execute();
@@ -544,7 +546,8 @@ class ContextoClinicoPaciente {
     }
 
     /** Parámetros de laboratorio fuera de rango en los últimos meses (el más reciente de cada parámetro). */
-    public static function laboratorioFueraDeRango(\mysqli $conn, int $pacienteId, int $dias = 180, int $maxOrdenes = 6): array {
+    public static function laboratorioFueraDeRango(\mysqli $conn, int $pacienteId, int $dias = 180, int $maxOrdenes = 6, ?array $paciente = null): array {
+        $paciente = $paciente ?? (self::paciente($conn, $pacienteId) ?? []);
         $desde = date('Y-m-d H:i:s', strtotime("-$dias days"));
         $stmt = $conn->prepare('SELECT o.id, o.examenes, o.fecha FROM ordenes_laboratorio o LEFT JOIN consultas c ON c.id = o.consulta_id
             WHERE IFNULL(o.paciente_id, c.paciente_id) = ? AND LOWER(COALESCE(o.estado, "")) <> "cancelada" AND o.fecha >= ?
@@ -558,7 +561,7 @@ class ContextoClinicoPaciente {
         foreach ($ordenes as $o) {
             $resultados = self::resultadosDeOrden($conn, (int)$o['id']);
             if (!$resultados) continue;
-            foreach (SeguimientoClinico::resultadosLaboratorio(self::json($o['examenes']), $resultados) as $ex) {
+            foreach (SeguimientoClinico::resultadosLaboratorio(self::json($o['examenes']), $resultados, LaboratorioReferencia::resolutorParaPaciente($paciente, (string)$o['fecha'])) as $ex) {
                 foreach ($ex['parametros'] as $p) {
                     $k = mb_strtolower($p['nombre'], 'UTF-8');
                     if (isset($vistos[$k])) continue;
@@ -606,7 +609,7 @@ class ContextoClinicoPaciente {
             }
         }
         $antecedentes = array_map(static fn($a) => $a + ['origen' => 'hc'], self::antecedentesDeHc($conn, $pacienteId));
-        $laboratorio = array_map(static fn($a) => $a + ['origen' => 'laboratorio'], self::laboratorioFueraDeRango($conn, $pacienteId));
+        $laboratorio = array_map(static fn($a) => $a + ['origen' => 'laboratorio'], self::laboratorioFueraDeRango($conn, $pacienteId, 180, 6, $paciente ?? []));
 
         $tendencia = [];
         foreach (array_reverse($triajes) as $t) {
@@ -659,6 +662,7 @@ class ContextoClinicoPaciente {
     }
 
     private static function historialLaboratorio(\mysqli $conn, int $pacienteId, array $pg): array {
+        $paciente = self::paciente($conn, $pacienteId) ?? [];
         $base = 'FROM ordenes_laboratorio o LEFT JOIN consultas c ON c.id = o.consulta_id
                  WHERE IFNULL(o.paciente_id, c.paciente_id) = ? AND LOWER(COALESCE(o.estado, "")) <> "cancelada"';
         $stmt = $conn->prepare("SELECT COUNT(*) n $base");
@@ -682,12 +686,14 @@ class ContextoClinicoPaciente {
             $examenes = self::json($o['examenes']);
             $nombres = array_values(array_filter(array_map(static fn($e) => is_array($e) ? trim((string)($e['nombre'] ?? '')) : '', $examenes)));
             $resultados = self::resultadosDeOrden($conn, (int)$o['id']);
-            $conResultado = 0; $anormales = [];
+            $conResultado = 0; $anormales = []; $sinReferencia = 0;
             if ($resultados) {
-                foreach (SeguimientoClinico::resultadosLaboratorio($examenes, $resultados) as $ex) {
+                foreach (SeguimientoClinico::resultadosLaboratorio($examenes, $resultados, LaboratorioReferencia::resolutorParaPaciente($paciente, (string)$o['fecha'])) as $ex) {
                     foreach ($ex['parametros'] as $p) {
                         $conResultado++;
                         $r = self::fueraDeRango($p['valor'], $p['referencia']);
+                        // Valor numérico sin referencia aplicable (p. ej. paciente sin edad y rangos distintos): no se afirma que esté en rango.
+                        if ($r === null && $p['referencia'] === '' && LaboratorioReferencia::numero($p['valor']) !== null && !empty($p['referencias'])) $sinReferencia++;
                         if ($r && $r['fuera']) $anormales[] = $p['nombre'] . ' ' . trim($p['valor'] . ' ' . $p['unidad']) . ($r['sentido'] === 'alto' ? ' ↑' : ' ↓');
                     }
                 }
@@ -701,7 +707,7 @@ class ContextoClinicoPaciente {
                 'consulta_id' => $o['consulta_id'] !== null ? (int)$o['consulta_id'] : null,
                 'solicito' => self::nombreMedico($o['med_nombre'], $o['med_apellido']),
                 'realizo' => '',
-                'resumen' => $conResultado > 0 ? ($conResultado . ' parámetros' . ($anormales ? ', ' . count($anormales) . ' fuera de rango' : ', todos en rango')) : 'Sin resultados registrados',
+                'resumen' => $conResultado > 0 ? ($conResultado . ' parámetros' . ($anormales ? ', ' . count($anormales) . ' fuera de rango' : ($sinReferencia > 0 ? ', ninguno fuera de rango' : ', todos en rango')) . ($sinReferencia > 0 ? ' (' . $sinReferencia . ' sin referencia determinada)' : '')) : 'Sin resultados registrados',
                 'destacados' => array_slice($anormales, 0, 6),
                 'tiene_resultado' => $conResultado > 0,
             ];
