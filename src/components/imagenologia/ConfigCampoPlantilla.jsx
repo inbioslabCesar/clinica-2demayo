@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { authFetch, resolveAppUrl } from '../../utils/apiClient';
 import {
   TIPOS_CON_OPCIONES, TIPOS_COLUMNA, TIPOS_HIJO_GRUPO, TIPOS_SLOT,
   textoAOpciones, opcionesATexto, textoAItems, itemsATexto, textoADefs, defsATexto,
@@ -269,6 +270,77 @@ function ConfigCalculo({ campo, onChange, fechas }) {
   );
 }
 
+function ConfigImagen({ campo, onChange }) {
+  const [subiendo, setSubiendo] = useState(false);
+  const [error, setError] = useState('');
+
+  const subir = async (archivo) => {
+    if (!archivo) return;
+    setSubiendo(true);
+    setError('');
+    try {
+      const fd = new FormData();
+      fd.append('imagen', archivo);
+      fd.append('nombre', campo.label || archivo.name);
+      const res = await authFetch('api_imagenologia_assets.php', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (data.success) onChange({ asset_id: data.asset.id });
+      else setError(data.error || 'No se pudo subir la imagen');
+    } catch {
+      setError('Error de conexión al subir la imagen');
+    } finally {
+      setSubiendo(false);
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-12 gap-2">
+      <div className="col-span-12 sm:col-span-5">
+        <label className={LBL}>Imagen de la plantilla (diagrama, esquema…)</label>
+        {campo.asset_id ? (
+          <img
+            src={resolveAppUrl(`api_imagenologia_assets.php?id=${campo.asset_id}`)}
+            alt="Vista previa"
+            className="mb-2 max-h-40 rounded border bg-white"
+          />
+        ) : null}
+        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={subiendo} onChange={(e) => subir(e.target.files?.[0])} className="text-xs" />
+        <p className="mt-0.5 text-[11px] text-slate-400">JPG, PNG o WEBP de hasta 8 MB. Se reduce a 1400 px para no engordar el PDF. No es para logos: estos siguen siendo los del sistema.</p>
+        {subiendo ? <p className="text-[11px] text-indigo-600">Subiendo…</p> : null}
+        {error ? <p className="text-[11px] text-red-600">{error}</p> : null}
+      </div>
+      <div className="col-span-12 sm:col-span-7 grid grid-cols-12 gap-2 content-start">
+        <div className="col-span-6">
+          <label className={LBL}>Ancho en el PDF (mm)</label>
+          <input type="number" min="30" max="190" value={campo.ancho_mm ?? 90} onChange={(e) => onChange({ ancho_mm: Number(e.target.value) || 90 })} className={INP} />
+        </div>
+        <div className="col-span-6">
+          <label className={LBL}>Alineación</label>
+          <select value={campo.alineacion || 'center'} onChange={(e) => onChange({ alineacion: e.target.value })} className={INP}>
+            <option value="left">Izquierda</option>
+            <option value="center">Centro</option>
+            <option value="right">Derecha</option>
+          </select>
+        </div>
+        <div className="col-span-12">
+          <label className={LBL}>Leyenda (opcional)</label>
+          <input type="text" value={campo.leyenda || ''} onChange={(e) => onChange({ leyenda: e.target.value })} className={INP} placeholder="Cortes de visualización" />
+        </div>
+        <label className="col-span-12 inline-flex items-center gap-2 text-xs text-slate-600">
+          <input type="checkbox" checked={Boolean(campo.marcas_editables)} onChange={(e) => onChange({ marcas_editables: e.target.checked })} />
+          El médico coloca marcas numeradas sobre la imagen en cada informe (p. ej. rueda de colposcopia)
+        </label>
+        {campo.marcas_editables ? (
+          <label className="col-span-12 inline-flex items-center gap-2 text-xs text-slate-600">
+            <input type="checkbox" checked={campo.imprimir_sin_marcas !== false} onChange={(e) => onChange({ imprimir_sin_marcas: e.target.checked })} />
+            Imprimir la imagen aunque no tenga marcas
+          </label>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 /** Configuración propia de cada tipo de campo del constructor. */
 export default function ConfigCampoPlantilla({ campo, onChange, fechas = [] }) {
   const tipo = String(campo.type || '').toLowerCase();
@@ -289,6 +361,7 @@ export default function ConfigCampoPlantilla({ campo, onChange, fechas = [] }) {
   else if (tipo === 'checklist') contenido = <ConfigChecklist campo={campo} onChange={onChange} />;
   else if (tipo === 'table') contenido = <ConfigTabla campo={campo} onChange={onChange} />;
   else if (tipo === 'group') contenido = <ConfigGrupo campo={campo} onChange={onChange} />;
+  else if (tipo === 'image') contenido = <ConfigImagen campo={campo} onChange={onChange} />;
   else if (tipo === 'text') contenido = <ConfigCalculo campo={campo} onChange={onChange} fechas={fechas} />;
 
   if (!contenido) return null;

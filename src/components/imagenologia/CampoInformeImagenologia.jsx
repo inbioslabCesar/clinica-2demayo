@@ -1,4 +1,6 @@
+import { useRef } from 'react';
 import { parseJson, instanciaVaciaGrupo } from '../../utils/imagenologiaCampos';
+import { resolveAppUrl } from '../../utils/apiClient';
 
 const INPUT = 'w-full px-3 py-2 border rounded focus:ring-2 focus:ring-purple-500 outline-none';
 const INPUT_SM = 'px-2 py-1 border rounded text-sm focus:ring-2 focus:ring-purple-500 outline-none';
@@ -248,6 +250,63 @@ function Grupo({ campo, valor, onChange }) {
   );
 }
 
+function Imagen({ campo, valor, onChange }) {
+  const ref = useRef(null);
+  const raw = parseJson(valor, {});
+  const marcas = Array.isArray(raw?.marcas) ? raw.marcas : [];
+  const editable = Boolean(campo.marcas_editables);
+  const guardar = (lista) => onChange(lista.length ? JSON.stringify({ marcas: lista }) : '');
+  if (!campo.asset_id) return <p className="text-xs text-amber-600">Esta imagen aún no tiene archivo en la plantilla.</p>;
+
+  const colocar = (e) => {
+    if (!editable || !ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    const y = (e.clientY - r.top) / r.height;
+    if (x < 0 || x > 1 || y < 0 || y > 1 || marcas.length >= 30) return;
+    guardar([...marcas, { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000, t: String(marcas.length + 1), n: '' }]);
+  };
+  const cambiar = (i, patch) => guardar(marcas.map((m, k) => (k === i ? { ...m, ...patch } : m)));
+
+  return (
+    <div>
+      <div className="relative inline-block max-w-full border rounded overflow-hidden" style={{ cursor: editable ? 'crosshair' : 'default' }}>
+        <img
+          ref={ref}
+          src={resolveAppUrl(`api_imagenologia_assets.php?id=${campo.asset_id}`)}
+          alt={campo.leyenda || campo.label || 'Imagen'}
+          onClick={colocar}
+          draggable={false}
+          className="block max-w-full select-none"
+          style={{ maxHeight: 420 }}
+        />
+        {marcas.map((m, i) => (
+          <span
+            key={i}
+            className="absolute flex items-center justify-center rounded-full bg-red-600 text-white text-[11px] font-bold border-2 border-white shadow pointer-events-none"
+            style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%`, width: 22, height: 22, transform: 'translate(-50%, -50%)' }}
+          >
+            {m.t}
+          </span>
+        ))}
+      </div>
+      {campo.leyenda ? <p className="text-xs text-gray-500 mt-1">{campo.leyenda}</p> : null}
+      {editable ? (
+        <div className="mt-2 space-y-1.5">
+          <p className="text-xs text-gray-500">Haz clic sobre la imagen para colocar una marca numerada y describe cada una.</p>
+          {marcas.map((m, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <input type="text" value={m.t} maxLength={4} onChange={(e) => cambiar(i, { t: e.target.value })} className={`${INPUT_SM} w-14 text-center`} />
+              <input type="text" value={m.n || ''} onChange={(e) => cambiar(i, { n: e.target.value })} placeholder="Descripción de la marca (aparece en el PDF)" className={`${INPUT_SM} flex-1`} />
+              <button type="button" onClick={() => guardar(marcas.filter((_, k) => k !== i))} className="text-xs text-red-600 hover:underline">Quitar</button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function CampoInformeImagenologia({ campo, valor, onChange }) {
   switch (String(campo?.type || '').toLowerCase()) {
     case 'multiselect': return <MultiSelect campo={campo} valor={valor} onChange={onChange} />;
@@ -255,6 +314,7 @@ export default function CampoInformeImagenologia({ campo, valor, onChange }) {
     case 'checklist': return <Checklist campo={campo} valor={valor} onChange={onChange} />;
     case 'table': return <Tabla campo={campo} valor={valor} onChange={onChange} />;
     case 'group': return <Grupo campo={campo} valor={valor} onChange={onChange} />;
+    case 'image': return <Imagen campo={campo} valor={valor} onChange={onChange} />;
     default: return <ControlSimple campo={campo} valor={valor} onChange={onChange} />;
   }
 }

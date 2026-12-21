@@ -12,7 +12,7 @@
  */
 
 const IMG_CAMPOS_TIPOS_SIMPLES = ['text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox'];
-const IMG_CAMPOS_TIPOS_COMPLEJOS = ['multiselect', 'sentence', 'checklist', 'table', 'group'];
+const IMG_CAMPOS_TIPOS_COMPLEJOS = ['multiselect', 'sentence', 'checklist', 'table', 'group', 'image'];
 const IMG_CAMPOS_TIPOS_COLUMNA = ['text', 'number', 'select'];
 const IMG_CAMPOS_TIPOS_SLOT = ['text', 'number', 'select', 'date'];
 const IMG_CAMPOS_ANCHOS = ['sixth', 'quarter', 'third', 'half', 'full'];
@@ -23,7 +23,7 @@ function img_campos_tipos_validos(): array {
 
 /** Tipos cuyo valor NO es un string plano (el PDF los pinta con su propio render). */
 function img_campos_es_complejo_pdf(string $tipo): bool {
-    return in_array(strtolower(trim($tipo)), ['date', 'multiselect', 'sentence', 'checklist', 'table', 'group'], true);
+    return in_array(strtolower(trim($tipo)), ['date', 'multiselect', 'sentence', 'checklist', 'table', 'group', 'image'], true);
 }
 
 function img_campos_slug_id($v): string {
@@ -154,6 +154,15 @@ function img_campos_config_tipo(array $c, string $tipo): array {
         $extra['titulos'] = img_campos_lista_opciones($c['titulos'] ?? [], 50);
         $extra['item_label'] = img_campos_texto_corto($c['item_label'] ?? '');
     }
+    if ($tipo === 'image') {
+        $extra['asset_id'] = max(0, (int)($c['asset_id'] ?? 0));
+        $extra['ancho_mm'] = max(30, min(190, (int)($c['ancho_mm'] ?? 90)));
+        $al = (string)($c['alineacion'] ?? 'center');
+        $extra['alineacion'] = in_array($al, ['left', 'center', 'right'], true) ? $al : 'center';
+        $extra['leyenda'] = img_campos_texto_corto($c['leyenda'] ?? '');
+        $extra['marcas_editables'] = (bool)($c['marcas_editables'] ?? false);
+        $extra['imprimir_sin_marcas'] = array_key_exists('imprimir_sin_marcas', $c) ? (bool)$c['imprimir_sin_marcas'] : true;
+    }
     $comp = $c['computed'] ?? null;
     if (is_array($comp) && ($comp['tipo'] ?? '') === 'edad_gestacional' && in_array($tipo, ['text', 'number'], true)) {
         $ref = function ($v): string {
@@ -176,6 +185,7 @@ function img_campos_tiene_contenido_estructural(array $campo): bool {
         'checklist' => !empty($campo['items']),
         'table' => !empty($campo['columns']) && !empty($campo['rows']),
         'group' => !empty($campo['campos']),
+        'image' => (int)($campo['asset_id'] ?? 0) > 0,
         default => true,
     };
 }
@@ -286,6 +296,10 @@ function img_campos_texto_legible(array $campo, $raw): string {
         }
         return implode("\n", $out);
     }
+    if ($tipo === 'image') {
+        require_once __DIR__ . '/ImagenologiaAssetsModule.php';
+        return img_assets_texto($campo, $raw);
+    }
     if ($tipo === 'checkbox') {
         return in_array(strtolower(trim((string)$raw)), ['1', 'true', 'si', 's', 'x', 'checked', 'marcado'], true) ? 'Sí' : '';
     }
@@ -299,8 +313,13 @@ const IMG_CAMPOS_TD = 'border:1px solid #cbd5e1;padding:3px 5px;font-size:9px;ve
  * HTML del contenido de un campo complejo (sin la etiqueta). '' si no hay nada que imprimir.
  * Las filas no se parten entre páginas y el encabezado se repite (thead).
  */
-function img_campos_html(array $campo, $raw): string {
+function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
     $tipo = strtolower(trim((string)($campo['type'] ?? '')));
+    if ($tipo === 'image') {
+        // La imagen de la plantilla se imprime aunque el médico no haya puesto marcas.
+        require_once __DIR__ . '/ImagenologiaAssetsModule.php';
+        return img_assets_html($campo, $raw, $db);
+    }
     if (img_campos_vacio($raw)) return '';
 
     if ($tipo === 'date') {

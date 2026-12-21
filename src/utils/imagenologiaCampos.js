@@ -14,12 +14,12 @@
  */
 
 export const TIPOS_SIMPLES = ['text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox'];
-export const TIPOS_COMPLEJOS = ['multiselect', 'sentence', 'checklist', 'table', 'group'];
+export const TIPOS_COMPLEJOS = ['multiselect', 'sentence', 'checklist', 'table', 'group', 'image'];
 export const TIPOS_CAMPO = [...TIPOS_SIMPLES, ...TIPOS_COMPLEJOS];
 export const TIPOS_CON_OPCIONES = ['select', 'radio', 'multiselect'];
 export const TIPOS_HIJO_GRUPO = ['text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox'];
 /** Tipos que pinta CampoInformeImagenologia (el resto lo sigue pintando el modal como antes). */
-export const TIPOS_CON_COMPONENTE = ['select', 'radio', 'date', 'multiselect', 'sentence', 'checklist', 'table', 'group'];
+export const TIPOS_CON_COMPONENTE = ['select', 'radio', 'date', 'multiselect', 'sentence', 'checklist', 'table', 'group', 'image'];
 export const TIPOS_COLUMNA = ['text', 'number', 'select'];
 export const TIPOS_SLOT = ['text', 'number', 'select', 'date'];
 
@@ -276,6 +276,12 @@ export function textoLegibleCampo(campo, valor) {
       return partes.length ? `${titulo}: ${partes.join('; ')}` : '';
     }).filter(Boolean).join('\n');
   }
+  if (tipo === 'image') {
+    const v = parseJson(valor, {});
+    const marcas = Array.isArray(v?.marcas) ? v.marcas : [];
+    const txt = marcas.map((m) => `${m.t || ''}${m.n ? ` – ${m.n}` : ''}`).filter(Boolean).join('; ');
+    return txt ? `Marcas: ${txt}` : '';
+  }
   return String(valor);
 }
 
@@ -413,6 +419,14 @@ export function campoParaEstructura(c, normalizarAncho = (w) => w) {
     out.max = Math.max(out.min, Number(c.max) || 0) || 12;
     out.titulos = Array.isArray(c.titulos) ? c.titulos : [];
     out.item_label = String(c.item_label || '');
+  }
+  if (tipo === 'image') {
+    out.asset_id = Math.max(0, Number(c.asset_id) || 0);
+    out.ancho_mm = Math.min(190, Math.max(30, Number(c.ancho_mm) || 90));
+    out.alineacion = ['left', 'center', 'right'].includes(c.alineacion) ? c.alineacion : 'center';
+    out.leyenda = String(c.leyenda || '');
+    out.marcas_editables = Boolean(c.marcas_editables);
+    out.imprimir_sin_marcas = c.imprimir_sin_marcas !== false;
   }
   if (c.computed && typeof c.computed === 'object' && c.computed.tipo) out.computed = c.computed;
   return out;

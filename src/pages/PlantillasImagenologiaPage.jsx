@@ -85,6 +85,7 @@ function vistaPreviaBloque(c) {
     case "sentence": return (c.template || "Frase sin definir").replace(/\{\{\s*[a-z0-9_]+\s*\}\}/gi, "[___]");
     case "checklist": return `Checklist: ${n(c.items)} estructura(s) × ${(c.options || []).join(" / ")}`;
     case "table": return `Tabla: ${n(c.rows)} fila(s) × ${n(c.columns)} columna(s)`;
+    case "image": return c.asset_id ? `🖼 Imagen de la plantilla${c.marcas_editables ? " (con marcas que coloca el médico)" : ""}` : "🖼 Imagen: falta subir el archivo";
     case "group": return `Grupo repetible${n(c.titulos) ? ` (${c.titulos.join(" / ")})` : ""}: ${n(c.campos)} campo(s) por elemento`;
     default: return "";
   }
@@ -442,6 +443,7 @@ export default function PlantillasImagenologiaPage() {
     if (tipo === "checklist") return { ...base, width: "full", options: ["Normal", "Anormal", "No visible"], items: [], default: "", comentario: false };
     if (tipo === "table") return { ...base, width: "full", row_header: "", columns: [], rows: [] };
     if (tipo === "group") return { ...base, width: "full", campos: [], titulos: [], min: 0, max: 12, item_label: "" };
+    if (tipo === "image") return { ...base, width: "full", asset_id: 0, ancho_mm: 90, alineacion: "center", leyenda: "", marcas_editables: false, imprimir_sin_marcas: true };
     return base;
   };
 
@@ -908,6 +910,7 @@ export default function PlantillasImagenologiaPage() {
                                       <option value="checklist">Checklist Normal / Anormal</option>
                                       <option value="table">Tabla</option>
                                       <option value="group">Grupo repetible</option>
+                                      <option value="image">Imagen / diagrama</option>
                                     </optgroup>
                                   </select>
                                 </div>
@@ -972,7 +975,7 @@ export default function PlantillasImagenologiaPage() {
                                 />
 
                                 {/* Texto base automatico */}
-                                {!["sentence", "checklist", "table", "group"].includes(campo.type) ? (<>
+                                {!["sentence", "checklist", "table", "group", "image"].includes(campo.type) ? (<>
                                 <div className="col-span-12 sm:col-span-11">
                                   <label className="block text-xs font-semibold text-slate-500 mb-1">
                                     Texto base automatico

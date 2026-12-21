@@ -22,3 +22,23 @@ CREATE TABLE IF NOT EXISTS imagenologia_biblioteca_secciones (
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY idx_activa_nombre (es_activa, nombre)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ============================================================================
+-- Fase 2 · imágenes de contenido de las plantillas (diagramas, esquemas, ruedas)
+-- NO son logos. api_imagenologia_assets.php crea la tabla sola si no existe.
+-- Los archivos van a uploads/imagenologia_plantillas/ de cada instalación;
+-- aquí solo se guarda el NOMBRE del archivo (ruta relativa).
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS imagenologia_plantilla_assets (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  nombre VARCHAR(150) NOT NULL,
+  archivo_path VARCHAR(255) NOT NULL,
+  mime_type VARCHAR(64) NOT NULL,
+  ancho_px INT NULL,
+  alto_px INT NULL,
+  tamano_bytes INT NULL,
+  es_activo TINYINT(1) NOT NULL DEFAULT 1,
+  created_by INT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_activo (es_activo)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -43,6 +43,7 @@ require_once $root . '/modules/FusionPaquetesModule.php';
 require_once $root . '/modules/TarifaUsoModule.php';
 require_once $root . '/modules/PaqueteComercialModule.php';
 require_once $root . '/modules/ImagenologiaCamposModule.php';
+require_once $root . '/modules/ImagenologiaAssetsModule.php';
 
 function licFila(array $extra = []): array {
     return $extra + ['activa' => 1, 'proximo_vencimiento' => '2026-12-31', 'dias_aviso' => 10, 'dias_gracia' => 5, 'prorroga_hasta' => null];
@@ -4081,6 +4082,71 @@ prueba('imagenología v2 (BD): la biblioteca guarda una sección, la lista y la 
         ejecutarApi('api_imagenologia_biblioteca.php', 'GET', 'id=' . $id);
     } finally {
         $mysqli->query('DELETE FROM imagenologia_biblioteca_secciones WHERE id = ' . $id . " AND nombre LIKE '%" . $mysqli->real_escape_string($marcador) . "%'");
+    }
+}, true);
+
+
+
+prueba('imagenología v2 fase 2: el campo imagen normaliza su config y solo se guarda si tiene archivo', function () {
+    $x = img_campos_config_tipo(['asset_id' => '7', 'ancho_mm' => 999, 'alineacion' => 'raro', 'leyenda' => ' Rueda ', 'marcas_editables' => 1], 'image');
+    iguales(7, $x['asset_id']);
+    iguales(190, $x['ancho_mm'], 'ancho máximo de la hoja');
+    iguales('center', $x['alineacion']);
+    iguales('Rueda', $x['leyenda']);
+    iguales(true, $x['imprimir_sin_marcas']);
+    verdadero(!img_campos_tiene_contenido_estructural(['type' => 'image', 'asset_id' => 0]), 'sin archivo no se guarda');
+    verdadero(img_campos_es_complejo_pdf('image'));
+});
+
+prueba('imagenología v2 fase 2: las marcas se limpian (rango 0-1, texto corto, máximo 30) y se dibujan sin tocar el original', function () {
+    $m = img_assets_marcas(json_encode(['marcas' => [
+        ['x' => 2, 'y' => -1, 't' => '12345', 'n' => 'Lesión'],
+        ['x' => 'no', 'y' => 0.5],
+        ['x' => 0.5, 'y' => 0.5],
+    ]]));
+    iguales(2, count($m));
+    iguales([1.0, 0.0, '1234'], [$m[0]['x'], $m[0]['y'], $m[0]['t']]);
+    iguales('2', $m[1]['t'], 'sin texto se numera por posición');
+    iguales(30, count(img_assets_marcas(json_encode(['marcas' => array_fill(0, 50, ['x' => 0.1, 'y' => 0.1])]))));
+    $tmp = tempnam(sys_get_temp_dir(), 'im') . '.jpg';
+    $im = imagecreatetruecolor(200, 100);
+    imagefill($im, 0, 0, imagecolorallocate($im, 255, 255, 255));
+    imagejpeg($im, $tmp);
+    $antes = md5_file($tmp);
+    $bytes = img_assets_con_marcas($tmp, [['x' => 0.5, 'y' => 0.5, 't' => '1', 'n' => '']]);
+    verdadero($bytes !== null && substr($bytes, 0, 2) === "\xFF\xD8", 'devuelve un JPEG');
+    iguales($antes, md5_file($tmp), 'el archivo original no cambia');
+    @unlink($tmp);
+    iguales('Marcas: 1 – Lesión; 2', img_assets_texto([], json_encode(['marcas' => [['x' => 0.1, 'y' => 0.1, 't' => '1', 'n' => 'Lesión'], ['x' => 0.2, 'y' => 0.2, 't' => '2']]])));
+});
+
+prueba('imagenología v2 fase 2 (BD): se sube una imagen grande, se reduce, se imprime con marcas y las rutas no escapan de la carpeta', function () {
+    global $mysqli, $marcador;
+    img_assets_asegurar_tabla($mysqli);
+    $tmp = tempnam(sys_get_temp_dir(), 'im');
+    $im = imagecreatetruecolor(3000, 2000);
+    imagefill($im, 0, 0, imagecolorallocate($im, 200, 220, 240));
+    imagepng($im, $tmp);
+    $r = img_assets_guardar($mysqli, ['error' => UPLOAD_ERR_OK, 'tmp_name' => $tmp, 'size' => filesize($tmp), 'name' => 'x.png'], $marcador . ' rueda', 0);
+    @unlink($tmp);
+    verdadero($r['ok'], 'no guardó: ' . json_encode($r));
+    $id = (int)$r['id'];
+    $fila = img_assets_fila($mysqli, $id);
+    $ruta = img_assets_ruta_absoluta($fila['archivo_path']);
+    try {
+        iguales(1400, $r['ancho'], 'se reduce al lado máximo');
+        verdadero(is_file($ruta) && strpos($fila['archivo_path'], '/') === false, 'ruta relativa y archivo presente');
+        $html = img_campos_html(['type' => 'image', 'asset_id' => $id, 'marcas_editables' => true, 'ancho_mm' => 80, 'leyenda' => 'Rueda <x>'], json_encode(['marcas' => [['x' => 0.5, 'y' => 0.5, 't' => '1', 'n' => 'Lesión <b>']]]), $mysqli);
+        verdadero(strpos($html, 'data:image/jpeg;base64,') !== false && strpos($html, 'width:80mm') !== false);
+        verdadero(strpos($html, 'Lesión <b>') === false && strpos($html, 'Lesión &lt;b&gt;') !== false && strpos($html, 'Rueda &lt;x&gt;') !== false, 'leyenda y notas escapadas');
+        iguales('', img_campos_html(['type' => 'image', 'asset_id' => $id, 'marcas_editables' => true, 'imprimir_sin_marcas' => false], '', $mysqli), 'sin marcas y con "no imprimir sin marcas" no sale');
+        iguales('', img_campos_html(['type' => 'image', 'asset_id' => 999999999], '', $mysqli), 'imagen inexistente: no rompe el PDF');
+        iguales('', img_assets_ruta_absoluta('../config.php'), 'no se puede salir de la carpeta');
+        $mal = img_assets_guardar($mysqli, ['error' => UPLOAD_ERR_OK, 'tmp_name' => __FILE__, 'size' => 10, 'name' => 'a.php'], 'x', 0);
+        verdadero(!$mal['ok'], 'un archivo que no es imagen se rechaza');
+    } finally {
+        @unlink($ruta);
+        $mysqli->query('DELETE FROM imagenologia_plantilla_assets WHERE id = ' . $id . " AND nombre LIKE '%" . $mysqli->real_escape_string($marcador) . "%'");
     }
 }, true);
 

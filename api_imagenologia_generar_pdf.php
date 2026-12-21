@@ -882,11 +882,11 @@ if (!empty($plantillaSections)) {
             if ($runPdf['complejo']) {
                 // Campos v2 (frase, checklist, tabla, grupo, selección múltiple, fecha)
                 $campoV2 = (array)$runPdf['campos'][0];
-                $htmlV2 = img_campos_html($campoV2, $sectionContenidoBase[(string)($campoV2['id'] ?? '')] ?? '');
+                $htmlV2 = img_campos_html($campoV2, $sectionContenidoBase[(string)($campoV2['id'] ?? '')] ?? '', $mysqli);
                 if ($htmlV2 !== '') {
                     $labelV2 = trim((string)($campoV2['label'] ?? ''));
                     $html .= '<div class="field-row">';
-                    if ($labelV2 !== '' && ($campoV2['type'] ?? '') !== 'sentence') {
+                    if ($labelV2 !== '' && !in_array(($campoV2['type'] ?? ''), ['sentence', 'image'], true)) {
                         $html .= '<span class="field-name">' . htmlspecialchars($labelV2) . '</span>';
                     }
                     $html .= $htmlV2 . '</div>';

@@ -127,3 +127,10 @@ test("al enviar la estructura se conserva la config de cada tipo y se descartan 
   assert.equal(chk.default, "");
   assert.equal(campoParaEstructura({ id: "z", label: "Z", type: "inventado" }).type, "textarea");
 });
+
+test("imagen: texto legible de las marcas y config normalizada", () => {
+  assert.equal(textoLegibleCampo({ type: "image" }, '{"marcas":[{"x":0.1,"y":0.2,"t":"1","n":"Lesión"},{"x":0.3,"y":0.3,"t":"2"}]}'), "Marcas: 1 – Lesión; 2");
+  assert.equal(textoLegibleCampo({ type: "image" }, ""), "");
+  const c = campoParaEstructura({ id: "r", label: "R", type: "image", asset_id: "5", ancho_mm: 500, alineacion: "x", marcas_editables: 1 });
+  assert.deepEqual([c.asset_id, c.ancho_mm, c.alineacion, c.marcas_editables, c.imprimir_sin_marcas], [5, 190, "center", true, true]);
+});
