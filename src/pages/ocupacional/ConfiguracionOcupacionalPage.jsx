@@ -78,6 +78,23 @@ export default function ConfiguracionOcupacionalPage() {
       </section>
 
       <section className="rounded border border-slate-200 bg-white p-4">
+        <h2 className="text-base font-semibold text-slate-900">Vigencia y avisos</h2>
+        <p className="mb-3 text-xs text-slate-500">Una evaluación vence a los N meses de su fecha. El sistema lista a quienes están por vencer o vencidos para avisar por WhatsApp.</p>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <label className="text-sm">Vigencia de la evaluación (meses)
+            <input type="number" min="1" max="60" className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5" value={cfg.vigencia_meses ?? "12"} onChange={(e) => setCfg((p) => ({ ...p, vigencia_meses: e.target.value }))} />
+          </label>
+          <label className="text-sm">Avisar cuando falten (días)
+            <input type="number" min="1" max="180" className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5" value={cfg.aviso_dias_antes ?? "30"} onChange={(e) => setCfg((p) => ({ ...p, aviso_dias_antes: e.target.value }))} />
+          </label>
+        </div>
+        <label className="mt-3 block text-sm">Mensaje de WhatsApp (opcional, máx. 250 caracteres)
+          <textarea rows={3} maxLength={250} className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-xs" placeholder="Estimado(a) {contacto}: la evaluación ocupacional de {trabajador} ({tipo}) {estado_texto} el {fecha}. Para programar su reevaluación comuníquese con {clinica}." value={cfg.aviso_plantilla ?? ""} onChange={(e) => setCfg((p) => ({ ...p, aviso_plantilla: e.target.value }))} />
+          <span className="text-[11px] text-slate-500">Variables: {"{contacto} {trabajador} {empresa} {tipo} {estado_texto} {fecha} {dias} {clinica}"}. Vacío = mensaje por defecto.</span>
+        </label>
+      </section>
+
+      <section className="rounded border border-slate-200 bg-white p-4">
         <h2 className="text-base font-semibold text-slate-900">Trabajadores</h2>
         <p className="mb-3 text-xs text-slate-500">Dónde se guarda la identidad de los trabajadores.</p>
         <label className="flex items-start gap-2 text-sm">

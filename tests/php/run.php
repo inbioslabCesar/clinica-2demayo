@@ -46,6 +46,7 @@ require_once $root . '/modules/ImagenologiaCamposModule.php';
 require_once $root . '/modules/ImagenologiaAssetsModule.php';
 require_once $root . '/modules/ImagenologiaEncabezadoModule.php';
 require_once $root . '/modules/OcupacionalReglaAptitud.php';
+require_once $root . '/modules/OcupacionalVigencia.php';
 
 function licFila(array $extra = []): array {
     return $extra + ['activa' => 1, 'proximo_vencimiento' => '2026-12-31', 'dias_aviso' => 10, 'dias_gracia' => 5, 'prorroga_hasta' => null];
@@ -4419,6 +4420,31 @@ prueba('ocupacional: el estado sugerido de la orden usa los exámenes obligatori
     iguales('emitida', OcupacionalReglaAptitud::estadoOrdenSugerido([['estado_ejecucion' => 'pendiente', 'obligatorio' => 0]]), 'si ninguno es obligatorio se exige todo');
 });
 
+prueba('ocupacional: la vigencia suma meses sin pasarse del fin de mes, clasifica por días y arma el enlace de WhatsApp', function () {
+    iguales('2027-12-22', OcupacionalVigencia::fechaVencimiento('2026-12-22', 12));
+    iguales('2027-02-28', OcupacionalVigencia::fechaVencimiento('2026-08-31', 6), 'fin de mes');
+    iguales('2028-02-28', OcupacionalVigencia::fechaVencimiento('2027-02-28', 12));
+    iguales('', OcupacionalVigencia::fechaVencimiento('no-es-fecha', 12));
+    iguales(10, OcupacionalVigencia::diasRestantes('2027-01-01', '2026-12-22'));
+    iguales(-3, OcupacionalVigencia::diasRestantes('2026-12-19', '2026-12-22'));
+    iguales('vencido', OcupacionalVigencia::clasificar(-1, 30));
+    iguales('por_vencer', OcupacionalVigencia::clasificar(0, 30));
+    iguales('por_vencer', OcupacionalVigencia::clasificar(30, 30));
+    iguales('vigente', OcupacionalVigencia::clasificar(31, 30));
+    iguales(12, OcupacionalVigencia::normalizarMeses('abc'));
+    iguales(6, OcupacionalVigencia::normalizarMeses('6'));
+    iguales(30, OcupacionalVigencia::normalizarDiasAviso(0));
+    iguales('51987654321', OcupacionalVigencia::normalizarTelefono('987 654 321'));
+    iguales('51987654321', OcupacionalVigencia::normalizarTelefono('+51 987-654-321'));
+    iguales('', OcupacionalVigencia::normalizarTelefono('12345'));
+    iguales('51999111222', OcupacionalVigencia::primerTelefono(['', '123', '999 111 222']));
+    iguales('https://wa.me/51987654321?text=Hola%20mundo', OcupacionalVigencia::urlWhatsapp('987654321', 'Hola mundo'));
+    iguales('', OcupacionalVigencia::urlWhatsapp('', 'x'));
+    $txt = OcupacionalVigencia::renderPlantilla('', ['contacto' => 'Ana', 'trabajador' => 'Juan Pérez', 'tipo' => 'Periódico', 'estado_texto' => 'vence', 'fecha' => '22/12/2027', 'clinica' => 'Clínica X']);
+    verdadero(strpos($txt, 'Juan Pérez') !== false && strpos($txt, 'vence el 22/12/2027') !== false && strpos($txt, 'Clínica X') !== false, $txt);
+    iguales('Hola Ana', OcupacionalVigencia::renderPlantilla('Hola {contacto}{otra}', ['contacto' => 'Ana']));
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));
@@ -4722,6 +4748,72 @@ prueba('ocupacional (BD): trabajadores aislados: el trabajador nuevo no crea pac
         } else {
             $setAislados($original);
         }
+        $limpiar();
+    }
+}, true);
+
+
+prueba('ocupacional (BD): vigencias: lista por vencer y vencidos, excluye retiro y reevaluaciones en curso, arma el WhatsApp y registra el aviso', function () {
+    global $mysqli;
+    $a = $mysqli->query("SHOW TABLES LIKE 'ocupacional_avisos'");
+    $b = $mysqli->query("SHOW COLUMNS FROM pacientes_ocupacionales LIKE 'nombres'");
+    if (!$a || $a->num_rows === 0 || !$b || $b->num_rows === 0) {
+        return; // migraciones sql/2026-12-24 y 2026-12-25 no aplicadas en esta base
+    }
+    $E = 980031; $T1 = 980031; $T2 = 980032; $T3 = 980033; $T4 = 980034; $TP = 980031; $TR = 980032; $P = 980031;
+    $ids = [980031, 980032, 980033, 980034, 980035];
+    $limpiar = function () use ($mysqli, $E, $TP, $TR, $P, $ids) {
+        $lista = implode(',', $ids);
+        $mysqli->query("DELETE FROM ocupacional_avisos WHERE empresa_id = $E");
+        $mysqli->query("DELETE FROM ocupacional_ordenes WHERE id IN ($lista)");
+        $mysqli->query("DELETE FROM pacientes_ocupacionales WHERE empresa_id = $E");
+        $mysqli->query("DELETE FROM ocupacional_protocolos_empresa WHERE id = $P");
+        $mysqli->query("DELETE FROM ocupacional_tipos_evaluacion WHERE id IN ($TP, $TR)");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE id = $E");
+    };
+    $limpiar();
+    $f = fn(string $mod) => date('Y-m-d', strtotime($mod));
+    try {
+        $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc, telefono_1, contacto_1) VALUES ($E, 'phptest vigencias', '20980031001', '987 654 321', 'Carla')");
+        $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TP, 'PHPV', 'Periodico phptest'), ($TR, 'RETX', 'Retiro phptest')");
+        $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
+        foreach ([[$T1, 'Ana', 'Por Vencer'], [$T2, 'Beto', 'Vencido'], [$T3, 'Carlos', 'Reevaluando'], [$T4, 'Dora', 'Retiro']] as [$tid, $n, $ap]) {
+            $mysqli->query("INSERT INTO pacientes_ocupacionales (id, empresa_id, external_patient_id, nombres, apellidos, sexo, fecha_nacimiento, documento_numero, fecha_ingreso, puesto_trabajo) VALUES ($tid, $E, NULL, '$n', '$ap', 'M', '1990-01-01', '9803$tid', CURDATE(), 'x')");
+        }
+        $ins = fn($id, $trab, $tipo, $fecha, $estado = 'cerrada') => $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, certificado_fecha_evaluacion, estado, aptitud_final) VALUES ($id, 'PHPV-$id', $E, $trab, $P, $tipo, '$fecha', '$fecha', '$estado', " . ($estado === 'cerrada' ? "'APTO'" : 'NULL') . ')');
+        $ins(980031, $T1, $TP, $f('-12 months +10 days'));            // vence en 10 dias
+        $ins(980032, $T2, $TP, $f('-13 months'));                      // vencido
+        $ins(980033, $T3, $TP, $f('-13 months'));                      // vencido, pero ya tiene una reevaluacion en curso
+        $ins(980034, $T3, $TP, $f('-1 day'), 'emitida');
+        $ins(980035, $T4, $TR, $f('-13 months'));                      // retiro: no aplica
+
+        $r = ejecutarApi('api_ocupacional_vigencias.php', 'GET', "empresa_id=$E&estado=alerta");
+        verdadero(!empty($r['success']), json_encode($r));
+        $porNombre = [];
+        foreach ($r['data'] as $d) {
+            $porNombre[$d['trabajador']] = $d;
+        }
+        $nombres = array_keys($porNombre);
+        sort($nombres);
+        iguales(['Ana Por Vencer', 'Beto Vencido'], $nombres, 'solo por vencer y vencido; sin retiro ni reevaluacion en curso');
+        iguales('por_vencer', $porNombre['Ana Por Vencer']['estado']);
+        iguales(10, $porNombre['Ana Por Vencer']['dias_restantes']);
+        iguales('vencido', $porNombre['Beto Vencido']['estado']);
+        iguales('51987654321', $porNombre['Ana Por Vencer']['telefono_destino']);
+        verdadero(strpos($porNombre['Ana Por Vencer']['url_whatsapp'], 'https://wa.me/51987654321?text=') === 0);
+        verdadero(strpos($porNombre['Ana Por Vencer']['mensaje'], 'Carla') !== false && strpos($porNombre['Ana Por Vencer']['mensaje'], 'vence el') !== false, $porNombre['Ana Por Vencer']['mensaje']);
+        verdadero(strpos($porNombre['Beto Vencido']['mensaje'], 'venció el') !== false, $porNombre['Beto Vencido']['mensaje']);
+        iguales('', $porNombre['Ana Por Vencer']['ultimo_aviso']);
+
+        // Registrar el aviso y comprobar que aparece como ultimo aviso.
+        $w = ejecutarApi('api_ocupacional_vigencias.php', 'POST', json_encode(['accion' => 'registrar_aviso', 'orden_id' => 980031, 'destino' => '987654321', 'mensaje' => 'Hola']));
+        verdadero(!empty($w['success']), json_encode($w));
+        $r = ejecutarApi('api_ocupacional_vigencias.php', 'GET', "empresa_id=$E&estado=todos");
+        $ana = array_values(array_filter($r['data'], fn($d) => $d['orden_id'] === 980031))[0];
+        verdadero($ana['ultimo_aviso'] !== '', 'debe mostrar el ultimo aviso');
+        $mal = ejecutarApi('api_ocupacional_vigencias.php', 'POST', json_encode(['accion' => 'registrar_aviso', 'orden_id' => 980031, 'destino' => '123', 'mensaje' => 'Hola']));
+        verdadero(empty($mal['success']), 'un destino invalido no se registra');
+    } finally {
         $limpiar();
     }
 }, true);
