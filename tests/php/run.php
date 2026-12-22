@@ -4483,6 +4483,18 @@ prueba('imagenologia: una seccion puede imprimir sus frases en columnas o el tex
     iguales('texto_imagen', $norm[2]['disposicion'] ?? null);
 });
 
+prueba('imagenologia: una fecha puede admitir «No recuerda» (FUR); se conserva en la estructura y se imprime tal cual', function () {
+    $campo = img_campos_config_tipo(['permite_no_recuerda' => true], 'date');
+    iguales(true, $campo['permite_no_recuerda'] ?? null);
+    iguales([], img_campos_config_tipo([], 'date'), 'sin el ajuste no se agrega nada');
+    iguales([], img_campos_config_tipo(['permite_no_recuerda' => true], 'text'), 'solo aplica a fechas');
+    $norm = img_normalize_secciones([['id' => 's', 'nombre' => 'S', 'campos' => [['id' => 'fur', 'type' => 'date', 'label' => 'FUR', 'permite_no_recuerda' => true]]]]);
+    iguales(true, $norm[0]['campos'][0]['permite_no_recuerda'] ?? null);
+    $c = ['id' => 'fur', 'type' => 'date', 'label' => 'FUR', 'permite_no_recuerda' => true];
+    verdadero(strpos(img_campos_html($c, 'No recuerda', null), 'No recuerda') !== false, 'el PDF imprime «No recuerda»');
+    verdadero(strpos(img_campos_html($c, '2026-03-05', null), '05/03/2026') !== false, 'una fecha normal se sigue imprimiendo dd/mm/aaaa');
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));

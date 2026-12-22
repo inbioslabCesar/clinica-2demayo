@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { parseJson, instanciaVaciaGrupo } from '../../utils/imagenologiaCampos';
+import { parseJson, instanciaVaciaGrupo, NO_RECUERDA } from '../../utils/imagenologiaCampos';
 import { resolveAppUrl } from '../../utils/apiClient';
 
 const INPUT = 'w-full px-3 py-2 border rounded focus:ring-2 focus:ring-purple-500 outline-none';
@@ -42,6 +42,18 @@ export function ControlSimple({ campo, valor, onChange, compacto = false }) {
     );
   }
   if (tipo === 'date') {
+    if (campo.permite_no_recuerda) {
+      const noRecuerda = String(v || '').trim() === NO_RECUERDA;
+      return (
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <input type="date" value={noRecuerda ? '' : v} disabled={noRecuerda} onChange={(e) => onChange(e.target.value)} className={cls} />
+          <label className="inline-flex items-center gap-1 text-xs text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={noRecuerda} onChange={(e) => onChange(e.target.checked ? NO_RECUERDA : '')} />
+            No recuerda
+          </label>
+        </span>
+      );
+    }
     return <input type="date" value={v} onChange={(e) => onChange(e.target.value)} className={cls} />;
   }
   if (tipo === 'number') {

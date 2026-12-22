@@ -13,6 +13,7 @@
             "id": "fur",
             "label": "FUR",
             "type": "date",
+            "permite_no_recuerda": true,
             "width": "third",
             "valor_base": ""
           },

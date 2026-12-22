@@ -226,6 +226,9 @@ export function valorInicialCampo(campo) {
 
 // ── Texto legible ────────────────────────────────────────────────────────────
 
+/** Valor que se guarda (y se imprime) cuando el paciente no recuerda la fecha (p. ej. la FUR). */
+export const NO_RECUERDA = 'No recuerda';
+
 export function formatearFecha(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
   return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || '');
@@ -450,6 +453,7 @@ export function campoParaEstructura(c, normalizarAncho = (w) => w) {
     required: c.required,
   };
   if (TIPOS_CON_OPCIONES.includes(tipo)) out.options = Array.isArray(c.options) ? c.options : [];
+  if (tipo === 'date' && c.permite_no_recuerda) out.permite_no_recuerda = true;
   if (tipo === 'sentence') {
     out.template = String(c.template || '');
     out.slots = sincronizarSlots(out.template, c.slots);

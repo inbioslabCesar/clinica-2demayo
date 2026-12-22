@@ -417,6 +417,13 @@ export default function ConfigCampoPlantilla({ campo, onChange, fechas = [] }) {
         onTexto={(t) => onChange({ options: textoAOpciones(t) })}
       />
     );
+  } else if (tipo === 'date') {
+    contenido = (
+      <label className="flex items-center gap-2 text-xs text-slate-700">
+        <input type="checkbox" checked={Boolean(campo.permite_no_recuerda)} onChange={(e) => onChange({ permite_no_recuerda: e.target.checked })} />
+        Permitir «No recuerda» (para la FUR u otra fecha que la paciente pueda no recordar)
+      </label>
+    );
   } else if (tipo === 'sentence') contenido = <ConfigFrase campo={campo} onChange={onChange} />;
   else if (tipo === 'checklist') contenido = <ConfigChecklist campo={campo} onChange={onChange} />;
   else if (tipo === 'table') contenido = <ConfigTabla campo={campo} onChange={onChange} />;
