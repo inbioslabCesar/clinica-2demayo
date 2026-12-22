@@ -99,6 +99,11 @@ export default function ConfiguracionOcupacionalPage() {
       </section>
 
       <section className="rounded border border-slate-200 bg-white p-4">
+        <h2 className="text-base font-semibold text-slate-900">Documentos legales de apoyo</h2>
+        <p className="mb-3 text-xs text-slate-500">Declaración jurada y consentimiento, autorización de firma y huella, y exoneración de RX. Usan el nombre de la clínica y esta ciudad. Los textos legales deben ser validados por el médico o la administración.</p>
+        <label className="mb-4 block text-sm">Ciudad que se imprime junto a la fecha
+          <input className="mt-1 w-full max-w-xs rounded border border-slate-300 px-2 py-1.5" maxLength={60} placeholder="Ej.: Pucallpa" value={cfg.documentos_ciudad ?? ""} onChange={(e) => setCfg((p) => ({ ...p, documentos_ciudad: e.target.value }))} />
+        </label>
         <h2 className="text-base font-semibold text-slate-900">Trabajadores</h2>
         <p className="mb-3 text-xs text-slate-500">Dónde se guarda la identidad de los trabajadores.</p>
         <label className="flex items-start gap-2 text-sm">

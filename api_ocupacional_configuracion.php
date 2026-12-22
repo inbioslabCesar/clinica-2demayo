@@ -53,6 +53,8 @@ $claves = [
     'aviso_plantilla' => ['', fn($v) => mb_strlen($v, 'UTF-8') <= 250],
     // Certificado de retiro en el portal: por defecto SIN diagnosticos ni recomendaciones (datos clinicos).
     'portal_certificado_retiro_conclusiones' => ['0', fn($v) => in_array($v, ['0', '1'], true)],
+    // Ciudad que se imprime en los documentos legales de apoyo.
+    'documentos_ciudad' => ['', fn($v) => mb_strlen($v, 'UTF-8') <= 60],
     'trabajadores_aislados' => ['0', fn($v) => in_array($v, ['0', '1'], true)],
 ];
 

@@ -58,6 +58,7 @@ import { BASE_URL } from "../../config/config";
 import FormatoClinicoCampos from "../../components/ocupacional/FormatoClinicoCampos";
 import { clasificarTipoEvaluacion } from "../../utils/tipoEvaluacionOcupacional";
 import { ajustarImagenEnCaja } from "../../utils/imagenProporcional";
+import { DOCUMENTOS_LEGALES } from "../../utils/pdfDocumentosLegalesOcupacional";
 import { formatProfesionalName } from "../../utils/profesionalDisplay";
 
 const APTITUD_LABELS = {
@@ -2593,6 +2594,40 @@ export default function OrdenesOcupacionalesPage() {
     }
   };
 
+  const onImprimirDocumentoLegal = async (clave, ordenId) => {
+    setError("");
+    setMessage("");
+    try {
+      const det = await obtenerDetalleOrdenOcupacional(ordenId);
+      const [jsPDFModule, modulo, configuracionClinica] = await Promise.all([
+        import("jspdf"),
+        import("../../utils/pdfDocumentosLegalesOcupacional"),
+        fetchConfiguracionClinica(),
+      ]);
+      const logoUrl = resolveAssetUrl(configuracionClinica?.logo_ocupacional_url || configuracionClinica?.logo_url || "");
+      const logoRaw = logoUrl ? await loadImageAsDataUrl(logoUrl).catch(() => "") : "";
+      const logoDataUrl = logoRaw ? await cropImageWhitespaceDataUrl(logoRaw).catch(() => logoRaw) : "";
+      const doc = new jsPDFModule.default({ unit: "mm", format: "a4" });
+      const dibujar = {
+        consentimiento: modulo.dibujarDeclaracionConsentimientoPdf,
+        firma: modulo.dibujarAutorizacionFirmaPdf,
+        exoneracion_rx: modulo.dibujarExoneracionRxPdf,
+      }[clave];
+      dibujar(doc, {
+        orden: det,
+        clinica: { nombre: String(configuracionClinica?.nombre_clinica || "").trim(), ciudad: String(det.documentos_ciudad || "").trim() },
+        logoDataUrl,
+        formatoImagen: inferDataUrlImageFormat,
+      });
+      const info = DOCUMENTOS_LEGALES.find((d) => d.clave === clave);
+      const safeCode = String(det.codigo || `orden_${ordenId}`).replace(/[^A-Za-z0-9_-]/g, "_");
+      doc.save(`${info.archivo}_${safeCode}.pdf`);
+      setMessage(`${info.titulo} generada: ${safeCode}`);
+    } catch (err) {
+      setError(err.message || "No se pudo generar el documento");
+    }
+  };
+
   const onDescargarPdf = async (ordenId) => {
     setPdfId(Number(ordenId));
     setError("");
@@ -3576,6 +3611,15 @@ export default function OrdenesOcupacionalesPage() {
                 disabled={!selectedOrder || selectedOrder.estado === "anulada" || pdfId === selectedOrder.id}
                 onClick={() => onDescargarPdf(selectedOrder.id)}
               />
+              {DOCUMENTOS_LEGALES.map((docLegal) => (
+                <ActionIconButton
+                  key={docLegal.clave}
+                  icon={FiFileText}
+                  label={docLegal.titulo}
+                  disabled={!selectedOrder || selectedOrder.estado === "anulada"}
+                  onClick={() => onImprimirDocumentoLegal(docLegal.clave, selectedOrder.id)}
+                />
+              ))}
               <ActionIconButton
                 icon={FiPrinter}
                 label="Imprimir hoja de ruta"
