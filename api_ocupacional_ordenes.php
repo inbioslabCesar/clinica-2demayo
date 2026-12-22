@@ -700,12 +700,24 @@ function cargar_detalles_regla_orden($conn, $ordenId)
     return $rows ?: [];
 }
 
+/** Orden anterior a la activacion de la regla: se trata como «historico» (sin revision de pendientes). */
+function regla_orden_es_historica($conn, $ordenCreatedAt)
+{
+    if (!regla_aptitud_disponible_orden($conn)) {
+        return false;
+    }
+    $desde = trim((string)config_valor_orden($conn, 'regla_desde', ''));
+    return $desde !== '' && trim((string)$ordenCreatedAt) !== '' && strtotime((string)$ordenCreatedAt) < strtotime($desde);
+}
+
 function evaluar_regla_orden($conn, $ordenId, $ordenCreatedAt)
 {
-    return OcupacionalReglaAptitud::evaluar(
+    $res = OcupacionalReglaAptitud::evaluar(
         cargar_detalles_regla_orden($conn, $ordenId),
         regla_modo_orden($conn, $ordenCreatedAt)
     );
+    $res['historica'] = regla_orden_es_historica($conn, $ordenCreatedAt);
+    return $res;
 }
 
 function orden_created_at_regla($conn, $ordenId)

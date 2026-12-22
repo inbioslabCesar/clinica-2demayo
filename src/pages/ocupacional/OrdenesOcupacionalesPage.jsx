@@ -4100,6 +4100,11 @@ export default function OrdenesOcupacionalesPage() {
                       Aptitud bloqueada: la orden se encuentra anulada.
                     </p>
                   )}
+                  {detalleModalData.regla_aptitud?.historica ? (
+                    <p className="mb-3 rounded border border-slate-300 bg-slate-100 px-2 py-1.5 text-xs text-slate-700">
+                      Orden histórica: se creó antes de activar la regla de aptitud, por eso no se revisan los exámenes pendientes.
+                    </p>
+                  ) : null}
                   {detalleModalData.regla_aptitud && detalleModalData.regla_aptitud.modo !== "libre" ? (
                     <div className={`mb-3 rounded border px-2 py-1.5 text-xs ${detalleModalData.regla_aptitud.cumple ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-300 bg-amber-50 text-amber-900"}`}>
                       <p className="font-semibold">

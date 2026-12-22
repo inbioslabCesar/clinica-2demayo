@@ -4433,6 +4433,93 @@ prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', func
 });
 
 
+prueba('ocupacional (BD): observar/resolver, regla de aptitud por modo, estados externos y orden histórica', function () {
+    global $mysqli;
+    $col = $mysqli->query("SHOW COLUMNS FROM ocupacional_orden_detalle LIKE 'obligatorio'");
+    $cfg = $mysqli->query("SHOW TABLES LIKE 'ocupacional_configuracion'");
+    if (!$col || $col->num_rows === 0 || !$cfg || $cfg->num_rows === 0) {
+        return; // migración sql/2026-12-23 no aplicada en esta base
+    }
+    $E = 980001; $T = 980001; $TIPO = 980001; $P = 980001; $O = 980001; $D1 = 980001; $D2 = 980002;
+    $limpiar = function () use ($mysqli, $E, $T, $TIPO, $P, $O) {
+        $mysqli->query("DELETE FROM ocupacional_detalle_externo WHERE orden_detalle_id IN (980001,980002)");
+        $mysqli->query("DELETE FROM ocupacional_orden_eventos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_detalle WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_ordenes WHERE id = $O");
+        $mysqli->query("DELETE FROM ocupacional_protocolos_empresa WHERE id = $P");
+        $mysqli->query("DELETE FROM ocupacional_tipos_evaluacion WHERE id = $TIPO");
+        $mysqli->query("DELETE FROM pacientes_ocupacionales WHERE id = $T");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE id = $E");
+    };
+    $limpiar();
+    $modoOriginal = $mysqli->query("SELECT valor FROM ocupacional_configuracion WHERE clave='regla_aptitud'")->fetch_row()[0] ?? 'aviso';
+    $desdeOriginal = $mysqli->query("SELECT valor FROM ocupacional_configuracion WHERE clave='regla_desde'")->fetch_row()[0] ?? '';
+    $setModo = fn($m) => $mysqli->query("INSERT INTO ocupacional_configuracion (clave, valor) VALUES ('regla_aptitud', '$m') ON DUPLICATE KEY UPDATE valor = '$m'");
+    $apt = fn(array $extra = []) => ejecutarApi('api_ocupacional_ordenes.php', 'POST', json_encode(array_merge(['accion' => 'guardar_aptitud_orden', 'id' => $O, 'aptitud_final' => 'APTO', 'certificado_fecha_evaluacion' => date('Y-m-d'), 'medico_responsable_id' => 1], $extra)));
+    $post = fn(array $p) => ejecutarApi('api_ocupacional_ordenes.php', 'POST', json_encode($p));
+    try {
+        $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc) VALUES ($E, 'phptest ocup', '20980001001')");
+        $mysqli->query("INSERT INTO pacientes_ocupacionales (id, empresa_id, external_patient_id, documento_numero, fecha_ingreso, puesto_trabajo) VALUES ($T, $E, 980001, '98000101', CURDATE(), 'x')");
+        $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPT', 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, estado, created_at) VALUES ($O, 'PHPT-1', $E, $T, $P, $TIPO, CURDATE(), 'emitida', NOW())");
+        $mysqli->query("INSERT INTO ocupacional_orden_detalle (id, orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto, obligatorio) VALUES ($D1, $O, 1, 1, 'A', 'Examen A', 10, 1), ($D2, $O, 1, 2, 'B', 'Examen B', 10, 0)");
+        $mysqli->query("UPDATE ocupacional_configuracion SET valor = DATE_SUB(NOW(), INTERVAL 1 DAY) WHERE clave = 'regla_desde'");
+
+        // «Observado» ya no es un dictamen.
+        $r = $apt(['aptitud_final' => 'OBSERVADO']);
+        iguales('USE_OBSERVAR_ORDEN', $r['codigo'] ?? '');
+
+        // aviso: pide motivo; con motivo pasa.
+        $setModo('aviso');
+        $r = $apt();
+        iguales('REQUIERE_MOTIVO', $r['codigo'] ?? '', json_encode($r));
+        // estricta: bloquea.
+        $setModo('estricta');
+        $r = $apt();
+        iguales('EXAMENES_PENDIENTES', $r['codigo'] ?? '', json_encode($r));
+        iguales(1, count($r['regla']['pendientes']), 'el examen opcional no cuenta');
+
+        // exonerar exige motivo escrito; con motivo resuelve el obligatorio.
+        $r = $post(['accion' => 'actualizar_detalle_orden', 'detalle_id' => $D1, 'estado_ejecucion' => 'exonerado', 'motivo' => 'corto']);
+        verdadero(empty($r['success']), 'motivo corto debe rechazarse');
+        $r = $post(['accion' => 'actualizar_detalle_orden', 'detalle_id' => $D1, 'estado_ejecucion' => 'exonerado', 'motivo' => 'Sin exposición al riesgo']);
+        verdadero(!empty($r['success']), json_encode($r));
+        iguales('completada', $mysqli->query("SELECT estado FROM ocupacional_ordenes WHERE id = $O")->fetch_row()[0]);
+
+        // observar → la orden queda observada, no admite dictamen y el avance de exámenes no la cambia.
+        $r = $post(['accion' => 'observar_orden', 'id' => $O, 'motivo' => 'Hallazgo por confirmar']);
+        iguales('observada', $r['data']['estado'] ?? '', json_encode($r));
+        $r = $apt();
+        iguales('ORDEN_OBSERVADA', $r['codigo'] ?? '');
+        $post(['accion' => 'actualizar_detalle_orden', 'detalle_id' => $D2, 'estado_ejecucion' => 'en_proceso']);
+        iguales('observada', $mysqli->query("SELECT estado FROM ocupacional_ordenes WHERE id = $O")->fetch_row()[0], 'sync no pisa observada');
+        $r = $post(['accion' => 'resolver_observacion', 'id' => $O, 'resultado' => 'favorable', 'observacion' => 'Confirmado sin hallazgo']);
+        iguales('completada', $r['data']['estado'] ?? '', json_encode($r));
+
+        // convalidado sin documento sigue pendiente; con documento se resuelve.
+        $post(['accion' => 'actualizar_detalle_orden', 'detalle_id' => $D1, 'estado_ejecucion' => 'convalidado', 'centro' => 'Hospital X', 'fecha_evento' => date('Y-m-d')]);
+        $r = $apt();
+        iguales('EXAMENES_PENDIENTES', $r['codigo'] ?? '', 'convalidado sin documento');
+        $mysqli->query("UPDATE ocupacional_detalle_externo SET documento_path = 'x.pdf', documento_nombre = 'x.pdf' WHERE orden_detalle_id = $D1");
+        $r = $apt();
+        verdadero(($r['codigo'] ?? '') !== 'EXAMENES_PENDIENTES', 'con documento ya no debe bloquear: ' . json_encode($r));
+
+        // orden anterior a la activación de la regla: histórica = libre.
+        $mysqli->query("UPDATE ocupacional_ordenes SET created_at = DATE_SUB(NOW(), INTERVAL 10 DAY) WHERE id = $O");
+        $mysqli->query("UPDATE ocupacional_orden_detalle SET estado_ejecucion = 'pendiente' WHERE id = $D1");
+        $r = $apt();
+        verdadero(($r['codigo'] ?? '') !== 'EXAMENES_PENDIENTES', 'histórica no debe bloquear: ' . json_encode($r));
+    } finally {
+        $setModo($modoOriginal);
+        if ($desdeOriginal !== '') {
+            $mysqli->query("UPDATE ocupacional_configuracion SET valor = '" . $mysqli->real_escape_string($desdeOriginal) . "' WHERE clave = 'regla_desde'");
+        }
+        $limpiar();
+    }
+}, true);
+
+
 if ($conBd) {
     ob_start();
     define('SKIP_PDO_INIT', true);
