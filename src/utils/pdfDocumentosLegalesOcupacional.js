@@ -31,11 +31,14 @@ function lineaFirmaHuella(L, doc, orden) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.text("FIRMA", MARGEN + 50, y + 5, { align: "center" });
-  doc.text(`NOMBRE: ${nombreDocumento(orden)}`, MARGEN + 50, y + 10, { align: "center", maxWidth: 80 });
-  doc.text(`DNI: ${texto(orden.documento_numero) || "________"}`, MARGEN + 50, y + 15, { align: "center" });
+  // El nombre puede ocupar varias lineas: el DNI va debajo de la ultima para que no se encimen.
+  const lineasNombre = doc.splitTextToSize(`NOMBRE: ${nombreDocumento(orden)}`, 90);
+  lineasNombre.forEach((linea, i) => doc.text(linea, MARGEN + 50, y + 10 + i * 4.4, { align: "center" }));
+  const yDni = y + 10 + lineasNombre.length * 4.4;
+  doc.text(`DNI: ${texto(orden.documento_numero) || "________"}`, MARGEN + 50, yDni, { align: "center" });
   doc.rect(MARGEN + 120, L.y + 2, 30, 32);
   doc.text("HUELLA", MARGEN + 135, L.y + 38, { align: "center" });
-  L.y += 46;
+  L.y = Math.max(L.y + 46, yDni + 6);
 }
 
 function cuerpo(L, doc, parrafos) {

@@ -68,3 +68,19 @@ test("los consentimientos de VIH y hCG usan el nombre de la clínica y no nombra
   assert.match(hcg.textos, /Clínica Santa Rosa/);
   assert.doesNotMatch(hcg.textos, /Fern[aá]ndez|Pucallpa/);
 });
+
+test("con un nombre muy largo el DNI queda debajo del nombre y no encima", () => {
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const llamadas = [];
+  const t = doc.text.bind(doc);
+  doc.text = (s, x, y, ...r) => { llamadas.push({ s: Array.isArray(s) ? s.join(" ") : String(s), y }); return t(s, x, y, ...r); };
+  dibujarDeclaracionConsentimientoPdf(doc, {
+    orden: { paciente_nombre_completo: "JEAN PIERRE ANTONY PORTUGUEZ BENANCIO DE LA CRUZ MONTENEGRO", documento_numero: "72447707", fecha_orden: "2026-12-12" },
+    clinica: { nombre: "Clínica X" },
+  });
+  const nombres = llamadas.filter((l) => /^(NOMBRE:|BENANCIO|MONTENEGRO|CRUZ|DE LA)/.test(l.s) || l.s.includes("PORTUGUEZ"));
+  const dni = llamadas.find((l) => l.s.startsWith("DNI:"));
+  assert.ok(nombres.length >= 2, "el nombre largo debe partirse en varias lineas");
+  const ultimaLineaNombre = Math.max(...nombres.map((l) => l.y));
+  assert.ok(dni.y > ultimaLineaNombre + 3, `DNI y=${dni.y} debe quedar debajo de la ultima linea del nombre y=${ultimaLineaNombre}`);
+});
