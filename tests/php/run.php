@@ -4403,6 +4403,8 @@ prueba('ocupacional: un examen «realizado» solo cuenta como resuelto si su res
     verdadero(OcupacionalReglaAptitud::esFinal(['estado_ejecucion' => 'realizado']), 'sin formato clínico no se descarta');
     foreach (['pendiente', 'en_proceso', 'observado', 'referido'] as $e) verdadero(!OcupacionalReglaAptitud::esFinal(['estado_ejecucion' => $e]), $e . ' no es final');
     foreach (['convalidado', 'exonerado', 'no_aplica'] as $e) verdadero(OcupacionalReglaAptitud::esFinal(['estado_ejecucion' => $e]), $e . ' es final');
+    verdadero(!OcupacionalReglaAptitud::esFinal(['estado_ejecucion' => 'convalidado', 'tiene_documento' => 0]), 'convalidado sin documento no es final');
+    verdadero(OcupacionalReglaAptitud::esFinal(['estado_ejecucion' => 'convalidado', 'tiene_documento' => 1]), 'convalidado con documento es final');
     verdadero(OcupacionalReglaAptitud::esObligatorio(['id' => 1]), 'instalaciones sin la columna: obligatorio como siempre');
     verdadero(!OcupacionalReglaAptitud::esObligatorio(['obligatorio' => 0]));
 });

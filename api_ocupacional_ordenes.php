@@ -679,11 +679,14 @@ function regla_modo_orden($conn, $ordenCreatedAt)
 function cargar_detalles_regla_orden($conn, $ordenId)
 {
     $colObligatorio = column_exists_orden($conn, 'ocupacional_orden_detalle', 'obligatorio') ? 'd.obligatorio' : '1';
+    $colTieneDocumento = table_exists_orden($conn, 'ocupacional_detalle_externo')
+        ? ', (CASE WHEN d.estado_ejecucion = "convalidado" THEN (CASE WHEN EXISTS (SELECT 1 FROM ocupacional_detalle_externo x WHERE x.orden_detalle_id = d.id AND COALESCE(x.documento_path, "") <> "") THEN 1 ELSE 0 END) ELSE NULL END) AS tiene_documento'
+        : '';
     $stmt = $conn->prepare('SELECT d.id, d.examen_descripcion, d.estado_ejecucion, ' . $colObligatorio . ' AS obligatorio,
                                    (CASE WHEN d.estado_ejecucion = "realizado"
                                          THEN (CASE WHEN EXISTS (SELECT 1 FROM ocupacional_resultados_clinicos rc
                                                                  WHERE rc.orden_detalle_id = d.id AND rc.estado = "finalizado") THEN 1 ELSE 0 END)
-                                         ELSE NULL END) AS resultado_finalizado
+                                         ELSE NULL END) AS resultado_finalizado' . $colTieneDocumento . '
                             FROM ocupacional_orden_detalle d
                             WHERE d.orden_id = ?
                             ORDER BY d.id');
@@ -2365,6 +2368,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     $triajeResumen = is_array($decodedTriaje) ? $decodedTriaje : [];
                 }
             }
+        }
+
+        if (table_exists_orden($mysqliOcup, 'ocupacional_detalle_externo') && !empty($detalles)) {
+            $externos = [];
+            $stmtExt = $mysqliOcup->prepare('SELECT x.orden_detalle_id, x.tipo, x.centro, x.fecha_evento, x.fecha_limite, x.motivo, x.documento_nombre, x.documento_bytes
+                                              FROM ocupacional_detalle_externo x INNER JOIN ocupacional_orden_detalle d ON d.id = x.orden_detalle_id WHERE d.orden_id = ?');
+            if ($stmtExt) {
+                $stmtExt->bind_param('i', $ordenId);
+                $stmtExt->execute();
+                $resExt = $stmtExt->get_result();
+                while ($x = $resExt->fetch_assoc()) {
+                    $externos[(int)$x['orden_detalle_id']] = [
+                        'tipo' => (string)$x['tipo'],
+                        'centro' => (string)$x['centro'],
+                        'fecha_evento' => (string)($x['fecha_evento'] ?? ''),
+                        'fecha_limite' => (string)($x['fecha_limite'] ?? ''),
+                        'motivo' => (string)$x['motivo'],
+                        'documento_nombre' => (string)($x['documento_nombre'] ?? ''),
+                        'tiene_documento' => trim((string)($x['documento_nombre'] ?? '')) !== '',
+                    ];
+                }
+                $stmtExt->close();
+            }
+            foreach ($detalles as &$detRef) {
+                $detRef['externo'] = $externos[$detRef['id']] ?? null;
+            }
+            unset($detRef);
         }
 
         $totalItems = count($detalles);

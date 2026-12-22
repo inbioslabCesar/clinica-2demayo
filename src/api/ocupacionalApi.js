@@ -1413,6 +1413,35 @@ export async function actualizarDetalleOrdenOcupacional({
   return payload.data;
 }
 
+export async function obtenerConfiguracionOcupacional() {
+  const response = await fetch(`${BASE_URL}api_ocupacional_configuracion.php`);
+  const payload = await parseJsonOrThrow(response);
+  return payload.data;
+}
+
+export async function guardarConfiguracionOcupacional(configuracion) {
+  const response = await fetch(`${BASE_URL}api_ocupacional_configuracion.php`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ configuracion }),
+  });
+  const payload = await parseJsonOrThrow(response);
+  return payload.data;
+}
+
+export async function subirDocumentoExamenExterno({ detalleId, archivo } = {}) {
+  const formData = new FormData();
+  formData.append("detalle_id", String(Number(detalleId)));
+  formData.append("archivo", archivo);
+  const response = await fetch(`${BASE_URL}api_ocupacional_documento_externo.php`, { method: "POST", body: formData });
+  const payload = await parseJsonOrThrow(response);
+  return payload.data;
+}
+
+export function urlDocumentoExamenExterno(detalleId) {
+  return `${BASE_URL}api_ocupacional_documento_externo.php?detalle_id=${Number(detalleId)}`;
+}
+
 export async function observarOrdenOcupacional({ id, motivo } = {}) {
   const response = await fetch(`${BASE_URL}api_ocupacional_ordenes.php`, {
     method: "POST",

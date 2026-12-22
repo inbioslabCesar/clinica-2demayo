@@ -48,6 +48,8 @@ import {
   cerrarOrdenOcupacional,
   guardarAptitudOrdenOcupacional,
   observarOrdenOcupacional,
+  subirDocumentoExamenExterno,
+  urlDocumentoExamenExterno,
   resolverObservacionOrdenOcupacional,
   registrarEmisionCertificadoOrdenOcupacional,
   registrarOrdenOcupacional,
@@ -1971,6 +1973,22 @@ export default function OrdenesOcupacionalesPage() {
     }
   };
 
+  const onSubirDocumentoExterno = async (detalleId, archivo) => {
+    if (!archivo) return;
+    setSavingDetalleId(Number(detalleId));
+    setDetalleModalError("");
+    try {
+      await subirDocumentoExamenExterno({ detalleId, archivo });
+      await recargarDetalleModal(detalleModalData.id);
+      await recargarListadoYResumen();
+      setMessage("Documento cargado");
+    } catch (err) {
+      setDetalleModalError(err.message || "No se pudo subir el documento");
+    } finally {
+      setSavingDetalleId(0);
+    }
+  };
+
   const onObservarOrden = async () => {
     if (!detalleModalData?.id) return;
     if (String(observarMotivo || "").trim().length < 10) {
@@ -3827,6 +3845,19 @@ export default function OrdenesOcupacionalesPage() {
                                         value={(detalleForms[it.id]?.estado === "convalidado" ? detalleForms[it.id]?.fechaEvento : detalleForms[it.id]?.fechaLimite) || ""}
                                         onChange={(e) => setDetalleForms((prev) => ({ ...prev, [it.id]: { ...(prev[it.id] || {}), [prev[it.id]?.estado === "convalidado" ? "fechaEvento" : "fechaLimite"]: e.target.value } }))}
                                       />
+                                    </label>
+                                  </div>
+                                ) : null}
+                                {["referido", "convalidado"].includes(it.estado_ejecucion) && it.externo ? (
+                                  <div className="mt-1 text-[11px]">
+                                    {it.externo.tiene_documento ? (
+                                      <a className="text-indigo-700 underline" href={urlDocumentoExamenExterno(it.id)} target="_blank" rel="noreferrer">Ver documento ({it.externo.documento_nombre})</a>
+                                    ) : (
+                                      <span className={it.estado_ejecucion === "convalidado" ? "font-semibold text-rose-700" : "text-slate-500"}>{it.estado_ejecucion === "convalidado" ? "Falta el documento del examen" : "Sin documento aun"}</span>
+                                    )}
+                                    <label className="ml-2 cursor-pointer text-cyan-700 underline">
+                                      {it.externo.tiene_documento ? "Reemplazar" : "Subir documento"}
+                                      <input type="file" accept="application/pdf,image/jpeg,image/png" className="hidden" onChange={(e) => { onSubirDocumentoExterno(it.id, e.target.files?.[0]); e.target.value = ""; }} />
                                     </label>
                                   </div>
                                 ) : null}

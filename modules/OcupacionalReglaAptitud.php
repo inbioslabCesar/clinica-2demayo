@@ -44,6 +44,10 @@ final class OcupacionalReglaAptitud
         if ($estado === 'realizado' && array_key_exists('resultado_finalizado', $detalle) && $detalle['resultado_finalizado'] !== null) {
             return (bool)$detalle['resultado_finalizado'];
         }
+        // Convalidado exige el documento del examen externo (sin dato = instalaciones sin esa columna, se acepta).
+        if ($estado === 'convalidado' && array_key_exists('tiene_documento', $detalle) && $detalle['tiene_documento'] !== null) {
+            return (bool)$detalle['tiene_documento'];
+        }
         return true;
     }
 
@@ -75,7 +79,7 @@ final class OcupacionalReglaAptitud
             $pendientes[] = [
                 'id' => (int)($d['id'] ?? 0),
                 'descripcion' => (string)($d['examen_descripcion'] ?? ''),
-                'estado' => (string)($d['estado_ejecucion'] ?? 'pendiente'),
+                'estado' => (string)($d['estado_ejecucion'] ?? 'pendiente') === 'convalidado' ? 'convalidado sin documento' : (string)($d['estado_ejecucion'] ?? 'pendiente'),
             ];
         }
         $hayPendientes = count($pendientes) > 0;
