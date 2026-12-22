@@ -694,6 +694,12 @@
           }
         ]
       }
-    ]
+    ],
+    "encabezado_pdf": {
+      "estilo": "dorcas",
+      "linea_superior": "Ultrasonido avanzado",
+      "titulo": "CHEQUEO GINECOLÓGICO INTEGRAL",
+      "logo_izq_archivo": "assets/logo_dorcas.png"
+    }
   }
 }

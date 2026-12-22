@@ -94,7 +94,8 @@
             "marcas_editables": true,
             "imprimir_sin_marcas": true
           }
-        ]
+        ],
+        "sin_titulo": true
       },
       {
         "id": "impresion",
@@ -122,6 +123,12 @@
           }
         ]
       }
-    ]
+    ],
+    "encabezado_pdf": {
+      "estilo": "dorcas",
+      "linea_superior": "",
+      "titulo": "REPORTE DE COLPOSCOPIA",
+      "logo_izq_archivo": "assets/logo_dorcas.png"
+    }
   }
 }

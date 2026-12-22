@@ -20,7 +20,7 @@ dinámicas (editables desde **Plantillas de imagenología**). Logo, cabecera, fi
 | `ecocardiografia.json` | Ecocardiografía fetal |
 | `neurosonografia.json` | Neurosonografía fetal |
 
-`assets/` contiene los dos diagramas (cortes del primer trimestre y rueda colposcópica); el cargador los sube a cada clínica.
+`assets/` contiene los dos diagramas (cortes del primer trimestre y rueda colposcópica) y los dos logos del encabezado; el cargador los sube a cada clínica (una sola vez por corrida).
 
 ## Cargarlas en una clínica
 
@@ -32,6 +32,14 @@ php scripts/cargar_plantillas_imagenologia.php plantillas/dorcas --actualizar  #
 
 Es idempotente, no borra ni desactiva nada, y los informes ya emitidos conservan su propia copia de la plantilla.
 Las plantillas quedan con fecha antigua a propósito para no convertirse en la predeterminada de todas las ecografías.
+
+## Encabezado «estilo Dorcas»
+Cada plantilla trae `encabezado_pdf`: logo Dorcas (con su texto) a la izquierda, la línea «Ultrasonido avanzado» y el título del
+estudio en MAYÚSCULAS dentro de un banner con barras azules. Los **7 estudios fetales** llevan además el logo **Medicina Fetal**
+arriba a la derecha (y el banner debajo del logo Dorcas); en los demás el banner ocupa ese lado derecho. Colposcopia no lleva
+la línea «Ultrasonido avanzado». Se edita desde el constructor («Encabezado del PDF»). Los logos (`assets/logo_*.png`) se
+extrajeron de los PDF originales; si el doctor tiene versiones de mejor calidad, se cambian desde el constructor.
+Las otras clínicas no tienen este bloque y conservan el encabezado del sistema.
 
 ## Fidelidad con el formato del doctor
 - **Los textos son los del PPTX/DOCX, tal cual**, incluida su ortografía; las notas legales son *notas fijas* (se imprimen

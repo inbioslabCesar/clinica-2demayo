@@ -44,6 +44,7 @@ require_once $root . '/modules/TarifaUsoModule.php';
 require_once $root . '/modules/PaqueteComercialModule.php';
 require_once $root . '/modules/ImagenologiaCamposModule.php';
 require_once $root . '/modules/ImagenologiaAssetsModule.php';
+require_once $root . '/modules/ImagenologiaEncabezadoModule.php';
 
 function licFila(array $extra = []): array {
     return $extra + ['activa' => 1, 'proximo_vencimiento' => '2026-12-31', 'dias_aviso' => 10, 'dias_gracia' => 5, 'prorroga_hasta' => null];
@@ -4241,6 +4242,58 @@ prueba('imagenología v2 (BD): una plantilla con campos nuevos no recibe el rell
 }, true);
 
 
+
+prueba('encabezado estilo Dorcas: solo se activa con estilo "dorcas", se limpia y no afecta a las demás plantillas', function () {
+    iguales(null, img_encabezado_normalizar(null));
+    iguales(null, img_encabezado_normalizar(['estilo' => 'sistema', 'titulo' => 'X']), 'otras clínicas/plantillas: sin cambios');
+    iguales(null, img_encabezado_normalizar('basura'));
+    $e = img_encabezado_normalizar(['estilo' => 'DORCAS', 'linea_superior' => '  Ultrasonido avanzado ', 'titulo' => str_repeat('a', 300), 'logo_izq_asset_id' => '7', 'logo_der_asset_id' => -3]);
+    iguales('dorcas', $e['estilo']);
+    iguales('Ultrasonido avanzado', $e['linea_superior']);
+    iguales(120, mb_strlen($e['titulo'], 'UTF-8'), 'el título se acota');
+    iguales([7, 0], [$e['logo_izq_asset_id'], $e['logo_der_asset_id']]);
+});
+
+prueba('encabezado estilo Dorcas: con logo derecho el banner va debajo del izquierdo; sin él, el título ocupa el lado derecho; todo en mayúsculas y escapado', function () {
+    $enc = ['estilo' => 'dorcas', 'linea_superior' => 'Ultrasonido avanzado', 'titulo' => 'Morfología <fetal>'];
+    $con = img_encabezado_html($enc, 'data:image/jpeg;base64,AAA', 'data:image/jpeg;base64,BBB');
+    verdadero(strpos($con, 'AAA') !== false && strpos($con, 'BBB') !== false, 'ambos logos');
+    verdadero(strpos($con, 'MORFOLOGÍA &lt;FETAL&gt;') !== false, 'mayúsculas con tilde y escapado');
+    verdadero(strpos($con, 'BBB') < strpos($con, 'MORFOLOG'), 'el banner va después (debajo) de los logos');
+    verdadero(substr_count($con, '<img') === 2);
+    $sin = img_encabezado_html($enc, 'data:image/jpeg;base64,AAA', '');
+    verdadero(substr_count($sin, '<img') === 1 && strpos($sin, 'MORFOLOG') > strpos($sin, 'AAA'), 'sin logo derecho: un solo logo y el título al lado');
+    verdadero(strpos($sin, 'text-align:right') !== false, 'el título queda del lado derecho');
+    $clinica = img_encabezado_html($enc, '', '', 'data:image/png;base64,CCC', 'Mi Clínica');
+    verdadero(strpos($clinica, 'CCC') !== false, 'sin logo propio usa el de la clínica');
+    $texto = img_encabezado_html($enc, '', '', '', 'Mi <Clínica>');
+    verdadero(strpos($texto, 'Mi &lt;Clínica&gt;') !== false, 'último recurso: nombre de la clínica, escapado');
+    $sinLinea = img_encabezado_html(['estilo' => 'dorcas', 'linea_superior' => '', 'titulo' => 'Reporte de colposcopia'], 'x', '');
+    verdadero(strpos($sinLinea, 'REPORTE DE COLPOSCOPIA') !== false && strpos($sinLinea, '11px') === false, 'colposcopia: sin línea superior');
+});
+
+prueba('encabezado estilo Dorcas (BD): se guarda con la plantilla, se devuelve y una plantilla sin él no lo trae', function () {
+    global $mysqli, $marcador;
+    $ids = [];
+    try {
+        $base = ['sections' => [['id' => 's', 'nombre' => 'S', 'campos' => [['id' => 'a', 'type' => 'text']]]]];
+        $r1 = ejecutarApi('api_imagenologia_plantillas.php', 'POST', json_encode(['nombre' => "$marcador enc", 'tipo_examen' => 'ecografia',
+            'estructura_json' => $base + ['encabezado_pdf' => ['estilo' => 'dorcas', 'linea_superior' => 'Ultrasonido avanzado', 'titulo' => 'PÉLVICO', 'logo_izq_asset_id' => 5, 'logo_der_asset_id' => 0]]]));
+        $r2 = ejecutarApi('api_imagenologia_plantillas.php', 'POST', json_encode(['nombre' => "$marcador sin", 'tipo_examen' => 'ecografia',
+            'estructura_json' => $base + ['encabezado_pdf' => ['estilo' => 'sistema', 'titulo' => 'X']]]));
+        verdadero(!empty($r1['success']) && !empty($r2['success']), json_encode([$r1, $r2]));
+        $ids = [(int)$r1['id'], (int)$r2['id']];
+        $g1 = ejecutarApi('api_imagenologia_plantillas.php', 'GET', 'id=' . $ids[0])['plantilla']['estructura_json'];
+        iguales('PÉLVICO', $g1['encabezado_pdf']['titulo']);
+        iguales(5, (int)$g1['encabezado_pdf']['logo_izq_asset_id']);
+        $g2 = ejecutarApi('api_imagenologia_plantillas.php', 'GET', 'id=' . $ids[1])['plantilla']['estructura_json'];
+        verdadero(!isset($g2['encabezado_pdf']), 'estilo sistema: no se guarda nada');
+    } finally {
+        foreach ($ids as $id) $mysqli->query('DELETE FROM imagenologia_plantillas WHERE id = ' . $id . " AND nombre LIKE '%" . $mysqli->real_escape_string($marcador) . "%'");
+    }
+}, true);
+
+
 prueba('plantillas Dorcas: los 14 JSON son válidos, no pierden campos al normalizar y sus valores base son coherentes', function () {
     global $root;
     $archivos = glob($root . '/plantillas/dorcas/*.json');
@@ -4267,6 +4320,10 @@ prueba('plantillas Dorcas: los 14 JSON son válidos, no pierden campos al normal
         iguales('', img_validate_structure_ids($norm), basename($a) . ': ids únicos');
         iguales([], img_campos_validar_defaults($norm), basename($a) . ': valores base coherentes con sus opciones');
         iguales('compact', $d['estructura_json']['pdf_layout_mode']);
+        $enc = $d['estructura_json']['encabezado_pdf'] ?? null;
+        verdadero(is_array($enc) && $enc['estilo'] === 'dorcas' && trim($enc['titulo']) !== '', basename($a) . ': tiene encabezado estilo Dorcas con título');
+        verdadero(is_file($root . '/plantillas/dorcas/' . $enc['logo_izq_archivo']), basename($a) . ': existe el logo izquierdo');
+        if (!empty($enc['logo_der_archivo'])) verdadero(is_file($root . '/plantillas/dorcas/' . $enc['logo_der_archivo']), basename($a) . ': existe el logo derecho');
     }
     iguales(count($nombres), count(array_unique($nombres)), 'nombres de plantilla únicos');
     $morf = json_decode(file_get_contents($root . '/plantillas/dorcas/morfologica.json'), true);

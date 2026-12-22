@@ -15,6 +15,7 @@
 require_once __DIR__ . '/../config/db_resolver.php';
 require_once __DIR__ . '/../modules/ImagenologiaCamposModule.php';
 require_once __DIR__ . '/../modules/ImagenologiaAssetsModule.php';
+require_once __DIR__ . '/../modules/ImagenologiaEncabezadoModule.php';
 
 $args = array_slice($argv, 1);
 $dry = in_array('--dry-run', $args, true);
@@ -40,6 +41,7 @@ $db->set_charset('utf8mb4');
 echo 'Base de datos: ' . ($cfg['DB_NAME'] ?? '?') . ($dry ? "  (simulación: no se escribe nada)\n" : "\n");
 
 $errores = 0;
+$assetsDeEstaCorrida = []; // nombre => id: una imagen compartida (logo) se sube una sola vez por corrida
 foreach ($archivos as $archivo) {
     $nombreArchivo = basename($archivo);
     $data = json_decode((string)file_get_contents($archivo), true);
@@ -49,6 +51,32 @@ foreach ($archivos as $archivo) {
         continue;
     }
     $nombre = trim((string)$data['nombre']);
+    // Logos del encabezado «estilo Dorcas»: «logo_izq_archivo» / «logo_der_archivo» (ruta relativa a la carpeta de la
+    // plantilla) se suben a esta clínica (idempotente por nombre) y se enlazan por id.
+    $encRaw = $data['estructura_json']['encabezado_pdf'] ?? null;
+    if (is_array($encRaw)) {
+        foreach (['logo_izq_archivo' => 'logo_izq_asset_id', 'logo_der_archivo' => 'logo_der_asset_id'] as $campoArchivo => $campoId) {
+            if (empty($encRaw[$campoArchivo])) continue;
+            $rutaLogo = rtrim($ruta, '/\\') . '/' . ltrim((string)$encRaw[$campoArchivo], '/\\');
+            if (!is_file($rutaLogo)) { echo "  ✖ $nombreArchivo: no existe el logo {$encRaw[$campoArchivo]}\n"; $errores++; continue 2; }
+            $nombreLogo = 'dorcas:' . basename($rutaLogo);
+            img_assets_asegurar_tabla($db);
+            $stL = $db->prepare('SELECT id FROM imagenologia_plantilla_assets WHERE nombre = ? AND es_activo = 1 LIMIT 1');
+            $stL->bind_param('s', $nombreLogo); $stL->execute();
+            $filaL = $stL->get_result()->fetch_assoc(); $stL->close();
+            if (isset($assetsDeEstaCorrida[$nombreLogo])) { $encRaw[$campoId] = $assetsDeEstaCorrida[$nombreLogo]; }
+            elseif ($filaL && !$actualizar) { $encRaw[$campoId] = (int)$filaL['id']; }
+            elseif ($dry) { $encRaw[$campoId] = 1; }
+            else {
+                $rL = img_assets_guardar($db, ['error' => UPLOAD_ERR_OK, 'tmp_name' => $rutaLogo, 'size' => filesize($rutaLogo), 'name' => basename($rutaLogo)], $nombreLogo, 0);
+                if (!$rL['ok']) { echo "  ✖ $nombreArchivo: {$rL['error']}\n"; $errores++; continue 2; }
+                $encRaw[$campoId] = (int)$rL['id'];
+                $assetsDeEstaCorrida[$nombreLogo] = (int)$rL['id'];
+                if ($filaL) { $db->query('UPDATE imagenologia_plantilla_assets SET es_activo = 0 WHERE id = ' . (int)$filaL['id']); }
+            }
+        }
+        $data['estructura_json']['encabezado_pdf'] = $encRaw;
+    }
     // Campos de tipo imagen con "asset_archivo" (ruta relativa a la carpeta de la plantilla): se sube la imagen a esta
     // clínica (idempotente por nombre) y se enlaza su id. El id de la BD de otra clínica nunca se arrastra en el JSON.
     foreach ($data['estructura_json']['sections'] as &$secImg) {
@@ -61,12 +89,15 @@ foreach ($archivos as $archivo) {
             $stA = $db->prepare('SELECT id FROM imagenologia_plantilla_assets WHERE nombre = ? AND es_activo = 1 LIMIT 1');
             $stA->bind_param('s', $nombreAsset); $stA->execute();
             $filaA = $stA->get_result()->fetch_assoc(); $stA->close();
-            if ($filaA) { $cImg['asset_id'] = (int)$filaA['id']; }
+            if (isset($assetsDeEstaCorrida[$nombreAsset])) { $cImg['asset_id'] = $assetsDeEstaCorrida[$nombreAsset]; }
+            elseif ($filaA && !$actualizar) { $cImg['asset_id'] = (int)$filaA['id']; }
             elseif ($dry) { $cImg['asset_id'] = 1; }
             else {
                 $r = img_assets_guardar($db, ['error' => UPLOAD_ERR_OK, 'tmp_name' => $rutaImg, 'size' => filesize($rutaImg), 'name' => basename($rutaImg)], $nombreAsset, 0);
                 if (!$r['ok']) { echo "  ✖ $nombreArchivo: {$r['error']}\n"; $errores++; continue 2; }
                 $cImg['asset_id'] = (int)$r['id'];
+                $assetsDeEstaCorrida[$nombreAsset] = (int)$r['id'];
+                if ($filaA) { $db->query('UPDATE imagenologia_plantilla_assets SET es_activo = 0 WHERE id = ' . (int)$filaA['id']); }
             }
         }
         unset($cImg);
@@ -94,10 +125,13 @@ foreach ($archivos as $archivo) {
         $errores++;
         continue;
     }
-    $json = json_encode([
+    $estructuraFinal = [
         'pdf_layout_mode' => img_normalize_pdf_layout_mode($data['estructura_json']['pdf_layout_mode'] ?? 'normal'),
         'sections' => $secciones,
-    ], JSON_UNESCAPED_UNICODE);
+    ];
+    $encFinal = img_encabezado_normalizar($data['estructura_json']['encabezado_pdf'] ?? null);
+    if ($encFinal !== null) $estructuraFinal['encabezado_pdf'] = $encFinal;
+    $json = json_encode($estructuraFinal, JSON_UNESCAPED_UNICODE);
     $desc = (string)($data['descripcion'] ?? '');
 
     $st = $db->prepare('SELECT id FROM imagenologia_plantillas WHERE nombre = ? AND tipo_examen = ? LIMIT 1');
