@@ -605,6 +605,16 @@ function img_pdf_aplicar_disposicion(array $sections, array $vigentes): array {
         if (!$v) continue;
         if (!isset($s['columnas']) && !empty($v['columnas'])) $sections[$i]['columnas'] = (int)$v['columnas'];
         if (!isset($s['disposicion']) && !empty($v['disposicion'])) $sections[$i]['disposicion'] = (string)$v['disposicion'];
+        // En «texto + imagen» el tamano de la imagen tambien es parte del diseno (debe caber junto al texto).
+        if (($sections[$i]['disposicion'] ?? '') === 'texto_imagen') {
+            $anchos = [];
+            foreach ((array)($v['campos'] ?? []) as $cv) {
+                if (strtolower((string)($cv['type'] ?? '')) === 'image' && !empty($cv['ancho_mm'])) $anchos[(string)($cv['id'] ?? '')] = (int)$cv['ancho_mm'];
+            }
+            foreach ((array)($sections[$i]['campos'] ?? []) as $k => $c) {
+                if (strtolower((string)($c['type'] ?? '')) === 'image' && isset($anchos[(string)($c['id'] ?? '')])) $sections[$i]['campos'][$k]['ancho_mm'] = $anchos[(string)$c['id']];
+            }
+        }
     }
     return $sections;
 }
@@ -630,7 +640,9 @@ function img_pdf_secciones_vigentes(mysqli $db, string $titulo, string $tipoExam
  *  - `disposicion` = 'texto_imagen': el texto a la izquierda y la imagen a la derecha (como el formato original del doctor).
  * Devuelve null si la sección no usa ninguna (se imprime como siempre), '' si no hay nada que imprimir, o el HTML del bloque.
  */
-function img_pdf_seccion_especial_html(array $section, array $contenido, ?mysqli $db = null): ?string {
+function img_pdf_seccion_especial_html(array $section, array $contenido, ?mysqli $db = null, string $tituloHtml = ''): ?string {
+    // El titulo viaja DENTRO de la tabla (primera fila): si el bloque no cabe en la hoja se pasa entero y el titulo no queda huerfano.
+    $filaTitulo = static fn(int $cols): string => $tituloHtml === '' ? '' : '<tr><td colspan="' . $cols . '" style="padding:0;">' . $tituloHtml . '</td></tr>';
     $campos = array_values((array)($section['campos'] ?? []));
     if (!$campos) return null;
     $disposicion = (string)($section['disposicion'] ?? '');
@@ -671,7 +683,7 @@ function img_pdf_seccion_especial_html(array $section, array $contenido, ?mysqli
         $celdaIzq = trim(strip_tags($izq)) === ''
             ? ''
             : '<div style="background:#f1f3f5;padding:8px 10px;border-radius:12px;font-size:9.5px;line-height:1.35;">' . $izq . '</div>';
-        return '<table style="width:100%;border-collapse:collapse;margin:3px 0 6px 0;"><tr>'
+        return '<table style="width:100%;border-collapse:collapse;margin:3px 0 6px 0;page-break-inside:avoid;">' . $filaTitulo(2) . '<tr>'
             . '<td style="width:56%;vertical-align:top;padding-right:8px;">' . $celdaIzq . '</td>'
             . '<td style="width:44%;vertical-align:top;text-align:center;">' . $der . '</td>'
             . '</tr></table>';
@@ -686,7 +698,7 @@ function img_pdf_seccion_especial_html(array $section, array $contenido, ?mysqli
         }
         if (!$celdas) return '';
         $ancho = floor(100 / $columnas);
-        $html = '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;">';
+        $html = '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;page-break-inside:avoid;">' . $filaTitulo($columnas);
         foreach (array_chunk($celdas, $columnas) as $fila) {
             $html .= '<tr>';
             for ($i = 0; $i < $columnas; $i++) {
