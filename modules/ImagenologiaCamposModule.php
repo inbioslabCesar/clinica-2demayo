@@ -607,7 +607,12 @@ function img_texto_rico_html(string $texto): string {
     }
     $re = '/(^|\n|[.;]\s*)(\p{Lu}[\p{L}\/\-]*(?:\s[\p{L}\/\-()]+){0,4}):(?=\s|$)/u';
     if (preg_match_all($re, $t) >= 2) {
-        $t = (string)preg_replace($re, '$1<b style="color:#0b2a63;">$2:</b>', $t);
+        // Cada rotulo empieza en su propia linea, pegado a la izquierda: si venia a continuacion de una frase («…integra.Corazon:»)
+        // se corta la linea antes del rotulo.
+        $t = (string)preg_replace_callback($re, static function (array $m): string {
+            $antes = $m[1] !== '' && $m[1] !== "\n" ? rtrim($m[1]) . "\n" : $m[1];
+            return $antes . '<b style="color:#0b2a63;">' . $m[2] . ':</b>';
+        }, $t);
     }
     return nl2br($t);
 }
