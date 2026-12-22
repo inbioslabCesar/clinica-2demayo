@@ -590,6 +590,41 @@ function img_pdf_runs_campos(array $section): array {
 }
 
 /**
+ * Los informes guardan una COPIA de la plantilla con la que se redactaron. Los ajustes de diseño del PDF (columnas, texto + imagen)
+ * se toman de la plantilla vigente para que también los informes ya creados (borradores) salgan con el diseño nuevo; solo se
+ * copian esos dos ajustes de las secciones con el mismo id, nunca contenido ni campos.
+ */
+function img_pdf_aplicar_disposicion(array $sections, array $vigentes): array {
+    $porId = [];
+    foreach ($vigentes as $v) {
+        $id = (string)($v['id'] ?? '');
+        if ($id !== '') $porId[$id] = $v;
+    }
+    foreach ($sections as $i => $s) {
+        $v = $porId[(string)($s['id'] ?? '')] ?? null;
+        if (!$v) continue;
+        if (!isset($s['columnas']) && !empty($v['columnas'])) $sections[$i]['columnas'] = (int)$v['columnas'];
+        if (!isset($s['disposicion']) && !empty($v['disposicion'])) $sections[$i]['disposicion'] = (string)$v['disposicion'];
+    }
+    return $sections;
+}
+
+function img_pdf_secciones_vigentes(mysqli $db, string $titulo, string $tipoExamen): array {
+    try {
+        $st = $db->prepare('SELECT estructura_json FROM imagenologia_plantillas WHERE nombre = ? AND tipo_examen = ? AND es_activa = 1 ORDER BY updated_at DESC, id DESC LIMIT 1');
+        if (!$st) return [];
+        $st->bind_param('ss', $titulo, $tipoExamen);
+        $st->execute();
+        $row = $st->get_result()->fetch_assoc();
+        $st->close();
+        $j = $row ? json_decode((string)$row['estructura_json'], true) : null;
+        return is_array($j['sections'] ?? null) ? $j['sections'] : [];
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/**
  * Disposiciones especiales de una sección en el PDF (opcionales, por plantilla):
  *  - `columnas` (2 a 4): las frases de la sección se reparten en columnas en lugar de una por renglón.
  *  - `disposicion` = 'texto_imagen': el texto a la izquierda y la imagen a la derecha (como el formato original del doctor).
