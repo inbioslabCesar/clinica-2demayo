@@ -2483,6 +2483,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'total_completados' => $totalCompletados,
                 'items' => $detalles,
                 // Conclusiones de la evaluacion medica (diagnosticos CIE-10 y recomendaciones): las usa el certificado de retiro.
+                // Ciudad que se imprime en los documentos legales (declaracion jurada, autorizacion, exoneracion de RX).
+                'documentos_ciudad' => config_valor_orden($mysqliOcup, 'documentos_ciudad', ''),
                 'conclusiones_evaluacion' => OcupacionalConclusiones::deOrden($mysqliOcup, $ordenId),
                 'regla_aptitud' => evaluar_regla_orden($mysqliOcup, $ordenId, orden_created_at_regla($mysqliOcup, $ordenId)),
                 'triaje' => $triajeResumen,

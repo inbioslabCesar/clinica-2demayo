@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { jsPDF } from "jspdf";
+import {
+  DOCUMENTOS_LEGALES,
+  dibujarAutorizacionFirmaPdf,
+  dibujarDeclaracionConsentimientoPdf,
+  dibujarExoneracionRxPdf,
+  fechaEnLetras,
+} from "../../src/utils/pdfDocumentosLegalesOcupacional.js";
+
+const orden = { paciente_nombre_completo: "Juan Prueba Quispe", documento_numero: "90000001", empresa: "EMPRESA S.A.C.", fecha_orden: "2026-12-22" };
+
+function textosDe(dibujar, clinica) {
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const textos = [];
+  const t = doc.text.bind(doc);
+  doc.text = (s, ...r) => { textos.push(Array.isArray(s) ? s.join(" ") : String(s)); return t(s, ...r); };
+  dibujar(doc, { orden, clinica });
+  return { textos: textos.join(" ").replace(/\s+/g, " "), paginas: doc.getNumberOfPages() };
+}
+
+test("la fecha en letras usa el mes en español", () => {
+  assert.equal(fechaEnLetras("2026-12-22"), "22 de diciembre del 2026");
+  assert.equal(fechaEnLetras("2026-09-05"), "5 de setiembre del 2026");
+});
+
+test("el consentimiento usa el nombre y la ciudad de la clínica configurada, sin nombres fijos de otra clínica", () => {
+  const { textos, paginas } = textosDe(dibujarDeclaracionConsentimientoPdf, { nombre: "Clínica Santa Rosa", ciudad: "Iquitos" });
+  assert.equal(paginas, 1);
+  assert.match(textos, /Clínica Santa Rosa/);
+  assert.match(textos, /Iquitos, 22 de diciembre del 2026/);
+  assert.match(textos, /Juan Prueba Quispe/);
+  assert.match(textos, /26842/);
+  assert.doesNotMatch(textos, /Fern[aá]ndez|Pucallpa/);
+});
+
+test("la autorización de firma y huella menciona la empresa y la fecha de la evaluación", () => {
+  const { textos } = textosDe(dibujarAutorizacionFirmaPdf, {});
+  assert.match(textos, /EMPRESA S\.A\.C\./);
+  assert.match(textos, /22 de diciembre del 2026/);
+  assert.match(textos, /firma y huella/i);
+});
+
+test("la exoneración de RX deja las casillas para marcar a mano y lista los riesgos", () => {
+  const { textos } = textosDe(dibujarExoneracionRxPdf, { ciudad: "Lima" });
+  assert.match(textos, /PRESUMO/);
+  assert.match(textos, /malformación/);
+  assert.match(textos, /cáncer infantil/);
+  assert.match(textos, /Lima, 22 de diciembre/);
+});
+
+test("hay tres documentos disponibles", () => {
+  assert.deepEqual(DOCUMENTOS_LEGALES.map((d) => d.clave), ["consentimiento", "firma", "exoneracion_rx"]);
+});

@@ -4847,6 +4847,7 @@ prueba('ocupacional (BD): el detalle de la orden trae las conclusiones de la eva
 
         $d = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=detalle_orden&id=$O");
         verdadero(array_key_exists('conclusiones_evaluacion', $d['data'] ?? []), 'el detalle debe incluir conclusiones_evaluacion');
+        verdadero(array_key_exists('documentos_ciudad', $d['data'] ?? []), 'el detalle debe incluir documentos_ciudad');
         iguales(null, $d['data']['conclusiones_evaluacion']);
 
         $datos = ['anamnesis' => 'Buen estado', 'conclusion' => 'SANO', 'diagnosticos' => [['codigo' => 'M54.5', 'nombre' => 'Lumbago', 'tipo' => 'definitivo']], 'recomendaciones' => 'Control anual'];
