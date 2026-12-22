@@ -1369,7 +1369,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $soloTriaje = true;
         }
 
-        $estadosValidos = ['emitida', 'en_proceso', 'completada', 'cerrada', 'anulada'];
+        $estadosValidos = ['emitida', 'en_proceso', 'completada', 'observada', 'cerrada', 'anulada'];
         if ($estado !== '' && !in_array($estado, $estadosValidos, true)) {
             out_orden(422, ['success' => false, 'error' => 'estado invalido']);
         }
@@ -1863,7 +1863,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $fechaHasta = trim((string)($_GET['fecha_hasta'] ?? ''));
         $q = trim((string)($_GET['q'] ?? ''));
 
-        $estadosValidos = ['emitida', 'en_proceso', 'completada', 'cerrada', 'anulada'];
+        $estadosValidos = ['emitida', 'en_proceso', 'completada', 'observada', 'cerrada', 'anulada'];
         if ($estado !== '' && !in_array($estado, $estadosValidos, true)) {
             out_orden(422, ['success' => false, 'error' => 'estado invalido']);
         }
@@ -1968,7 +1968,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $limit = (int)($_GET['limit'] ?? 2000);
         $limit = max(1, min($limit, 10000));
 
-        $estadosValidos = ['emitida', 'en_proceso', 'completada', 'cerrada', 'anulada'];
+        $estadosValidos = ['emitida', 'en_proceso', 'completada', 'observada', 'cerrada', 'anulada'];
         if ($estado !== '' && !in_array($estado, $estadosValidos, true)) {
             out_orden(422, ['success' => false, 'error' => 'estado invalido']);
         }
