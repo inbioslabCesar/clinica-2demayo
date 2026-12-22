@@ -12,6 +12,7 @@ require_once __DIR__ . '/modules/OcupacionalSesion.php';
 require_once __DIR__ . '/modules/OcupacionalEsquema.php';
 require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
 require_once __DIR__ . '/modules/OcupacionalReglaAptitud.php';
+require_once __DIR__ . '/modules/OcupacionalTrabajadorIdentidad.php';
 api_liberar_sesion_lectura();
 
 function out_orden($code, $payload)
@@ -1041,17 +1042,11 @@ function resolve_examenes_orden($mysqliOcup, $mysqliCore, $empresaId, $trabajado
         out_orden(422, ['success' => false, 'error' => 'tipo_evaluacion_id invalido o inactivo']);
     }
 
-    $externalPatientId = (int)($trabajador['external_patient_id'] ?? 0);
-    $stmtPac = $mysqliCore->prepare('SELECT id, nombre, apellido, sexo, fecha_nacimiento FROM pacientes WHERE id = ? LIMIT 1');
-    if (!$stmtPac) {
-        out_orden(500, ['success' => false, 'error' => 'No se pudo consultar identidad del paciente']);
-    }
-    $stmtPac->bind_param('i', $externalPatientId);
-    $stmtPac->execute();
-    $paciente = $stmtPac->get_result()->fetch_assoc();
-    $stmtPac->close();
-    if (!$paciente) {
-        out_orden(422, ['success' => false, 'error' => 'No existe el paciente clinico relacionado']);
+    // Identidad propia del trabajador o, en trabajadores antiguos, la del paciente clinico enlazado.
+    $identTrab = OcupacionalTrabajadorIdentidad::mapa($mysqliOcup, $mysqliCore, [(int)$trabajador['id'] => (int)($trabajador['external_patient_id'] ?? 0)]);
+    $paciente = $identTrab[(int)$trabajador['id']] ?? null;
+    if (!$paciente || OcupacionalTrabajadorIdentidad::nombreCompleto($paciente) === '') {
+        out_orden(422, ['success' => false, 'error' => 'El trabajador no tiene identidad registrada (nombres y apellidos)']);
     }
 
     $sexoPaciente = normalize_text_orden($paciente['sexo'] ?? '');
@@ -1820,24 +1815,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         }
         $stmtRows->close();
 
-        $patientIds = array_values(array_unique(array_filter(array_column($rows, '_external_patient_id'))));
-        $patientNames = [];
-        if (!empty($patientIds)) {
-            $placeholders = implode(',', array_fill(0, count($patientIds), '?'));
-            $stmtPatients = $mysqli->prepare('SELECT id, nombre, apellido FROM pacientes WHERE id IN (' . $placeholders . ')');
-            if ($stmtPatients) {
-                bind_params_dynamic_orden($stmtPatients, str_repeat('i', count($patientIds)), $patientIds);
-                $stmtPatients->execute();
-                $resPatients = $stmtPatients->get_result();
-                while ($patient = $resPatients->fetch_assoc()) {
-                    $patientNames[(int)$patient['id']] = trim((string)($patient['nombre'] ?? '') . ' ' . (string)($patient['apellido'] ?? ''));
-                }
-                $stmtPatients->close();
-            }
+        $paresIdent = [];
+        foreach ($rows as $rowIdent) {
+            $paresIdent[(int)$rowIdent['trabajador_id']] = (int)($rowIdent['_external_patient_id'] ?? 0);
         }
+        $identidades = OcupacionalTrabajadorIdentidad::mapa($mysqliOcup, $mysqli, $paresIdent);
         foreach ($rows as &$row) {
-            $externalPatientId = (int)($row['_external_patient_id'] ?? 0);
-            $row['paciente_nombre_completo'] = (string)($patientNames[$externalPatientId] ?? '');
+            $row['paciente_nombre_completo'] = OcupacionalTrabajadorIdentidad::nombreCompleto($identidades[(int)$row['trabajador_id']] ?? []);
             unset($row['_external_patient_id']);
         }
         unset($row);
@@ -2158,6 +2142,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                                             e.razon_social AS empresa,
                                             IFNULL(esub.razon_social, "") AS subcontrata_razon_social,
                                             IFNULL(efac.razon_social, "") AS facturar_razon_social,
+                                            o.trabajador_id,
                                             t.external_patient_id,
                                             t.documento_numero,
                                             t.puesto_trabajo,
@@ -2216,22 +2201,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $pacienteSexo = '';
         $pacienteFechaNacimiento = '';
         $pacienteEdad = null;
-        $externalPatientId = (int)($cab['external_patient_id'] ?? 0);
-        if ($externalPatientId > 0) {
-            $stmtPac = $mysqli->prepare('SELECT nombre, apellido, historia_clinica, sexo, fecha_nacimiento FROM pacientes WHERE id = ? LIMIT 1');
-            if ($stmtPac) {
-                $stmtPac->bind_param('i', $externalPatientId);
-                $stmtPac->execute();
-                $pac = $stmtPac->get_result()->fetch_assoc();
-                $stmtPac->close();
-                if ($pac) {
-                    $pacienteNombreCompleto = trim((string)($pac['nombre'] ?? '') . ' ' . (string)($pac['apellido'] ?? ''));
-                    $pacienteHistoriaClinica = trim((string)($pac['historia_clinica'] ?? ''));
-                    $pacienteSexo = trim((string)($pac['sexo'] ?? ''));
-                    $pacienteFechaNacimiento = trim((string)($pac['fecha_nacimiento'] ?? ''));
-                    $pacienteEdad = calculate_age_orden($pacienteFechaNacimiento);
-                }
-            }
+        $trabajadorIdCab = (int)($cab['trabajador_id'] ?? 0);
+        $identCab = OcupacionalTrabajadorIdentidad::mapa($mysqliOcup, $mysqli, [$trabajadorIdCab => (int)($cab['external_patient_id'] ?? 0)]);
+        $pac = $identCab[$trabajadorIdCab] ?? null;
+        if ($pac && OcupacionalTrabajadorIdentidad::nombreCompleto($pac) !== '') {
+            $pacienteNombreCompleto = OcupacionalTrabajadorIdentidad::nombreCompleto($pac);
+            $pacienteHistoriaClinica = $pac['historia_clinica'];
+            $pacienteSexo = $pac['sexo'];
+            $pacienteFechaNacimiento = $pac['fecha_nacimiento'];
+            $pacienteEdad = calculate_age_orden($pacienteFechaNacimiento);
         }
 
         $hasGrupoMasterDetalle = table_exists_orden($mysqliOcup, 'ocupacional_grupos_examenes');

@@ -46,6 +46,8 @@ $claves = [
     'regla_aptitud' => ['aviso', fn($v) => in_array($v, OcupacionalReglaAptitud::MODOS, true)],
     'portal_mostrar_monto' => ['1', fn($v) => in_array($v, ['0', '1'], true)],
     'portal_descargar_interconsulta' => ['1', fn($v) => in_array($v, ['0', '1'], true)],
+    // Trabajadores aislados de los pacientes de la clinica (requiere sql/2026-12-24; por defecto apagado).
+    'trabajadores_aislados' => ['0', fn($v) => in_array($v, ['0', '1'], true)],
 ];
 
 function leer_config_ocup($conn, array $claves)
@@ -88,6 +90,9 @@ foreach ($cambios as $clave => $valor) {
         out_config_ocup(422, ['success' => false, 'error' => 'Clave de configuracion desconocida: ' . $clave]);
     }
     $v = trim((string)(is_bool($valor) ? ($valor ? '1' : '0') : $valor));
+    if ($clave === 'trabajadores_aislados' && $v === '1' && !OcupacionalCacheEsquema::columnaExiste($mysqliOcup, 'pacientes_ocupacionales', 'nombres')) {
+        out_config_ocup(409, ['success' => false, 'error' => 'Primero aplique la migracion sql/2026-12-24 (identidad propia de trabajadores)']);
+    }
     if (!$claves[$clave][1]($v)) {
         out_config_ocup(422, ['success' => false, 'error' => 'Valor no valido para ' . $clave]);
     }

@@ -77,6 +77,15 @@ export default function ConfiguracionOcupacionalPage() {
         </label>
       </section>
 
+      <section className="rounded border border-slate-200 bg-white p-4">
+        <h2 className="text-base font-semibold text-slate-900">Trabajadores</h2>
+        <p className="mb-3 text-xs text-slate-500">Dónde se guarda la identidad de los trabajadores.</p>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={cfg.trabajadores_aislados === "1"} onChange={(e) => setCfg((p) => ({ ...p, trabajadores_aislados: e.target.checked ? "1" : "0" }))} />
+          <span>Trabajadores aislados de los pacientes de la clínica<br /><span className="text-xs text-slate-500">Activado: los trabajadores nuevos se registran solo en Salud Ocupacional (nombres, apellidos, sexo y fecha de nacimiento) y no aparecen entre los pacientes de la clínica. Los trabajadores ya registrados siguen funcionando; para aislarlos también, ejecute el script de migración.</span></span>
+        </label>
+      </section>
+
       <button type="button" className="rounded bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50" onClick={guardar} disabled={saving}>
         {saving ? "Guardando..." : "Guardar configuración"}
       </button>

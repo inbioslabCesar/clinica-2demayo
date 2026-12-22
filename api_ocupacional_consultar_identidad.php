@@ -8,7 +8,9 @@ if (!defined('SKIP_PDO_INIT')) {
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/modules/ModulosInstalacion.php';
+require_once __DIR__ . '/db_ocupacional.php';
 require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
+require_once __DIR__ . '/modules/OcupacionalTrabajadorIdentidad.php';
 api_liberar_sesion_lectura();
 ModulosInstalacion::exigir($mysqli ?? ($pdo ?? null), 'ocupacional');
 
@@ -76,6 +78,11 @@ if ($sharedKey !== '') {
     }
 }
 
+$modoPropio = OcupacionalTrabajadorIdentidad::aislados($mysqliOcup);
+if (isset($_GET['info'])) {
+    respond(200, ['success' => true, 'data' => ['modo_identidad' => $modoPropio ? 'propia' : 'clinica']]);
+}
+
 $documentoTipo = strtoupper(trim((string) ($_GET['documento_tipo'] ?? 'DNI')));
 $documentoNumero = strtoupper(trim((string) ($_GET['documento_numero'] ?? $_GET['dni'] ?? '')));
 
@@ -85,6 +92,36 @@ if ($documentoNumero === '') {
 
 if (!preg_match('/^[A-Z0-9]{6,15}$/', $documentoNumero)) {
     respond(422, ['success' => false, 'error' => 'Documento invalido. Debe ser alfanumerico de 6 a 15 caracteres']);
+}
+
+if ($modoPropio) {
+    // Trabajadores aislados: solo se consulta el registro ocupacional (nunca los pacientes de la clinica).
+    $stmtP = $mysqliOcup->prepare('SELECT nombres, apellidos, sexo, fecha_nacimiento, documento_tipo, documento_numero FROM pacientes_ocupacionales WHERE documento_numero = ? AND TRIM(COALESCE(nombres, "")) <> "" ORDER BY id DESC LIMIT 1');
+    $stmtP->bind_param('s', $documentoNumero);
+    $stmtP->execute();
+    $propio = $stmtP->get_result()->fetch_assoc();
+    $stmtP->close();
+    if (!$propio) {
+        respond(404, ['success' => false, 'error' => 'Trabajador no encontrado en el registro ocupacional', 'modo_identidad' => 'propia']);
+    }
+    respond(200, [
+        'success' => true,
+        'data' => [
+            'id' => 0,
+            'nombre' => (string) $propio['nombres'],
+            'apellido_paterno' => (string) $propio['apellidos'],
+            'apellido_materno' => '',
+            'apellidos' => (string) $propio['apellidos'],
+            'sexo' => (string) ($propio['sexo'] ?? ''),
+            'fecha_nacimiento' => (string) ($propio['fecha_nacimiento'] ?? ''),
+            'documento_tipo' => (string) ($propio['documento_tipo'] ?: $documentoTipo),
+            'documento_numero' => (string) $propio['documento_numero'],
+            'tiene_firma_digital' => false,
+            'tiene_huella_digital' => false,
+            'tiene_fotografia' => false,
+            'modo_identidad' => 'propia',
+        ],
+    ]);
 }
 
 $hasBioColumns = pacienteBioColumnsAvailable($mysqli);
