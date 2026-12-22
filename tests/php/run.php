@@ -4538,6 +4538,10 @@ prueba('imagenologia: el texto largo imprime en negrita lo marcado con ** (pegad
     iguales(3, substr_count($auto, '<b '), $auto);
     verdadero(strpos($auto, $b . 'Cabeza:</b> Craneo') !== false && strpos($auto, $b . 'Corazón:</b> Situs') !== false, $auto);
     verdadero(strpos($auto, '<br />') !== false, 'conserva los saltos de linea');
+    // Un rotulo que venia pegado a la frase anterior pasa a su propia linea (los rotulos quedan alineados a la izquierda).
+    verdadero(preg_match('/Forma normal\.<br \/>\s*<b style="color:#0b2a63;">Corazón:<\/b>/u', $auto) === 1, $auto);
+    $pegado = img_texto_rico_html('Columna: alineada e integra.Corazón: Situs solitus. Tórax: normal.');
+    verdadero(strpos($pegado, 'integra.<br />') !== false && strpos($pegado, 'solitus.<br />') !== false, $pegado);
     // Un solo rotulo, una hora o un texto normal NO se tocan.
     iguales('Hallazgo: normal', img_texto_rico_html('Hallazgo: normal'));
     iguales('A las 10:30 horas', img_texto_rico_html('A las 10:30 horas'));
