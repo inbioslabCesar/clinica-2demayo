@@ -20,6 +20,7 @@
             "id": "fur_corregida",
             "label": "Fecha de última regla corregida",
             "type": "date",
+            "permite_no_recuerda": true,
             "width": "half",
             "valor_base": ""
           },

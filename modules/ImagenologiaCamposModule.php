@@ -130,6 +130,8 @@ function img_campos_slots_de_template(string $tpl, array $prevSlots): array {
  */
 function img_campos_config_tipo(array $c, string $tipo): array {
     $extra = [];
+    // Fecha que admite «No recuerda» (p. ej. la FUR): el medico marca la casilla en lugar de dejar la fecha vacia.
+    if ($tipo === 'date' && !empty($c['permite_no_recuerda'])) $extra['permite_no_recuerda'] = true;
     if (in_array($tipo, ['select', 'radio', 'multiselect'], true)) {
         $extra['options'] = img_campos_lista_opciones($c['options'] ?? []);
     }
