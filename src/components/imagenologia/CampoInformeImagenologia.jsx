@@ -80,30 +80,70 @@ function MultiSelect({ campo, valor, onChange }) {
   );
 }
 
-function Frase({ campo, valor, onChange }) {
-  const vals = esObjeto(parseJson(valor, {})) ? parseJson(valor, {}) : {};
-  const slots = new Map((campo.slots || []).map((s) => [s.id, s]));
-  const poner = (id, v) => {
-    const sig = { ...vals, [id]: v };
-    const hay = Object.values(sig).some((x) => String(x ?? '').trim() !== '');
-    onChange(hay ? JSON.stringify(sig) : '');
-  };
-  const partes = String(campo.template || '').split(/(\{\{\s*[a-z0-9_]+\s*\}\})/i);
+/** Frase con huecos editables; la usan el campo «Frase» y cada fila de la «Ficha». */
+function FraseEditable({ template, slots, vals, onPoner, claseExtra = '' }) {
+  const porId = new Map((slots || []).map((s) => [s.id, s]));
+  const partes = String(template || '').split(/(\{\{\s*[a-z0-9_]+\s*\}\})/i);
   return (
-    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-sm leading-8 bg-purple-50/40 border border-purple-100 rounded px-3 py-2">
+    <div className={`flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-sm leading-8 ${claseExtra}`}>
       {partes.map((p, i) => {
         const m = /^\{\{\s*([a-z0-9_]+)\s*\}\}$/i.exec(p);
         if (!m) return p ? <span key={i}>{p}</span> : null;
-        const slot = slots.get(m[1].toLowerCase());
+        const slot = porId.get(m[1].toLowerCase());
         if (!slot) return null;
         const tipo = slot.type || 'text';
-        const ancho = tipo === 'number' ? 'w-20' : tipo === 'date' ? 'w-36' : tipo === 'select' ? 'w-40' : 'w-48';
+        const largoTexto = String(slot.valor_base || '').length;
+        const ancho = tipo === 'number' ? 'w-20' : tipo === 'date' ? 'w-36' : tipo === 'select' ? 'w-44' : largoTexto > 30 ? 'w-72' : 'w-48';
         return (
           <span key={i} className={`inline-block ${ancho}`} title={slot.label}>
-            <ControlSimple campo={slot} valor={vals[slot.id]} onChange={(v) => poner(slot.id, v)} compacto />
+            <ControlSimple campo={slot} valor={vals[slot.id]} onChange={(v) => onPoner(slot.id, v)} compacto />
           </span>
         );
       })}
+    </div>
+  );
+}
+
+function Frase({ campo, valor, onChange }) {
+  const raw = parseJson(valor, {});
+  const vals = esObjeto(raw) ? raw : {};
+  const poner = (id, v) => {
+    const sig = { ...vals, [id]: v };
+    onChange(Object.values(sig).some((x) => String(x ?? '').trim() !== '') ? JSON.stringify(sig) : '');
+  };
+  return <FraseEditable template={campo.template} slots={campo.slots} vals={vals} onPoner={poner} claseExtra="bg-purple-50/40 border border-purple-100 rounded px-3 py-2" />;
+}
+
+/** Tabla «ESTRUCTURA | DESCRIPCIÓN» del formato Dorcas: cada fila es un rótulo y una frase con huecos. */
+function Ficha({ campo, valor, onChange }) {
+  const raw = parseJson(valor, {});
+  const vals = esObjeto(raw) ? raw : {};
+  const poner = (filaId, slotId, v) => {
+    const sig = { ...vals, [filaId]: { ...(vals[filaId] || {}), [slotId]: v } };
+    onChange(Object.values(sig).some((f) => Object.values(f || {}).some((x) => String(x ?? '').trim() !== '')) ? JSON.stringify(sig) : '');
+  };
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm border-collapse">
+        <thead>
+          <tr className="bg-[#0b2a63] text-white">
+            <th className="border border-[#0b2a63] px-2 py-1 text-center font-medium w-1/3">{campo.col_estructura || 'ESTRUCTURA'}</th>
+            <th className="border border-[#0b2a63] px-2 py-1 text-center font-medium">{campo.col_descripcion || 'DESCRIPCIÓN'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(campo.filas || []).map((f) => (
+            <tr key={f.id}>
+              <td className={`border px-2 py-1 bg-slate-50 align-top ${f.nivel >= 1 ? 'pl-6 text-gray-700' : 'text-blue-900 font-medium'}`}>{f.label}</td>
+              <td className="border px-2 py-0.5">
+                {f.template ? (
+                  <FraseEditable template={f.template} slots={f.slots} vals={vals[f.id] || {}} onPoner={(slotId, v) => poner(f.id, slotId, v)} />
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -119,7 +159,7 @@ function Checklist({ campo, valor, onChange }) {
   };
   const marcarTodo = (opcion) => {
     const sig = {};
-    (campo.items || []).forEach((i) => { sig[i.id] = { v: opcion, c: vals[i.id]?.c || '' }; });
+    (campo.items || []).forEach((i) => { if (!i.grupo) sig[i.id] = { v: opcion, c: vals[i.id]?.c || '' }; });
     onChange(JSON.stringify(sig));
   };
   return (
@@ -134,6 +174,13 @@ function Checklist({ campo, valor, onChange }) {
         </thead>
         <tbody>
           {(campo.items || []).map((i) => {
+            if (i.grupo) {
+              return (
+                <tr key={i.id}>
+                  <td colSpan={1 + opts.length + (campo.comentario ? 1 : 0)} className="border px-2 py-1 bg-slate-50 text-blue-900 font-medium">{i.label}</td>
+                </tr>
+              );
+            }
             const e = vals[i.id] || {};
             return (
               <tr key={i.id}>
@@ -187,14 +234,14 @@ function Tabla({ campo, valor, onChange }) {
       <table className="w-full text-sm border-collapse">
         <thead>
           <tr className="bg-gray-100">
-            <th className="border px-2 py-1 text-left font-medium">{campo.row_header || ''}</th>
+            {campo.sin_rotulo ? null : <th className="border px-2 py-1 text-left font-medium">{campo.row_header || ''}</th>}
             {(campo.columns || []).map((c) => <th key={c.id} className="border px-2 py-1 text-left font-medium">{c.label}</th>)}
           </tr>
         </thead>
         <tbody>
           {(campo.rows || []).map((r) => (
             <tr key={r.id}>
-              <td className="border px-2 py-1 whitespace-nowrap">{r.label}</td>
+              {campo.sin_rotulo ? null : <td className="border px-2 py-1 whitespace-nowrap">{r.label}</td>}
               {(campo.columns || []).map((c) => (
                 <td key={c.id} className="border px-1 py-1">
                   <ControlSimple campo={c} valor={vals[r.id]?.[c.id]} onChange={(v) => set(r.id, c.id, v)} compacto />
@@ -313,6 +360,8 @@ export default function CampoInformeImagenologia({ campo, valor, onChange }) {
     case 'sentence': return <Frase campo={campo} valor={valor} onChange={onChange} />;
     case 'checklist': return <Checklist campo={campo} valor={valor} onChange={onChange} />;
     case 'table': return <Tabla campo={campo} valor={valor} onChange={onChange} />;
+    case 'nota': return <p className="text-xs text-gray-500 whitespace-pre-line bg-gray-50 border rounded px-3 py-2">{campo.texto}</p>;
+    case 'ficha': return <Ficha campo={campo} valor={valor} onChange={onChange} />;
     case 'group': return <Grupo campo={campo} valor={valor} onChange={onChange} />;
     case 'image': return <Imagen campo={campo} valor={valor} onChange={onChange} />;
     default: return <ControlSimple campo={campo} valor={valor} onChange={onChange} />;

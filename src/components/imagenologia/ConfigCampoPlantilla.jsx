@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { authFetch, resolveAppUrl } from '../../utils/apiClient';
 import {
   TIPOS_CON_OPCIONES, TIPOS_COLUMNA, TIPOS_HIJO_GRUPO, TIPOS_SLOT,
-  textoAOpciones, opcionesATexto, textoAItems, itemsATexto, textoADefs, defsATexto,
-  sincronizarSlots,
+  textoAOpciones, opcionesATexto, textoADefs, defsATexto,
+  sincronizarSlots, textoAFilasFicha, filasFichaATexto, textoAFilasTabla, filasTablaATexto, textoAItemsChecklist, itemsChecklistATexto,
 } from '../../utils/imagenologiaCampos';
 
 const LBL = 'block text-xs font-semibold text-slate-500 mb-1';
@@ -123,6 +123,51 @@ function ConfigFrase({ campo, onChange }) {
   );
 }
 
+function ConfigFicha({ campo, onChange }) {
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className={LBL}>Título de la 1.ª columna</label>
+          <input type="text" value={campo.col_estructura ?? 'ESTRUCTURA'} onChange={(e) => onChange({ col_estructura: e.target.value })} className={INP} />
+        </div>
+        <div>
+          <label className={LBL}>Título de la 2.ª columna</label>
+          <input type="text" value={campo.col_descripcion ?? 'DESCRIPCIÓN'} onChange={(e) => onChange({ col_descripcion: e.target.value })} className={INP} />
+        </div>
+      </div>
+      <Lineas
+        etiqueta="Filas de la tabla (una por línea)"
+        ayuda={'Formato: «Rótulo :: descripción». Empieza con «- » para una subfila sangrada. Sin «::» es un rótulo de grupo. '
+          + 'Huecos: {{id|tipo|valor normal|opción1;opción2}}. Tipos: text, number, select, date. Volumen: {{vol|number|||volumen:largo,ap,transv}}.'}
+        valorInicial={filasFichaATexto(campo.filas)}
+        rows={12}
+        placeholder={'ÚTERO: :: {{posicion|text|Anteversoflexo}}, diámetro de {{largo|number}} mm\n- Morfología uterina: :: {{v|select|Regular|Regular;Irregular}}'}
+        onTexto={(t) => onChange({ filas: textoAFilasFicha(t, campo.filas) })}
+      />
+    </div>
+  );
+}
+
+function ConfigNota({ campo, onChange }) {
+  return (
+    <div className="space-y-2">
+      <div>
+        <label className={LBL}>Texto fijo (el médico no lo edita)</label>
+        <textarea value={campo.texto || ''} rows={6} onChange={(e) => onChange({ texto: e.target.value })} className={INP} />
+        <p className="mt-0.5 text-[11px] text-slate-400">Se imprime tal cual en el PDF, en todos los informes de esta plantilla. Úsalo para notas legales y avisos validados.</p>
+      </div>
+      <div className="max-w-[200px]">
+        <label className={LBL}>Tamaño de letra en el PDF</label>
+        <select value={campo.tamano || 'normal'} onChange={(e) => onChange({ tamano: e.target.value })} className={INP}>
+          <option value="normal">Normal</option>
+          <option value="pequeno">Pequeña (nota legal)</option>
+        </select>
+      </div>
+    </div>
+  );
+}
+
 function ConfigChecklist({ campo, onChange }) {
   const opciones = campo.options && campo.options.length ? campo.options : ['Normal', 'Anormal', 'No visible'];
   return (
@@ -150,10 +195,10 @@ function ConfigChecklist({ campo, onChange }) {
       <div className="col-span-12 sm:col-span-7">
         <Lineas
           etiqueta="Estructuras a evaluar (filas)"
-          ayuda="Una por línea, p. ej. Forma, Línea media, Tálamos…"
-          valorInicial={itemsATexto(campo.items)}
-          rows={7}
-          onTexto={(t) => onChange({ items: textoAItems(t, campo.items) })}
+          ayuda="Una por línea. «# Cabeza» = fila de encabezado de grupo. «Tumoraciones | No visible» = ítem con esa opción marcada por defecto."
+          valorInicial={itemsChecklistATexto(campo.items)}
+          rows={9}
+          onTexto={(t) => onChange({ items: textoAItemsChecklist(t, campo.items, opciones) })}
         />
       </div>
     </div>
@@ -165,7 +210,11 @@ function ConfigTabla({ campo, onChange }) {
     <div className="grid grid-cols-12 gap-2">
       <div className="col-span-12 sm:col-span-4">
         <label className={LBL}>Título de la primera columna</label>
-        <input type="text" value={campo.row_header || ''} onChange={(e) => onChange({ row_header: e.target.value })} className={INP} placeholder="Medida" />
+        <input type="text" value={campo.row_header || ''} disabled={Boolean(campo.sin_rotulo)} onChange={(e) => onChange({ row_header: e.target.value })} className={INP} placeholder="Medida" />
+        <label className="mt-1.5 inline-flex items-center gap-2 text-[11px] text-slate-600">
+          <input type="checkbox" checked={Boolean(campo.sin_rotulo)} onChange={(e) => onChange({ sin_rotulo: e.target.checked })} />
+          Sin columna de rótulos (solo las columnas de datos)
+        </label>
       </div>
       <div className="col-span-12 sm:col-span-4">
         <Lineas
@@ -180,10 +229,10 @@ function ConfigTabla({ campo, onChange }) {
       <div className="col-span-12 sm:col-span-4">
         <Lineas
           etiqueta="Filas"
-          ayuda="Una por línea; el PDF solo imprime las filas con datos."
-          valorInicial={itemsATexto(campo.rows)}
+          ayuda="Una por línea; el PDF solo imprime las filas con datos. Para prellenar un valor en una fila: «Etiqueta | Columna=valor»."
+          valorInicial={filasTablaATexto(campo.rows, campo.columns)}
           rows={5}
-          onTexto={(t) => onChange({ rows: textoAItems(t, campo.rows) })}
+          onTexto={(t) => onChange({ rows: textoAFilasTabla(t, campo.columns || [], campo.rows) })}
         />
       </div>
     </div>
@@ -361,6 +410,8 @@ export default function ConfigCampoPlantilla({ campo, onChange, fechas = [] }) {
   else if (tipo === 'checklist') contenido = <ConfigChecklist campo={campo} onChange={onChange} />;
   else if (tipo === 'table') contenido = <ConfigTabla campo={campo} onChange={onChange} />;
   else if (tipo === 'group') contenido = <ConfigGrupo campo={campo} onChange={onChange} />;
+  else if (tipo === 'nota') contenido = <ConfigNota campo={campo} onChange={onChange} />;
+  else if (tipo === 'ficha') contenido = <ConfigFicha campo={campo} onChange={onChange} />;
   else if (tipo === 'image') contenido = <ConfigImagen campo={campo} onChange={onChange} />;
   else if (tipo === 'text') contenido = <ConfigCalculo campo={campo} onChange={onChange} fechas={fechas} />;
 

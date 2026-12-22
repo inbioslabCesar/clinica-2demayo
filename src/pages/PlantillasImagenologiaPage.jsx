@@ -86,6 +86,8 @@ function vistaPreviaBloque(c) {
     case "checklist": return `Checklist: ${n(c.items)} estructura(s) × ${(c.options || []).join(" / ")}`;
     case "table": return `Tabla: ${n(c.rows)} fila(s) × ${n(c.columns)} columna(s)`;
     case "image": return c.asset_id ? `🖼 Imagen de la plantilla${c.marcas_editables ? " (con marcas que coloca el médico)" : ""}` : "🖼 Imagen: falta subir el archivo";
+    case "ficha": return `Ficha ${c.col_estructura || "ESTRUCTURA"} / ${c.col_descripcion || "DESCRIPCIÓN"}: ${n(c.filas)} fila(s)`;
+    case "nota": return `🔒 Nota fija: ${String(c.texto || "").slice(0, 80) || "sin texto"}`;
     case "group": return `Grupo repetible${n(c.titulos) ? ` (${c.titulos.join(" / ")})` : ""}: ${n(c.campos)} campo(s) por elemento`;
     default: return "";
   }
@@ -121,6 +123,7 @@ function estructuraToBuilder(estructura) {
     _id: nextId("s"),
     id: String(s.id || ""),
     nombre: String(s.nombre || ""),
+    sin_titulo: Boolean(s.sin_titulo),
     campos: (Array.isArray(s.campos) ? s.campos : []).map((c) => ({
       ...c,
       _id: nextId("c"),
@@ -147,6 +150,7 @@ function builderToEstructura(secciones, pdfLayoutMode = "normal") {
     sections: secciones.map((s) => ({
       id: s.id || slugify(s.nombre),
       nombre: s.nombre,
+      ...(s.sin_titulo ? { sin_titulo: true } : {}),
       campos: (s.campos || []).map((c) => campoParaEstructura(c, normalizeCampoWidth)),
     })),
   };
@@ -443,6 +447,8 @@ export default function PlantillasImagenologiaPage() {
     if (tipo === "checklist") return { ...base, width: "full", options: ["Normal", "Anormal", "No visible"], items: [], default: "", comentario: false };
     if (tipo === "table") return { ...base, width: "full", row_header: "", columns: [], rows: [] };
     if (tipo === "group") return { ...base, width: "full", campos: [], titulos: [], min: 0, max: 12, item_label: "" };
+    if (tipo === "ficha") return { ...base, width: "full", col_estructura: "ESTRUCTURA", col_descripcion: "DESCRIPCIÓN", filas: [] };
+    if (tipo === "nota") return { ...base, width: "full", texto: "", tamano: "normal" };
     if (tipo === "image") return { ...base, width: "full", asset_id: 0, ancho_mm: 90, alineacion: "center", leyenda: "", marcas_editables: false, imprimir_sin_marcas: true };
     return base;
   };
@@ -834,10 +840,14 @@ export default function PlantillasImagenologiaPage() {
                             </div>
                           </div>
 
+                          <label className="ml-auto flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer" title="No imprimir el nombre de la sección como título en el PDF">
+                            <input type="checkbox" checked={Boolean(sec.sin_titulo)} onChange={(e) => updateSeccion(sec._id, { sin_titulo: e.target.checked })} />
+                            Ocultar título en PDF
+                          </label>
                           <button
                             type="button"
                             onClick={() => guardarEnBiblioteca(sec)}
-                            className="ml-auto text-xs px-2.5 py-1 text-slate-600 border border-slate-300 rounded-lg hover:bg-white transition"
+                            className="text-xs px-2.5 py-1 text-slate-600 border border-slate-300 rounded-lg hover:bg-white transition"
                             title="Guardar esta sección en la biblioteca para reutilizarla"
                           >📚 Guardar</button>
                           <button
@@ -909,8 +919,10 @@ export default function PlantillasImagenologiaPage() {
                                       <option value="sentence">Frase con huecos</option>
                                       <option value="checklist">Checklist Normal / Anormal</option>
                                       <option value="table">Tabla</option>
+                                      <option value="ficha">Ficha Estructura / Descripción</option>
                                       <option value="group">Grupo repetible</option>
                                       <option value="image">Imagen / diagrama</option>
+                                      <option value="nota">Nota fija (texto legal)</option>
                                     </optgroup>
                                   </select>
                                 </div>
@@ -975,7 +987,7 @@ export default function PlantillasImagenologiaPage() {
                                 />
 
                                 {/* Texto base automatico */}
-                                {!["sentence", "checklist", "table", "group", "image"].includes(campo.type) ? (<>
+                                {!["sentence", "checklist", "table", "group", "image", "ficha", "nota"].includes(campo.type) ? (<>
                                 <div className="col-span-12 sm:col-span-11">
                                   <label className="block text-xs font-semibold text-slate-500 mb-1">
                                     Texto base automatico

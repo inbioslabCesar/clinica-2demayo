@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   textoAOpciones, textoAItems, textoADefs, defsATexto, slotsDeFrase, sincronizarSlots,
   valorInicialCampo, textoLegibleCampo, calcularVolumenCc, calcularEdadGestacional,
-  aplicarCalculos, campoParaEstructura,
+  aplicarCalculos, campoParaEstructura, textoAFilasFicha, filasFichaATexto, textoAFilasTabla, filasTablaATexto,
 } from "../../src/utils/imagenologiaCampos.js";
 
 test("opciones: una por línea, sin vacías ni repetidas", () => {
@@ -133,4 +133,58 @@ test("imagen: texto legible de las marcas y config normalizada", () => {
   assert.equal(textoLegibleCampo({ type: "image" }, ""), "");
   const c = campoParaEstructura({ id: "r", label: "R", type: "image", asset_id: "5", ancho_mm: 500, alineacion: "x", marcas_editables: 1 });
   assert.deepEqual([c.asset_id, c.ancho_mm, c.alineacion, c.marcas_editables, c.imprimir_sin_marcas], [5, 190, "center", true, true]);
+});
+
+const DSL_FICHA = [
+  "ÚTERO: :: {{posicion|text|Anteversoflexo}}, diámetro longitudinal de {{largo|number}} mm, anteroposterior de {{ap|number}} mm y transverso de {{transv|number}} mm.  Volumen: {{vol|number|||volumen:largo,ap,transv}} cc",
+  "- Morfología uterina: :: {{v|select|Regular|Regular;Irregular}}",
+  "MIOMETRIO :: {{v|text|Visualizado simétrico}}",
+  "MAMA DERECHA",
+  "- Piel :: {{v|text|Delgada sin deformaciones.}}",
+].join("\n");
+
+test("ficha: el texto del constructor se convierte en filas con huecos y vuelve igual", () => {
+  const filas = textoAFilasFicha(DSL_FICHA);
+  assert.equal(filas.length, 5);
+  assert.deepEqual(filas.map((f) => f.nivel), [0, 1, 0, 0, 1]);
+  assert.equal(filas[0].template, "{{posicion}}, diámetro longitudinal de {{largo}} mm, anteroposterior de {{ap}} mm y transverso de {{transv}} mm.  Volumen: {{vol}} cc");
+  assert.deepEqual(filas[0].slots.map((s) => s.id), ["posicion", "largo", "ap", "transv", "vol"]);
+  assert.deepEqual(filas[0].slots[4].computed, { tipo: "volumen", de: ["largo", "ap", "transv"] });
+  assert.deepEqual(filas[1].slots[0].options, ["Regular", "Irregular"]);
+  assert.equal(filas[3].template, "", "una fila sin descripción es un rótulo de grupo");
+  assert.equal(filasFichaATexto(filas), DSL_FICHA);
+  // al editar, las filas conservan su id por etiqueta
+  const otra = textoAFilasFicha("MIOMETRIO :: {{v|text|Otro}}\n" + DSL_FICHA, filas);
+  assert.equal(otra.find((f) => f.label === "MIOMETRIO").id, filas[2].id);
+});
+
+const campoFicha = () => ({ type: "ficha", filas: textoAFilasFicha(DSL_FICHA) });
+
+test("ficha: valores iniciales, texto legible y volumen automático dentro de la fila", () => {
+  const c = campoFicha();
+  const ini = JSON.parse(valorInicialCampo(c));
+  assert.equal(ini[c.filas[0].id].posicion, "Anteversoflexo");
+  assert.equal(ini[c.filas[3].id], undefined, "el rótulo de grupo no lleva valores");
+  assert.equal(textoLegibleCampo(c, JSON.stringify(ini)).split("\n")[1], "Morfología uterina: Regular");
+  const sec = [{ id: "utero", campos: [{ id: "ficha", ...c }] }];
+  const fila0 = c.filas[0].id;
+  const r = aplicarCalculos(sec, { utero: { ficha: JSON.stringify({ [fila0]: { largo: "40", ap: "30", transv: "20" } }) } });
+  assert.equal(JSON.parse(r.contenido.utero.ficha)[fila0].vol, "12.6");
+});
+
+test("frase: una lista o fecha vacía no deja «___» y un número vacío sí", () => {
+  const slots = [{ id: "a", type: "number" }, { id: "b", type: "select" }];
+  assert.equal(textoLegibleCampo({ type: "sentence", template: "Mide {{a}} mm {{b}}", slots }, '{"a":"5"}'), "Mide 5 mm");
+  assert.equal(textoLegibleCampo({ type: "sentence", template: "Mide {{a}} mm {{b}}", slots }, '{"b":"normal"}'), "Mide ___ mm normal");
+});
+
+test("tabla: valores prellenados por fila (solo algunas filas llevan «Adecuado») van y vuelven en el texto", () => {
+  const cols = [{ id: "medida", label: "Medida" }, { id: "percentil", label: "Percentil" }];
+  const filas = textoAFilasTabla("Diámetro biparietal (mm) | Percentil=%\nCisterna magna (mm) | Percentil=Adecuado\nHueso nasal (mm)", cols);
+  assert.deepEqual(filas[1].defaults, { percentil: "Adecuado" });
+  assert.equal(filas[2].defaults, undefined);
+  assert.equal(filasTablaATexto(filas, cols), "Diámetro biparietal (mm) | Percentil=%\nCisterna magna (mm) | Percentil=Adecuado\nHueso nasal (mm)");
+  const ini = JSON.parse(valorInicialCampo({ type: "table", columns: cols, rows: filas }));
+  assert.equal(ini[filas[1].id].percentil, "Adecuado");
+  assert.equal(ini[filas[2].id].percentil, undefined);
 });

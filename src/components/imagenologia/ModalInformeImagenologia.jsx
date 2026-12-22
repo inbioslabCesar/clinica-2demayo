@@ -886,7 +886,7 @@ export default function ModalInformeImagenologia({
                     <div className="grid grid-cols-12 gap-3">
                       {section.campos?.map((campo) => (
                         <div key={campo.id} className="contents">
-                        <div className={widthToGridClass(['sentence', 'checklist', 'table', 'group', 'image'].includes(campo.type) ? 'full' : campo.width)}>
+                        <div className={widthToGridClass(['sentence', 'checklist', 'table', 'group', 'image', 'ficha'].includes(campo.type) ? 'full' : campo.width)}>
                           {campo.label ? (
                             <label className="block text-sm font-medium mb-1">
                               {campo.label}

@@ -4152,6 +4152,69 @@ prueba('imagenología v2 fase 2 (BD): se sube una imagen grande, se reduce, se i
 
 
 
+
+prueba('imagenología v2: ficha Estructura/Descripción (filas, subfilas, rótulos de grupo, huecos y volumen)', function () {
+    $c = img_campos_config_tipo(['filas' => [
+        ['label' => 'ÚTERO:', 'template' => '{{pos}}, de {{largo}} mm', 'slots' => [['id' => 'pos', 'valor_base' => 'Anteversoflexo'], ['id' => 'largo', 'type' => 'number']]],
+        ['label' => 'Ecogenicidad:', 'nivel' => 1, 'template' => '{{v}}', 'slots' => [['id' => 'v', 'type' => 'select', 'options' => ['Homogéneo', 'Heterogéneo']]]],
+        ['label' => 'MAMA DERECHA', 'template' => ''],
+        ['label' => 'Piel', 'nivel' => 1, 'template' => '{{v}}'],
+        ['label' => 'MAMA IZQUIERDA', 'template' => ''],
+        ['label' => 'Piel', 'nivel' => 1, 'template' => '{{v}}'],
+    ], 'col_descripcion' => 'DESCRICIÓN'], 'ficha');
+    iguales(['utero', 'ecogenicidad', 'mama_derecha', 'piel', 'mama_izquierda', 'piel_2'], array_column($c['filas'], 'id'));
+    iguales('DESCRICIÓN', $c['col_descripcion'], 'se respeta el texto exacto del doctor');
+    $campo = ['type' => 'ficha'] + $c;
+    $raw = json_encode(['utero' => ['pos' => 'Anteversoflexo', 'largo' => '70'], 'ecogenicidad' => ['v' => 'Homogéneo'], 'piel' => ['v' => 'Delgada']], JSON_UNESCAPED_UNICODE);
+    $h = img_campos_html($campo, $raw);
+    verdadero(strpos($h, 'ESTRUCTURA') !== false && strpos($h, 'DESCRICIÓN') !== false, 'encabezado de la tabla');
+    verdadero(strpos($h, 'Anteversoflexo, de 70 mm') !== false, 'la frase de la fila queda armada');
+    verdadero(strpos($h, 'MAMA DERECHA') !== false, 'el rótulo de grupo sale si alguna de sus filas tiene datos');
+    verdadero(strpos($h, 'MAMA IZQUIERDA') === false, 'el rótulo de grupo sin datos no sale');
+    iguales('', img_campos_html($campo, ''), 'sin datos no imprime nada');
+    iguales("ÚTERO: Anteversoflexo, de 70 mm\nEcogenicidad: Homogéneo\nPiel Delgada", img_campos_texto_legible($campo, $raw));
+});
+
+prueba('imagenología v2: nota fija, checklist con grupos/por defecto por ítem y tabla sin columna de rótulos', function () {
+    $nota = img_campos_config_tipo(['texto' => "  Nota legal\n\nOtra  ", 'tamano' => 'pequeno'], 'nota');
+    iguales("Nota legal\n\nOtra", $nota['texto']);
+    $h = img_campos_html(['type' => 'nota'] + $nota, '');
+    verdadero(strpos($h, 'Nota legal') !== false && strpos($h, 'font-size:7px') !== false, 'se imprime siempre, en letra pequeña');
+    verdadero(!img_campos_tiene_contenido_estructural(['type' => 'nota', 'texto' => '']), 'una nota vacía no se guarda');
+
+    $chk = img_campos_config_tipo(['items' => [
+        ['label' => 'Cabeza', 'grupo' => true], ['label' => 'Forma', 'default' => 'Normal'], ['label' => 'Tumoraciones', 'default' => 'No visible'],
+        ['label' => 'Cara', 'grupo' => true], ['label' => 'Perfil'],
+    ], 'comentario' => true], 'checklist');
+    verdadero(!empty($chk['items'][0]['grupo']) && $chk['items'][2]['default'] === 'No visible');
+    $campo = ['type' => 'checklist'] + $chk;
+    $h = img_campos_html($campo, json_encode(['forma' => ['v' => 'Normal'], 'tumoraciones' => ['v' => 'No visible']]));
+    verdadero(strpos($h, 'Cabeza') !== false && strpos($h, 'Cara') === false, 'el encabezado de un grupo sin datos no sale');
+    verdadero(strpos($h, 'Comentario') === false, 'la columna Comentario solo aparece si alguien escribió un comentario');
+    $h2 = img_campos_html($campo, json_encode(['forma' => ['v' => 'Anormal', 'c' => 'asimétrica']]));
+    verdadero(strpos($h2, 'Comentario') !== false && strpos($h2, 'asimétrica') !== false);
+
+    $tabla = img_campos_config_tipo(['sin_rotulo' => 1, 'columns' => [['label' => 'Riesgo basal'], ['label' => 'Interpretación']], 'rows' => [['id' => 'r', 'label' => 'Riesgo', 'defaults' => ['interpretacion' => 'Bajo riesgo', 'inexistente' => 'x']]]], 'table');
+    iguales(['interpretacion' => 'Bajo riesgo'], $tabla['rows'][0]['defaults'], 'el valor de una columna que no existe se descarta');
+    $h = img_campos_html(['type' => 'table'] + $tabla, json_encode(['r' => ['interpretacion' => 'Bajo riesgo']]));
+    verdadero(strpos($h, 'Riesgo basal') !== false && substr_count($h, '<th style') === 2, 'sin la columna de rótulos solo hay 2 encabezados');
+});
+
+prueba('imagenología v2: una frase marcada «siempre» se imprime con los huecos a la vista y las separaciones de 3+ espacios se conservan', function () {
+    $f = img_campos_config_tipo(['template' => 'Feto único de {{sem}} semanas y {{dias}} días', 'siempre' => 1, 'slots' => [['id' => 'sem', 'type' => 'number'], ['id' => 'dias', 'type' => 'number']]], 'sentence');
+    $campo = ['type' => 'sentence'] + $f;
+    verdadero(strpos(img_campos_html($campo, ''), 'Feto único de ___ semanas y ___ días') !== false);
+    $g = ['type' => 'sentence', 'template' => 'Fuma: {{a}}     Diabetes: {{b}}', 'slots' => [['id' => 'a', 'type' => 'select'], ['id' => 'b', 'type' => 'select']]];
+    verdadero(strpos(img_campos_html($g, json_encode(['a' => 'no', 'b' => 'no'])), '&emsp;') !== false, 'separación entre datos de la misma línea');
+    iguales('', img_campos_html(['type' => 'sentence', 'template' => 'x {{a}}', 'slots' => [['id' => 'a']]], ''), 'sin «siempre» y sin datos no sale');
+});
+
+prueba('imagenología v2: las secciones pueden ocultar su título en el PDF', function () {
+    $n = img_normalize_secciones([['id' => 's', 'nombre' => 'S', 'sin_titulo' => true, 'campos' => [['id' => 'a', 'type' => 'text']]], ['id' => 't', 'nombre' => 'T', 'campos' => [['id' => 'b', 'type' => 'text']]]]);
+    verdadero(!empty($n[0]['sin_titulo']) && !isset($n[1]['sin_titulo']));
+});
+
+
 prueba('plantillas Dorcas: los 3 JSON piloto son válidos, no pierden campos al normalizar y sus valores base son coherentes', function () {
     global $root;
     $archivos = glob($root . '/plantillas/dorcas/*.json');
@@ -4169,7 +4232,7 @@ prueba('plantillas Dorcas: los 3 JSON piloto son válidos, no pierden campos al 
     }
     $morf = json_decode(file_get_contents($root . '/plantillas/dorcas/morfologica.json'), true);
     $nota = '';
-    foreach ($morf['estructura_json']['sections'] as $sec) foreach ($sec['campos'] as $c) if ($c['id'] === 'nota_legal') $nota = $c['valor_base'];
+    foreach ($morf['estructura_json']['sections'] as $sec) foreach ($sec['campos'] as $c) if ($c['id'] === 'nota_legal') $nota = $c['texto'];
     verdadero(strpos($nota, 'incluye sexo fetal') !== false && strpos($nota, '(as low as reasonable achievable).') !== false, 'la nota legal está completa, tomada del PPTX');
     verdadero(strpos($nota, "\n\nNota importante: Este estudio") !== false, 'las dos notas quedan en párrafos separados');
 });

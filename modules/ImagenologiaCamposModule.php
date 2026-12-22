@@ -12,7 +12,7 @@
  */
 
 const IMG_CAMPOS_TIPOS_SIMPLES = ['text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox'];
-const IMG_CAMPOS_TIPOS_COMPLEJOS = ['multiselect', 'sentence', 'checklist', 'table', 'group', 'image'];
+const IMG_CAMPOS_TIPOS_COMPLEJOS = ['multiselect', 'sentence', 'checklist', 'table', 'group', 'image', 'ficha', 'nota'];
 const IMG_CAMPOS_TIPOS_COLUMNA = ['text', 'number', 'select'];
 const IMG_CAMPOS_TIPOS_SLOT = ['text', 'number', 'select', 'date'];
 const IMG_CAMPOS_ANCHOS = ['sixth', 'quarter', 'third', 'half', 'full'];
@@ -23,11 +23,12 @@ function img_campos_tipos_validos(): array {
 
 /** Tipos cuyo valor NO es un string plano (el PDF los pinta con su propio render). */
 function img_campos_es_complejo_pdf(string $tipo): bool {
-    return in_array(strtolower(trim($tipo)), ['date', 'multiselect', 'sentence', 'checklist', 'table', 'group', 'image'], true);
+    return in_array(strtolower(trim($tipo)), ['date', 'multiselect', 'sentence', 'checklist', 'table', 'group', 'image', 'ficha', 'nota'], true);
 }
 
 function img_campos_slug_id($v): string {
-    $s = strtolower(trim((string)$v));
+    // Igual que slugify() del constructor: sin tildes (Interpretación → interpretacion).
+    $s = strtr(mb_strtolower(trim((string)$v), 'UTF-8'), ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n']);
     $s = preg_replace('/[^a-z0-9_]+/', '_', $s);
     return trim((string)$s, '_');
 }
@@ -97,8 +98,35 @@ function img_campos_normalizar_defs($lista, array $tipos, int $max): array {
     return $out;
 }
 
+/** Huecos {{id}} de una frase, en orden de aparición, con la configuración previa de cada uno. */
+function img_campos_slots_de_template(string $tpl, array $prevSlots): array {
+    $ids = [];
+    if (preg_match_all('/\{\{\s*([a-z0-9_]+)\s*\}\}/i', $tpl, $m)) {
+        foreach ($m[1] as $sid) {
+            $sid = strtolower($sid);
+            if (!in_array($sid, $ids, true)) $ids[] = $sid;
+        }
+    }
+    $prev = [];
+    foreach ($prevSlots as $sl) {
+        if (is_array($sl) && isset($sl['id'])) $prev[strtolower((string)$sl['id'])] = $sl;
+    }
+    $slots = [];
+    foreach (array_slice($ids, 0, 40) as $sid) {
+        $def = img_campos_normalizar_def(array_merge(['id' => $sid, 'label' => $sid], (array)($prev[$sid] ?? []), ['id' => $sid]), IMG_CAMPOS_TIPOS_SLOT);
+        if ($def === null) continue;
+        $comp = $prev[$sid]['computed'] ?? null;
+        if (is_array($comp) && ($comp['tipo'] ?? '') === 'volumen' && is_array($comp['de'] ?? null) && count($comp['de']) === 3) {
+            $def['computed'] = ['tipo' => 'volumen', 'de' => array_map('img_campos_slug_id', array_values($comp['de']))];
+        }
+        $slots[] = $def;
+    }
+    return $slots;
+}
+
 /**
- * Normaliza la configuración propia del tipo. Devuelve las claves extra a fusionar en el campo.
+ * Configuración propia del tipo.
+ * Devuelve las claves extra a fusionar en el campo.
  */
 function img_campos_config_tipo(array $c, string $tipo): array {
     $extra = [];
@@ -108,42 +136,82 @@ function img_campos_config_tipo(array $c, string $tipo): array {
     if ($tipo === 'sentence') {
         $tpl = img_campos_texto_corto($c['template'] ?? '', 2000);
         $extra['template'] = $tpl;
-        $ids = [];
-        if (preg_match_all('/\{\{\s*([a-z0-9_]+)\s*\}\}/i', $tpl, $m)) {
-            foreach ($m[1] as $sid) {
-                $sid = strtolower($sid);
-                if (!in_array($sid, $ids, true)) $ids[] = $sid;
-            }
+        $extra['slots'] = img_campos_slots_de_template($tpl, (array)($c['slots'] ?? []));
+        if (!empty($c['siempre'])) $extra['siempre'] = true; // se imprime aunque no se haya llenado (huecos «___»)
+    }
+    if ($tipo === 'ficha') {
+        $extra['col_estructura'] = img_campos_texto_corto($c['col_estructura'] ?? 'ESTRUCTURA', 60) ?: 'ESTRUCTURA';
+        $extra['col_descripcion'] = img_campos_texto_corto($c['col_descripcion'] ?? 'DESCRIPCIÓN', 60) ?: 'DESCRIPCIÓN';
+        $filas = [];
+        $usados = [];
+        foreach ((array)($c['filas'] ?? []) as $f) {
+            if (!is_array($f)) continue;
+            $label = img_campos_texto_corto($f['label'] ?? '');
+            $id = img_campos_slug_id($f['id'] ?? $label);
+            if ($label === '' || $id === '') continue;
+            // Las filas de una ficha repiten rótulos (Piel, Ecogenicidad…): se numeran en vez de descartarse.
+            $base = $id;
+            for ($n = 2; isset($usados[$id]); $n++) $id = $base . '_' . $n;
+            $usados[$id] = true;
+            $tpl = img_campos_texto_corto($f['template'] ?? '', 2000);
+            $filas[] = [
+                'id' => $id,
+                'label' => $label,
+                'nivel' => ((int)($f['nivel'] ?? 0)) >= 1 ? 1 : 0,
+                'template' => $tpl,
+                'slots' => img_campos_slots_de_template($tpl, (array)($f['slots'] ?? [])),
+            ];
+            if (count($filas) >= 120) break;
         }
-        $prev = [];
-        foreach ((array)($c['slots'] ?? []) as $s) {
-            if (is_array($s) && isset($s['id'])) $prev[strtolower((string)$s['id'])] = $s;
-        }
-        $slots = [];
-        foreach (array_slice($ids, 0, 40) as $sid) {
-            $def = img_campos_normalizar_def(array_merge(['id' => $sid, 'label' => $sid], (array)($prev[$sid] ?? []), ['id' => $sid]), IMG_CAMPOS_TIPOS_SLOT);
-            if ($def === null) continue;
-            $comp = $prev[$sid]['computed'] ?? null;
-            if (is_array($comp) && ($comp['tipo'] ?? '') === 'volumen' && is_array($comp['de'] ?? null) && count($comp['de']) === 3) {
-                $def['computed'] = ['tipo' => 'volumen', 'de' => array_map('img_campos_slug_id', array_values($comp['de']))];
-            }
-            $slots[] = $def;
-        }
-        $extra['slots'] = $slots;
+        $extra['filas'] = $filas;
     }
     if ($tipo === 'checklist') {
         $opts = img_campos_lista_opciones($c['options'] ?? [], 8);
         if (empty($opts)) $opts = ['Normal', 'Anormal', 'No visible'];
         $extra['options'] = $opts;
-        $extra['items'] = img_campos_lista_id_label($c['items'] ?? []);
+        $items = [];
+        $usadosIt = [];
+        foreach ((array)($c['items'] ?? []) as $it) {
+            if (!is_array($it)) continue;
+            $label = img_campos_texto_corto($it['label'] ?? '');
+            $id = img_campos_slug_id($it['id'] ?? $label);
+            if ($label === '' || $id === '' || isset($usadosIt[$id])) continue;
+            $usadosIt[$id] = true;
+            $fila = ['id' => $id, 'label' => $label];
+            if (!empty($it['grupo'])) {
+                $fila['grupo'] = true; // fila de encabezado (Cabeza, Cara…), sin opciones
+            } elseif (isset($it['default']) && in_array((string)$it['default'], $opts, true)) {
+                $fila['default'] = (string)$it['default'];
+            }
+            $items[] = $fila;
+            if (count($items) >= 200) break;
+        }
+        $extra['items'] = $items;
         $def = img_campos_texto_corto($c['default'] ?? '');
         $extra['default'] = in_array($def, $opts, true) ? $def : '';
         $extra['comentario'] = (bool)($c['comentario'] ?? false);
     }
     if ($tipo === 'table') {
         $extra['row_header'] = img_campos_texto_corto($c['row_header'] ?? '');
+        $extra['sin_rotulo'] = (bool)($c['sin_rotulo'] ?? false);
         $extra['columns'] = img_campos_normalizar_defs($c['columns'] ?? [], IMG_CAMPOS_TIPOS_COLUMNA, 12);
         $extra['rows'] = img_campos_lista_id_label($c['rows'] ?? []);
+        // Valores prellenados por fila (p. ej. «Adecuado» solo en algunas filas de la fetometría).
+        $porId = [];
+        foreach ((array)($c['rows'] ?? []) as $r) {
+            if (is_array($r) && isset($r['id']) && is_array($r['defaults'] ?? null)) $porId[img_campos_slug_id($r['id'])] = $r['defaults'];
+        }
+        $colIds = array_column($extra['columns'], 'id');
+        foreach ($extra['rows'] as &$fila) {
+            $def = [];
+            foreach ((array)($porId[$fila['id']] ?? []) as $cid => $v) {
+                $cid = img_campos_slug_id($cid);
+                $v = img_campos_texto_corto($v, 500);
+                if ($v !== '' && in_array($cid, $colIds, true)) $def[$cid] = $v;
+            }
+            if ($def) $fila['defaults'] = $def;
+        }
+        unset($fila);
     }
     if ($tipo === 'group') {
         $extra['campos'] = img_campos_normalizar_defs($c['campos'] ?? [], IMG_CAMPOS_TIPOS_SIMPLES, 20);
@@ -153,6 +221,10 @@ function img_campos_config_tipo(array $c, string $tipo): array {
         $extra['max'] = $max > 0 ? $max : 12;
         $extra['titulos'] = img_campos_lista_opciones($c['titulos'] ?? [], 50);
         $extra['item_label'] = img_campos_texto_corto($c['item_label'] ?? '');
+    }
+    if ($tipo === 'nota') {
+        $extra['texto'] = trim(mb_substr((string)($c['texto'] ?? ''), 0, 8000, 'UTF-8'));
+        $extra['tamano'] = ($c['tamano'] ?? 'normal') === 'pequeno' ? 'pequeno' : 'normal';
     }
     if ($tipo === 'image') {
         $extra['asset_id'] = max(0, (int)($c['asset_id'] ?? 0));
@@ -186,6 +258,8 @@ function img_campos_tiene_contenido_estructural(array $campo): bool {
         'table' => !empty($campo['columns']) && !empty($campo['rows']),
         'group' => !empty($campo['campos']),
         'image' => (int)($campo['asset_id'] ?? 0) > 0,
+        'ficha' => !empty($campo['filas']),
+        'nota' => trim((string)($campo['texto'] ?? '')) !== '',
         default => true,
     };
 }
@@ -217,15 +291,22 @@ function img_campos_esc($v): string {
 
 function img_campos_frase(array $campo, $raw, bool $html): string {
     $vals = img_campos_json($raw, []);
-    if (!is_array($vals)) return '';
-    $conDatos = false;
+    if (!is_array($vals)) $vals = [];
+    return img_campos_frase_de((string)($campo['template'] ?? ''), (array)($campo['slots'] ?? []), $vals, $html, !empty($campo['siempre']));
+}
+
+/**
+ * Arma una frase con los valores de sus huecos. '' si ningún hueco tiene dato.
+ * Un número o texto vacío se imprime «___»; una lista o fecha vacía no imprime nada.
+ */
+function img_campos_frase_de(string $tpl, array $slots, array $vals, bool $html, bool $siempre = false): string {
+    $conDatos = $siempre;
     $tipos = [];
-    foreach ((array)($campo['slots'] ?? []) as $s) {
+    foreach ($slots as $s) {
         $tipos[(string)$s['id']] = (string)($s['type'] ?? 'text');
         if (!img_campos_vacio($vals[$s['id']] ?? null)) $conDatos = true;
     }
     if (!$conDatos) return '';
-    $tpl = (string)($campo['template'] ?? '');
     $partes = preg_split('/(\{\{\s*[a-z0-9_]+\s*\}\})/i', $tpl, -1, PREG_SPLIT_DELIM_CAPTURE);
     $out = '';
     foreach ($partes as $parte) {
@@ -233,7 +314,7 @@ function img_campos_frase(array $campo, $raw, bool $html): string {
             $id = strtolower($m[1]);
             $v = $vals[$id] ?? '';
             if (img_campos_vacio($v)) {
-                $out .= '___';
+                $out .= in_array($tipos[$id] ?? 'text', ['select', 'date'], true) ? '' : '___';
             } else {
                 $v = trim((string)$v);
                 if (($tipos[$id] ?? '') === 'date') $v = img_campos_fecha($v);
@@ -243,7 +324,9 @@ function img_campos_frase(array $campo, $raw, bool $html): string {
             $out .= $html ? img_campos_esc($parte) : $parte;
         }
     }
-    return $out;
+    // Tres o más espacios seguidos separan datos de una misma línea (como en el formato original).
+    $out = $html ? preg_replace('/ {3,}/', ' &emsp; ', $out) : preg_replace('/ {3,}/', '   ', $out);
+    return trim(preg_replace('/ {2}/', ' ', (string)$out));
 }
 
 /**
@@ -262,6 +345,7 @@ function img_campos_texto_legible(array $campo, $raw): string {
         $vals = img_campos_json($raw, []);
         $out = [];
         foreach ((array)($campo['items'] ?? []) as $i) {
+            if (!empty($i['grupo'])) continue;
             $e = (array)($vals[$i['id']] ?? []);
             $partes = array_filter([(string)($e['v'] ?? ''), (string)($e['c'] ?? '')], fn($x) => trim($x) !== '');
             if ($partes) $out[] = $i['label'] . ': ' . implode(' – ', $partes);
@@ -300,6 +384,16 @@ function img_campos_texto_legible(array $campo, $raw): string {
         require_once __DIR__ . '/ImagenologiaAssetsModule.php';
         return img_assets_texto($campo, $raw);
     }
+    if ($tipo === 'nota') return '';
+    if ($tipo === 'ficha') {
+        $vals = img_campos_json($raw, []);
+        $out = [];
+        foreach ((array)($campo['filas'] ?? []) as $f) {
+            $t = img_campos_frase_de((string)$f['template'], (array)$f['slots'], (array)($vals[$f['id']] ?? []), false);
+            if ($t !== '') $out[] = trim($f['label']) . ' ' . $t;
+        }
+        return implode("\n", $out);
+    }
     if ($tipo === 'checkbox') {
         return in_array(strtolower(trim((string)$raw)), ['1', 'true', 'si', 's', 'x', 'checked', 'marcado'], true) ? 'Sí' : '';
     }
@@ -315,6 +409,15 @@ const IMG_CAMPOS_TD = 'border:1px solid #cbd5e1;padding:3px 5px;font-size:9px;ve
  */
 function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
     $tipo = strtolower(trim((string)($campo['type'] ?? '')));
+    if ($tipo === 'sentence' && !empty($campo['siempre'])) {
+        $t = img_campos_frase($campo, $raw, true);
+        return $t === '' ? '' : '<div class="content">' . nl2br($t) . '</div>';
+    }
+    if ($tipo === 'nota') {
+        // Texto fijo de la plantilla (nota legal, aviso): no depende de lo que escriba el médico.
+        $tam = ($campo['tamano'] ?? 'normal') === 'pequeno' ? '7px;color:#444;' : '9px;';
+        return '<div style="font-size:' . $tam . 'margin:3px 0;">' . nl2br(img_campos_esc($campo['texto'] ?? '')) . '</div>';
+    }
     if ($tipo === 'image') {
         // La imagen de la plantilla se imprime aunque el médico no haya puesto marcas.
         require_once __DIR__ . '/ImagenologiaAssetsModule.php';
@@ -333,28 +436,85 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
         $t = img_campos_frase($campo, $raw, true);
         return $t === '' ? '' : '<div class="content">' . nl2br($t) . '</div>';
     }
+    if ($tipo === 'ficha') {
+        $vals = img_campos_json($raw, []);
+        if (!is_array($vals)) return '';
+        $filas = [];
+        $hayDatos = false;
+        foreach ((array)($campo['filas'] ?? []) as $f) {
+            $txt = img_campos_frase_de((string)$f['template'], (array)$f['slots'], (array)($vals[$f['id']] ?? []), true);
+            if ($txt !== '') $hayDatos = true;
+            $filas[] = [$f, $txt];
+        }
+        if (!$hayDatos) return '';
+        $rows = '';
+        $n = count($filas);
+        foreach ($filas as $i => [$f, $txt]) {
+            $esCabecera = trim((string)$f['template']) === '';
+            if ($esCabecera) {
+                // Rótulo de grupo sin descripción (p. ej. «MAMA DERECHA»): solo se imprime si alguna fila siguiente tiene datos.
+                $sigue = false;
+                for ($j = $i + 1; $j < $n; $j++) {
+                    if ($filas[$j][0]['nivel'] === 0 && trim((string)$filas[$j][0]['template']) === '') break;
+                    if ($filas[$j][1] !== '') { $sigue = true; break; }
+                }
+                if (!$sigue) continue;
+            } elseif ($txt === '') {
+                continue;
+            }
+            $sangria = $f['nivel'] >= 1 ? 'padding-left:16px;' : 'color:#1d3d7a;';
+            $rows .= '<tr style="page-break-inside:avoid;"><td style="' . IMG_CAMPOS_TD . 'background:#f3f6fb;width:34%;' . $sangria . '">' . img_campos_esc($f['label']) . '</td>'
+                . '<td style="' . IMG_CAMPOS_TD . '">' . $txt . '</td></tr>';
+        }
+        if ($rows === '') return '';
+        $th = 'background:#0b2a63;color:#ffffff;border:1px solid #0b2a63;padding:3px 5px;font-size:9px;text-align:center;';
+        return '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;"><thead><tr><th style="' . $th . '">'
+            . img_campos_esc($campo['col_estructura'] ?? 'ESTRUCTURA') . '</th><th style="' . $th . '">'
+            . img_campos_esc($campo['col_descripcion'] ?? 'DESCRIPCIÓN') . '</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+    }
     if ($tipo === 'checklist') {
         $vals = img_campos_json($raw, []);
         if (!is_array($vals)) return '';
         $opts = (array)($campo['options'] ?? []);
-        $conComentario = !empty($campo['comentario']);
+        $conComentario = false;
+        if (!empty($campo['comentario'])) {
+            foreach ($vals as $e0) { if (is_array($e0) && trim((string)($e0['c'] ?? '')) !== '') { $conComentario = true; break; } }
+        }
+        $items = array_values((array)($campo['items'] ?? []));
+        $anchoCols = 1 + count($opts) + ($conComentario ? 1 : 0);
         $filas = '';
-        foreach ((array)($campo['items'] ?? []) as $i) {
-            $e = (array)($vals[$i['id']] ?? []);
+        $hayItem = false;
+        foreach ($items as $i => $it) {
+            if (!empty($it['grupo'])) {
+                // Encabezado de grupo: solo si algún ítem de su grupo tiene dato.
+                $sigue = false;
+                for ($j = $i + 1; $j < count($items); $j++) {
+                    if (!empty($items[$j]['grupo'])) break;
+                    $e2 = (array)($vals[$items[$j]['id']] ?? []);
+                    if (trim((string)($e2['v'] ?? '')) !== '' || trim((string)($e2['c'] ?? '')) !== '') { $sigue = true; break; }
+                }
+                if ($sigue) {
+                    $filas .= '<tr style="page-break-inside:avoid;"><td colspan="' . $anchoCols . '" style="' . IMG_CAMPOS_TD . 'background:#f3f6fb;color:#1d3d7a;">' . img_campos_esc($it['label']) . '</td></tr>';
+                }
+                continue;
+            }
+            $e = (array)($vals[$it['id']] ?? []);
             $v = trim((string)($e['v'] ?? ''));
             $c = trim((string)($e['c'] ?? ''));
             if ($v === '' && $c === '') continue;
-            $filas .= '<tr style="page-break-inside:avoid;"><td style="' . IMG_CAMPOS_TD . '">' . img_campos_esc($i['label']) . '</td>';
+            $hayItem = true;
+            $filas .= '<tr style="page-break-inside:avoid;"><td style="' . IMG_CAMPOS_TD . 'padding-left:14px;">' . img_campos_esc($it['label']) . '</td>';
             foreach ($opts as $o) {
                 $filas .= '<td style="' . IMG_CAMPOS_TD . 'text-align:center;width:11%;">' . ($v === $o ? '<b>X</b>' : '') . '</td>';
             }
             if ($conComentario) $filas .= '<td style="' . IMG_CAMPOS_TD . '">' . img_campos_esc($c) . '</td>';
             $filas .= '</tr>';
         }
-        if ($filas === '') return '';
-        $th = '<tr><th style="' . IMG_CAMPOS_TH . '">&nbsp;</th>';
-        foreach ($opts as $o) $th .= '<th style="' . IMG_CAMPOS_TH . 'text-align:center;">' . img_campos_esc($o) . '</th>';
-        if ($conComentario) $th .= '<th style="' . IMG_CAMPOS_TH . '">Comentario</th>';
+        if (!$hayItem) return '';
+        $thc = 'background:#0b2a63;color:#ffffff;border:1px solid #0b2a63;padding:3px 5px;font-size:9px;text-align:center;';
+        $th = '<tr><th style="' . $thc . '">&nbsp;</th>';
+        foreach ($opts as $o) $th .= '<th style="' . $thc . '">' . img_campos_esc($o) . '</th>';
+        if ($conComentario) $th .= '<th style="' . $thc . '">Comentario</th>';
         $th .= '</tr>';
         return '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;"><thead>' . $th . '</thead><tbody>' . $filas . '</tbody></table>';
     }
@@ -362,6 +522,7 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
         $vals = img_campos_json($raw, []);
         if (!is_array($vals)) return '';
         $cols = (array)($campo['columns'] ?? []);
+        $sinRotulo = !empty($campo['sin_rotulo']);
         $filas = '';
         foreach ((array)($campo['rows'] ?? []) as $r) {
             $fila = (array)($vals[$r['id']] ?? []);
@@ -373,11 +534,12 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
                 $celdas .= '<td style="' . IMG_CAMPOS_TD . '">' . img_campos_esc($v) . '</td>';
             }
             if (!$alguno) continue;
-            $filas .= '<tr style="page-break-inside:avoid;"><td style="' . IMG_CAMPOS_TD . '">' . img_campos_esc($r['label']) . '</td>' . $celdas . '</tr>';
+            $filas .= '<tr style="page-break-inside:avoid;">' . ($sinRotulo ? '' : '<td style="' . IMG_CAMPOS_TD . '">' . img_campos_esc($r['label']) . '</td>') . $celdas . '</tr>';
         }
         if ($filas === '') return '';
-        $th = '<tr><th style="' . IMG_CAMPOS_TH . '">' . img_campos_esc($campo['row_header'] ?? '') . '</th>';
-        foreach ($cols as $c) $th .= '<th style="' . IMG_CAMPOS_TH . '">' . img_campos_esc($c['label']) . '</th>';
+        $thc = 'background:#0b2a63;color:#ffffff;border:1px solid #0b2a63;padding:3px 5px;font-size:9px;text-align:center;';
+        $th = '<tr>' . ($sinRotulo ? '' : '<th style="' . $thc . '">' . img_campos_esc($campo['row_header'] ?? '') . '</th>');
+        foreach ($cols as $c) $th .= '<th style="' . $thc . '">' . img_campos_esc($c['label']) . '</th>';
         $th .= '</tr>';
         return '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;"><thead>' . $th . '</thead><tbody>' . $filas . '</tbody></table>';
     }
@@ -473,7 +635,9 @@ function img_normalize_secciones(array $sections): array {
             $campos[] = $campoNuevo;
         }
         if (!empty($campos)) {
-            $clean[] = ['id' => $id, 'nombre' => $nombre, 'campos' => $campos];
+            $secNueva = ['id' => $id, 'nombre' => $nombre, 'campos' => $campos];
+            if (!empty($s['sin_titulo'])) $secNueva['sin_titulo'] = true;
+            $clean[] = $secNueva;
         }
     }
     return $clean;
@@ -546,6 +710,26 @@ function img_campos_validar_defaults(array $secciones): array {
                 foreach ($c['columns'] ?? [] as $col) {
                     if (($col['type'] ?? '') === 'select' && ($col['valor_base'] ?? '') !== '' && !in_array($col['valor_base'], $col['options'] ?? [], true)) {
                         $problemas[] = "$donde.{$col['id']}: el valor base no es una de sus opciones";
+                    }
+                }
+            }
+            if ($tipo === 'checklist') {
+                foreach ($c['items'] ?? [] as $it) {
+                    if (isset($it['default']) && !in_array($it['default'], $c['options'] ?? [], true)) {
+                        $problemas[] = "$donde.{$it['id']}: el valor por defecto no es una de sus opciones";
+                    }
+                }
+            }
+            if ($tipo === 'ficha') {
+                foreach ($c['filas'] ?? [] as $f) {
+                    $ids = array_column($f['slots'], 'id');
+                    foreach ($f['slots'] as $sl) {
+                        if (($sl['type'] ?? '') === 'select' && ($sl['valor_base'] ?? '') !== '' && !in_array($sl['valor_base'], $sl['options'] ?? [], true)) {
+                            $problemas[] = "$donde.{$f['id']}.{$sl['id']}: el valor base no es una de sus opciones";
+                        }
+                        foreach ($sl['computed']['de'] ?? [] as $ref) {
+                            if (!in_array($ref, $ids, true)) $problemas[] = "$donde.{$f['id']}.{$sl['id']}: el cálculo usa «{$ref}», que no es un hueco de la fila";
+                        }
                     }
                 }
             }

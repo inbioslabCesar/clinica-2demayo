@@ -568,6 +568,7 @@ $html = '
             page-break-inside: auto;
         }
         .section-title {
+            page-break-after: avoid;
             font-size: 13px;
             font-weight: bold;
             color: #0066cc;
@@ -625,6 +626,7 @@ $html = '
             margin: 8px 0;
         }
         .compact-layout .section-title {
+            page-break-after: avoid;
             font-size: 12px;
             padding-bottom: 3px;
             margin-bottom: 6px;
@@ -877,9 +879,17 @@ if (!empty($plantillaSections)) {
             // En secciones con campos v2, si el estudio no llenó nada de la sección (p. ej. un tamizaje no
             // realizado) no se imprime ni su título. Las secciones antiguas siguen igual que siempre.
             $posAntesTitulo = strlen($html);
-            $html .= '<div class="section-title">' . htmlspecialchars($sectionNombre) . '</div>';
-            $posTrasTitulo = strlen($html);
+            $tituloHtml = empty($section['sin_titulo']) ? '<div class="section-title">' . htmlspecialchars($sectionNombre) . '</div>' : '';
             $seccionTieneV2 = count(array_filter((array)($section['campos'] ?? []), fn($c) => img_campos_es_complejo_pdf((string)($c['type'] ?? '')))) > 0;
+            // En secciones v2 el título se imprime junto con su primer contenido (así no queda solo al pie de
+            // una página, separado de su tabla). En las antiguas va primero, como siempre.
+            $tituloPendiente = '';
+            if ($seccionTieneV2) {
+                $tituloPendiente = $tituloHtml;
+            } else {
+                $html .= $tituloHtml;
+            }
+            $posTrasTitulo = strlen($html);
 
             $sectionBase = $section;
             $sectionContenidoBase = $sectionContenido;
@@ -888,20 +898,30 @@ if (!empty($plantillaSections)) {
                 // Campos v2 (frase, checklist, tabla, grupo, selección múltiple, fecha)
                 $campoV2 = (array)$runPdf['campos'][0];
                 $htmlV2 = img_campos_html($campoV2, $sectionContenidoBase[(string)($campoV2['id'] ?? '')] ?? '', $mysqli);
+                $bloqueV2 = '';
                 if ($htmlV2 !== '' && $isCompactLayout && in_array(($campoV2['type'] ?? ''), ['date', 'multiselect'], true)) {
                     // En modo compacto, fecha y selección múltiple se leen en una línea como los campos de texto.
-                    $html .= '<div class="field-inline"><strong>' . htmlspecialchars(trim((string)($campoV2['label'] ?? ''))) . ':</strong> '
+                    $bloqueV2 = '<div class="field-inline"><strong>' . htmlspecialchars(trim((string)($campoV2['label'] ?? ''))) . ':</strong> '
                         . htmlspecialchars(img_campos_texto_legible($campoV2, $sectionContenidoBase[(string)($campoV2['id'] ?? '')] ?? '')) . '</div>';
                 } elseif ($htmlV2 !== '') {
                     $labelV2 = trim((string)($campoV2['label'] ?? ''));
-                    $html .= '<div class="field-row">';
-                    if ($labelV2 !== '' && !in_array(($campoV2['type'] ?? ''), ['sentence', 'image'], true)) {
-                        $html .= '<span class="field-name">' . htmlspecialchars($labelV2) . '</span>';
+                    $bloqueV2 = '<div class="field-row">';
+                    if ($labelV2 !== '' && !in_array(($campoV2['type'] ?? ''), ['sentence', 'image', 'ficha', 'nota'], true)) {
+                        $bloqueV2 .= '<span class="field-name">' . htmlspecialchars($labelV2) . '</span>';
                     }
-                    $html .= $htmlV2 . '</div>';
+                    $bloqueV2 .= $htmlV2 . '</div>';
+                }
+                if ($bloqueV2 !== '') {
+                    if ($tituloPendiente !== '') {
+                        $html .= '<div style="page-break-inside:avoid;">' . $tituloPendiente . $bloqueV2 . '</div>';
+                        $tituloPendiente = '';
+                    } else {
+                        $html .= $bloqueV2;
+                    }
                 }
                 continue;
             }
+            $posAntesTramo = strlen($html);
             $section = $sectionBase;
             $section['campos'] = $runPdf['campos'];
             $sectionContenido = !empty($runPdf['todo'])
@@ -1162,6 +1182,10 @@ if (!empty($plantillaSections)) {
                 }
             } else {
                 $html .= '<div class="content">' . nl2br(htmlspecialchars((string)$contenido[$sectionId])) . '</div>';
+            }
+            if ($tituloPendiente !== '' && strlen($html) > $posAntesTramo) {
+                $html = substr($html, 0, $posAntesTramo) . $tituloPendiente . substr($html, $posAntesTramo);
+                $tituloPendiente = '';
             }
             }
             if ($seccionTieneV2 && strlen($html) === $posTrasTitulo) {
