@@ -5,6 +5,7 @@ require_once __DIR__ . '/db_ocupacional.php';
 require_once __DIR__ . '/modules/OcupacionalEsquema.php';
 require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
 require_once __DIR__ . '/modules/OcupacionalTrabajadorIdentidad.php';
+require_once __DIR__ . '/modules/OcupacionalConclusiones.php';
 // El portal exige además su propio módulo (db_ocupacional.php ya exigió 'ocupacional').
 ModulosInstalacion::exigir($mysqli ?? ($pdo ?? null), 'portal_empresas');
 
@@ -35,6 +36,23 @@ function portal_regla_permitida($conn, $clave)
     $row = $stmt->get_result()->fetch_assoc();
     $stmt->close();
     return !$row || trim((string)$row['valor']) !== '0';
+}
+
+// Reglas que solo se activan cuando la clinica las enciende de forma explicita (valor '1'); sin llave = apagado.
+function portal_regla_activada($conn, $clave)
+{
+    if (!OcupacionalCacheEsquema::tablaExiste($conn, 'ocupacional_configuracion')) {
+        return false;
+    }
+    $stmt = $conn->prepare('SELECT valor FROM ocupacional_configuracion WHERE clave = ? LIMIT 1');
+    if (!$stmt) {
+        return false;
+    }
+    $stmt->bind_param('s', $clave);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row && trim((string)$row['valor']) === '1';
 }
 
 function bind_dynamic_empresa_portal($stmt, $types, $params)
@@ -735,6 +753,10 @@ if ($accion === 'certificado_data') {
                 'empresa' => (string)($cab['empresa'] ?? ''),
                 'tipo_codigo' => (string)($cab['tipo_codigo'] ?? ''),
                 'tipo_nombre' => (string)($cab['tipo_nombre'] ?? ''),
+                // Conclusiones clinicas (CIE-10 y recomendaciones) solo si la clinica lo permite para el portal; por defecto NO.
+                'conclusiones_evaluacion' => portal_regla_activada($mysqliOcup, 'portal_certificado_retiro_conclusiones')
+                    ? OcupacionalConclusiones::deOrden($mysqliOcup, $ordenId)
+                    : null,
                 'protocolo_descripcion' => (string)($cab['protocolo_descripcion'] ?? ''),
                 'documento_numero' => (string)($cab['documento_numero'] ?? ''),
                 'puesto_trabajo' => (string)($cab['puesto_trabajo'] ?? ''),

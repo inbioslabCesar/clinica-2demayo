@@ -5,6 +5,7 @@ import {
   obtenerDescargaInterconsultaEmpresaPortal,
 } from "../../api/empresaPortalApi";
 import { BASE_URL } from "../../config/config";
+import { clasificarTipoEvaluacion } from "../../utils/tipoEvaluacionOcupacional";
 
 const ESTADOS_ORDEN = ["", "emitida", "en_proceso", "completada", "cerrada", "anulada"];
 const FALLBACK_LOGO_SRC = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'/>";
@@ -311,7 +312,8 @@ export default function EmpresaPortalPanelPage({ usuario, onLogout }) {
       const cmp = String(medico.cmp || "").trim();
       const rne = String(medico.rne || "").trim();
       const rna = String(medico.rna || "").trim();
-      const tipoCodigo = String(orden.tipo_codigo || "").trim().toUpperCase();
+      const tipoClasificado = clasificarTipoEvaluacion({ codigo: orden.tipo_codigo, nombre: orden.tipo_nombre });
+      const esRetiro = tipoClasificado === "retiro";
       const aptitud = String(orden.aptitud_final || "").trim().toUpperCase();
       const fechaEvaluacionIso = resolveCertificadoFechaEvaluacion(orden);
       const fechaEmisionIso = resolveCertificadoFechaEmision(orden);
@@ -373,9 +375,9 @@ export default function EmpresaPortalPanelPage({ usuario, onLogout }) {
       y += 14;
 
       drawCell(x, y, 52, 10, "TIPO DE EVALUACION", { bold: true, fontSize: 8.2 });
-      drawCell(x + 52, y, 42, 10, `OCUPACIONAL     ${mark(tipoCodigo === "PRE")}`, { center: true, fontSize: 8.4 });
-      drawCell(x + 94, y, 42, 10, `PERIODICO     ${mark(tipoCodigo === "PER")}`, { center: true, fontSize: 8.4 });
-      drawCell(x + 136, y, 42, 10, `RETIRO     ${mark(tipoCodigo === "POST")}`, { center: true, fontSize: 8.4 });
+      drawCell(x + 52, y, 42, 10, `OCUPACIONAL     ${mark(tipoClasificado === "pre")}`, { center: true, fontSize: 8.4 });
+      drawCell(x + 94, y, 42, 10, `PERIODICO     ${mark(tipoClasificado === "periodico")}`, { center: true, fontSize: 8.4 });
+      drawCell(x + 136, y, 42, 10, `RETIRO     ${mark(esRetiro)}`, { center: true, fontSize: 8.4 });
       y += 10;
 
       drawCell(x, y, 52, 9, "DOCUMENTO DE IDENTIDAD", { bold: true, fontSize: 7.8 });
@@ -405,6 +407,19 @@ export default function EmpresaPortalPanelPage({ usuario, onLogout }) {
       drawCell(x, y, width, 14, `Conclusion segun protocolo ${String(orden.protocolo_descripcion || "-")} estipulado`, { center: true, fontSize: 9 });
       y += 14;
 
+      if (esRetiro) {
+        // Certificado de retiro (como el del sistema original): conclusiones en lugar de las casillas de aptitud.
+        const conclusiones = orden.conclusiones_evaluacion;
+        const lineasDx = [];
+        if (conclusiones) {
+          if (conclusiones.diagnostico_principal) lineasDx.push(conclusiones.diagnostico_principal);
+          (conclusiones.diagnosticos || []).slice(0, 6).forEach((d) => lineasDx.push(`CIE-10 ${d.codigo || "-"} - ${d.nombre || ""}`));
+        }
+        const textoDx = lineasDx.length > 0 ? lineasDx.join("\n") : (conclusiones === null ? "Las conclusiones medicas son confidenciales y se entregan al trabajador." : "Sin diagnosticos registrados");
+        drawCell(x, y, width, 30, `Conclusiones:\n${textoDx}`, { fontSize: 8 });
+        drawCell(x, y + 30, width, 18, `Recomendaciones:\n${conclusiones?.recomendaciones || "-"}`, { fontSize: 8 });
+        y += 48;
+      } else {
       const aptitudeLabelWidth = 55;
       const aptitudeMarkWidth = 26;
       const restrictionsWidth = width - aptitudeLabelWidth - aptitudeMarkWidth;
@@ -416,6 +431,7 @@ export default function EmpresaPortalPanelPage({ usuario, onLogout }) {
       drawCell(x + aptitudeLabelWidth, y + 32, aptitudeMarkWidth, 16, mark(aptitud === "NO_APTO"), { bold: true, center: true, fontSize: 10 });
       drawCell(x + aptitudeLabelWidth + aptitudeMarkWidth, y, restrictionsWidth, 48, `Restricciones:\n${String(orden.restriccion_final || "Ninguna")}`, { fontSize: 8 });
       y += 48;
+      }
 
       drawCell(x, y, width, 63, "");
       if (logoSelloDataUrl) {
@@ -471,7 +487,7 @@ export default function EmpresaPortalPanelPage({ usuario, onLogout }) {
       doc.text("Segun referencia R.M. 312-2011", x + 1, y + 14);
 
       const safeCode = String(orden.codigo || `orden_${ordenId}`).replace(/[^A-Za-z0-9_-]/g, "_");
-      doc.save(`certificado_aptitud_${safeCode}.pdf`);
+      doc.save(`${esRetiro ? "certificado_retiro" : "certificado_aptitud"}_${safeCode}.pdf`);
     } catch (err) {
       setError(err.message || "No se pudo descargar el certificado");
     } finally {
