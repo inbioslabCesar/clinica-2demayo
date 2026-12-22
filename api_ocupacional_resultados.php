@@ -628,6 +628,77 @@ function fetch_lab_snapshot_from_core_result_ocup($connCore, $laboratorioExamenI
     return is_string($json) ? $json : '';
 }
 
+// Sistemas del examen fisico de la evaluacion medica (EV_0001 del sistema original). Cada uno guarda sis_<clave> = 'sin'|'con'
+// (sin / con hallazgos) y sis_<clave>_desc. Por defecto todo «sin hallazgos», como la normalizacion de psicologia.
+function evaluacion_medica_sistemas_result_ocup()
+{
+    return [
+        'piel' => 'Piel y faneras', 'oidos' => 'Oidos', 'nariz' => 'Nariz', 'boca' => 'Boca y faringe', 'cuello' => 'Cuello',
+        'respiratorio' => 'Aparato respiratorio', 'cardiovascular' => 'Aparato cardiovascular', 'digestivo' => 'Aparato digestivo',
+        'genitourinario' => 'Aparato genitourinario', 'locomotor' => 'Aparato locomotor', 'marcha' => 'Marcha', 'columna' => 'Columna',
+        'superiores' => 'Miembros superiores', 'inferiores' => 'Miembros inferiores', 'linfatico' => 'Sistema linfatico', 'nervioso' => 'Sistema nervioso',
+    ];
+}
+
+function build_evaluacion_medica_defaults_result_ocup()
+{
+    $d = [
+        'anamnesis' => '',
+        'ectoscopia' => '',
+        'estado_mental' => '',
+    ];
+    foreach (evaluacion_medica_sistemas_result_ocup() as $clave => $_etiqueta) {
+        $d['sis_' . $clave] = 'sin';
+        $d['sis_' . $clave . '_desc'] = '';
+    }
+    $d['conclusion'] = '';
+    $d['diagnosticos'] = [];
+    $d['conclusion_otros'] = '';
+    $d['recomendaciones'] = '';
+    $d['observaciones'] = '';
+    return $d;
+}
+
+// Conclusiones ya finalizadas de los demas examenes de la orden (la evaluacion medica las muestra juntas, como las secciones
+// VI a XIV del formato original). Solo lectura: cada examen se edita en su propio formato.
+function conclusiones_otros_examenes_result_ocup($conn, $ordenId, $detalleIdActual)
+{
+    $stmt = $conn->prepare('SELECT rc.orden_detalle_id, rc.datos_json, d.examen_descripcion
+                            FROM ocupacional_resultados_clinicos rc
+                            INNER JOIN ocupacional_orden_detalle d ON d.id = rc.orden_detalle_id
+                            WHERE rc.orden_id = ? AND rc.estado = "finalizado" AND rc.orden_detalle_id <> ?
+                            ORDER BY d.id');
+    if (!$stmt) {
+        return [];
+    }
+    $stmt->bind_param('ii', $ordenId, $detalleIdActual);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $out = [];
+    while ($r = $res->fetch_assoc()) {
+        $datos = json_decode((string)$r['datos_json'], true);
+        if (!is_array($datos)) {
+            continue;
+        }
+        $partes = [];
+        foreach (['conclusion', 'impresion', 'conclusion_cognitiva', 'conclusion_emocional', 'hallazgos'] as $k) {
+            $v = trim((string)($datos[$k] ?? ''));
+            if ($v !== '' && !in_array($v, $partes, true)) {
+                $partes[] = $v;
+            }
+        }
+        if (!empty($partes)) {
+            $out[] = [
+                'detalle_id' => (int)$r['orden_detalle_id'],
+                'examen' => (string)$r['examen_descripcion'],
+                'texto' => implode("\n", $partes),
+            ];
+        }
+    }
+    $stmt->close();
+    return $out;
+}
+
 function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDescripcion = '', $valoresNormales = '', $labSnapshotJson = '')
 {
     switch ($templateCode) {
@@ -646,16 +717,7 @@ function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDesc
                 'observaciones' => '',
             ];
         case 'evaluacion_medica_ocupacional':
-            return [
-                'motivo_evaluacion' => '',
-                'antecedentes_ocupacionales' => '',
-                'antecedentes_personales' => '',
-                'anamnesis' => '',
-                'examen_fisico' => '',
-                'diagnostico' => '',
-                'conclusion' => '',
-                'recomendaciones' => '',
-            ];
+            return build_evaluacion_medica_defaults_result_ocup();
         case 'lab_basico':
             $snapshot = decode_json_any_result_ocup($labSnapshotJson);
             $parametros = !empty($snapshot)
@@ -823,13 +885,6 @@ function validate_finalized_data_result_ocup($templateCode, $data)
         return;
     }
 
-    if ($templateCode === 'evaluacion_medica_ocupacional') {
-        require_text_result_ocup($data, 'anamnesis', 'Anamnesis');
-        require_text_result_ocup($data, 'examen_fisico', 'Examen fisico');
-        require_text_result_ocup($data, 'conclusion', 'Conclusion');
-        return;
-    }
-
     if ($templateCode === 'oftalmologia_basica') {
         require_text_result_ocup($data, 'agudeza_visual_od', 'Agudeza visual OD');
         require_text_result_ocup($data, 'agudeza_visual_oi', 'Agudeza visual OI');
@@ -854,6 +909,26 @@ function validate_finalized_data_result_ocup($templateCode, $data)
             out_result_ocup(422, ['success' => false, 'error' => 'Registre al menos un parametro de laboratorio con nombre y resultado']);
         }
         require_text_result_ocup($data, 'conclusion', 'Conclusion de laboratorio');
+        return;
+    }
+
+    if ($templateCode === 'evaluacion_medica_ocupacional') {
+        // Resultados guardados con el formato anterior (examen_fisico + conclusion) siguen siendo validos.
+        $legacyResult = trim((string)($data['examen_fisico'] ?? '')) !== '' && trim((string)($data['conclusion'] ?? '')) !== '';
+        if ($legacyResult && trim((string)($data['anamnesis'] ?? '')) === '') {
+            return;
+        }
+        require_text_result_ocup($data, 'anamnesis', 'Anamnesis');
+        foreach (evaluacion_medica_sistemas_result_ocup() as $clave => $etiqueta) {
+            $estado = trim((string)($data['sis_' . $clave] ?? 'sin'));
+            if (!in_array($estado, ['sin', 'con'], true)) {
+                out_result_ocup(422, ['success' => false, 'error' => 'Estado invalido en ' . $etiqueta]);
+            }
+            if ($estado === 'con' && trim((string)($data['sis_' . $clave . '_desc'] ?? '')) === '') {
+                out_result_ocup(422, ['success' => false, 'error' => 'Describa los hallazgos de: ' . $etiqueta]);
+            }
+        }
+        require_text_result_ocup($data, 'conclusion', 'Diagnostico medico ocupacional');
         return;
     }
 
@@ -1534,6 +1609,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         'data' => $dataRow,
         'plantilla_sugerida' => (count($catalog) > 0 ? $catalog[0]['datos_json'] : $templateData),
         'plantillas_disponibles' => $plantillasDisponibles,
+        'otros_resultados' => $templateCode === 'evaluacion_medica_ocupacional'
+            ? conclusiones_otros_examenes_result_ocup($mysqliOcup, (int)$detalle['orden_id'], (int)$detalle['id'])
+            : [],
     ]);
 }
 

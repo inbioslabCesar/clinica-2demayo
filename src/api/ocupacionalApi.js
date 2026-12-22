@@ -1078,6 +1078,7 @@ export async function obtenerResultadoClinicoOcupacional({ ordenDetalleId, forma
     data: payload.data || null,
     plantillaSugerida: payload.plantilla_sugerida || null,
     plantillasDisponibles: payload.plantillas_disponibles || [],
+    otrosResultados: payload.otros_resultados || [],
   };
 }
 
