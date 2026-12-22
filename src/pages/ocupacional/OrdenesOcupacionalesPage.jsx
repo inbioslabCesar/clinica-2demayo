@@ -4,13 +4,20 @@ import {
   FiAlertCircle,
   FiCheckCircle,
   FiSearch,
+  FiAward,
   FiClipboard,
+  FiDroplet,
   FiEdit2,
   FiEye,
   FiFileText,
+  FiFolder,
+  FiHeart,
   FiImage,
   FiMoreHorizontal,
+  FiPenTool,
   FiPrinter,
+  FiShield,
+  FiSlash,
   FiTrash2,
   FiUserCheck,
   FiXCircle,
@@ -161,17 +168,41 @@ function formatTrabajadorLabel(trabajador) {
   return extra ? `${nombre} | ${extra}` : nombre;
 }
 
-function ActionIconButton({ icon: _Icon, label, disabled = false, active = false, badge = 0, onClick }) {
+// Colores por tipo de botón (clases completas para que Tailwind las detecte). Sin `tone` el botón es el gris de siempre.
+const TONOS_ACCION = {
+  expediente: "border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100",
+  certificado: "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100",
+  consentimiento: "border-teal-300 bg-teal-50 text-teal-700 hover:bg-teal-100",
+  firma: "border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100",
+  exoneracion_rx: "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100",
+  consentimiento_vih: "border-red-300 bg-red-50 text-red-700 hover:bg-red-100",
+  consentimiento_hcg: "border-pink-300 bg-pink-50 text-pink-700 hover:bg-pink-100",
+};
+
+// Icono y rótulo corto de cada documento (el rótulo se ve bajo el icono; el nombre completo, al pasar el mouse).
+const PRESENTACION_DOCUMENTO = {
+  consentimiento: { Icono: FiShield, corto: "Decl. jurada" },
+  firma: { Icono: FiPenTool, corto: "Firma" },
+  exoneracion_rx: { Icono: FiSlash, corto: "Exon. RX" },
+  consentimiento_vih: { Icono: FiDroplet, corto: "VIH" },
+  consentimiento_hcg: { Icono: FiHeart, corto: "hCG" },
+};
+
+function ActionIconButton({ icon: _Icon, label, disabled = false, active = false, badge = 0, onClick, tone = "", corto = "" }) {
+  const clasesBase = tone && TONOS_ACCION[tone]
+    ? TONOS_ACCION[tone]
+    : "border-slate-300 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50 hover:text-violet-700";
   return (
     <button
       type="button"
-      className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-md border text-lg transition-colors ${active ? "border-violet-500 bg-violet-600 text-white" : "border-slate-300 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50 hover:text-violet-700"} disabled:cursor-not-allowed disabled:opacity-35`}
+      className={`relative flex ${corto ? "h-14 w-16 flex-col gap-0.5 text-lg" : "h-11 w-11 text-lg"} shrink-0 items-center justify-center rounded-md border transition-colors ${active ? "border-violet-500 bg-violet-600 text-white" : clasesBase} disabled:cursor-not-allowed disabled:opacity-35`}
       onClick={onClick}
       disabled={disabled}
       title={label}
       aria-label={label}
     >
       <_Icon aria-hidden="true" />
+      {corto ? <span className="text-[10px] font-semibold leading-none">{corto}</span> : null}
       {Number(badge || 0) > 0 ? (
         <span className="absolute -right-1.5 -top-1.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-4 text-white">
           {badge}
@@ -3643,7 +3674,8 @@ export default function OrdenesOcupacionalesPage() {
                 onClick={() => onVerDetalle(selectedOrder.id, "aptitud")}
               />
               <ActionIconButton
-                icon={FiFileText}
+                icon={FiAward}
+                tone="certificado"
                 label={selectedOrder?.certificado_emitido ? "Certificado emitido" : "Certificado con logo"}
                 disabled={!selectedOrder || selectedOrder.estado === "anulada" || !String(selectedOrder.aptitud_final || "").trim() || certificandoId === selectedOrder.id}
                 active={Boolean(selectedOrder?.certificado_emitido)}
@@ -3661,8 +3693,11 @@ export default function OrdenesOcupacionalesPage() {
                 disabled={!selectedOrder || selectedOrder.estado === "anulada" || pdfId === selectedOrder.id}
                 onClick={() => onDescargarPdf(selectedOrder.id)}
               />
+              <span className="mx-1 w-px shrink-0 self-stretch bg-slate-300" aria-hidden="true" />
               <ActionIconButton
-                icon={FiFileText}
+                icon={FiFolder}
+                tone="expediente"
+                corto="Historia"
                 label={historiaCompletaId === selectedOrder?.id ? "Generando historia clinica..." : "Historia clinica completa (PDF)"}
                 disabled={!selectedOrder || selectedOrder.estado === "anulada" || historiaCompletaId > 0}
                 onClick={() => onHistoriaCompleta(selectedOrder.id)}
@@ -3670,12 +3705,15 @@ export default function OrdenesOcupacionalesPage() {
               {DOCUMENTOS_LEGALES.filter((docLegal) => !docLegal.opcional || resumen?.documentos_vih_hcg).map((docLegal) => (
                 <ActionIconButton
                   key={docLegal.clave}
-                  icon={FiFileText}
+                  icon={PRESENTACION_DOCUMENTO[docLegal.clave]?.Icono || FiFileText}
+                  tone={docLegal.clave}
+                  corto={PRESENTACION_DOCUMENTO[docLegal.clave]?.corto || ""}
                   label={docLegal.titulo}
                   disabled={!selectedOrder || selectedOrder.estado === "anulada"}
                   onClick={() => onImprimirDocumentoLegal(docLegal.clave, selectedOrder.id)}
                 />
               ))}
+              <span className="mx-1 w-px shrink-0 self-stretch bg-slate-300" aria-hidden="true" />
               <ActionIconButton
                 icon={FiPrinter}
                 label="Imprimir hoja de ruta"
