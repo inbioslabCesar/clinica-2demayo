@@ -8,6 +8,8 @@
  *
  * - Idempotente: se identifica cada plantilla por nombre + tipo de examen; sin --actualizar no se toca ninguna existente.
  * - Pasa por la MISMA normalización que el constructor (img_normalize_secciones), así lo guardado es válido.
+ * - Las plantillas cargadas quedan con fecha antigua a propósito: el modal abre por defecto la plantilla editada más
+ *   recientemente, y una plantilla de un estudio concreto no debe pasar a ser la predeterminada de todas las ecografías.
  * - No borra ni desactiva nada. Los informes ya emitidos conservan su propia copia (plantilla_json).
  */
 require_once __DIR__ . '/../config/db_resolver.php';
@@ -83,7 +85,7 @@ foreach ($archivos as $archivo) {
     $resumen = count($secciones) . ' secciones, ' . $enNormal . ' campos';
     if (!$existente) {
         if (!$dry) {
-            $st = $db->prepare('INSERT INTO imagenologia_plantillas (nombre, tipo_examen, descripcion, estructura_json, es_activa) VALUES (?, ?, ?, ?, 1)');
+            $st = $db->prepare("INSERT INTO imagenologia_plantillas (nombre, tipo_examen, descripcion, estructura_json, es_activa, created_at, updated_at) VALUES (?, ?, ?, ?, 1, '2020-01-01 00:00:00', '2020-01-01 00:00:00')");
             $st->bind_param('ssss', $nombre, $tipo, $desc, $json);
             $st->execute();
             $st->close();
@@ -92,7 +94,7 @@ foreach ($archivos as $archivo) {
     } elseif ($actualizar) {
         if (!$dry) {
             $id = (int)$existente['id'];
-            $st = $db->prepare('UPDATE imagenologia_plantillas SET descripcion = ?, estructura_json = ?, es_activa = 1, updated_at = NOW() WHERE id = ?');
+            $st = $db->prepare("UPDATE imagenologia_plantillas SET descripcion = ?, estructura_json = ?, es_activa = 1, updated_at = '2020-01-01 00:00:00' WHERE id = ?");
             $st->bind_param('ssi', $desc, $json, $id);
             $st->execute();
             $st->close();

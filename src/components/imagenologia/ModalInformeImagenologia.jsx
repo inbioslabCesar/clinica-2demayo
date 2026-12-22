@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import CampoInformeImagenologia from './CampoInformeImagenologia';
-import { valorInicialCampo, aplicarCalculos, completarCamposNuevos, TIPOS_CON_COMPONENTE } from '../../utils/imagenologiaCampos';
+import { valorInicialCampo, aplicarCalculos, completarCamposNuevos, plantillaPorSimilitud, TIPOS_CON_COMPONENTE } from '../../utils/imagenologiaCampos';
 import { createPortal } from 'react-dom';
 import { FiX, FiDownload, FiSave, FiLoader } from 'react-icons/fi';
 import Swal from 'sweetalert2';
@@ -282,13 +282,15 @@ function resolveTemplateFromReport(templates = [], plantillaInforme = null) {
 }
 
 function resolveTemplateByContext(templates = [], { orden = null, informe = null } = {}) {
-  const fromOrder = pickTemplateByHintText(templates, `${orden?.indicaciones || ''} ${orden?.titulo || ''}`);
+  const textoOrden = `${orden?.indicaciones || ''} ${orden?.titulo || ''}`;
+  const fromOrder = pickTemplateByHintText(templates, textoOrden);
   if (fromOrder) return fromOrder;
 
   const fromTitle = pickTemplateByHintText(templates, `${informe?.titulo || ''}`);
   if (fromTitle) return fromTitle;
 
-  return null;
+  // Sin coincidencia exacta: la plantilla cuyo nombre más se parece al servicio (no una al azar).
+  return plantillaPorSimilitud(templates, textoOrden) || plantillaPorSimilitud(templates, `${informe?.titulo || ''}`);
 }
 
 function pickTipoPlantilla({ tipoExamenProp, orden, informe }) {

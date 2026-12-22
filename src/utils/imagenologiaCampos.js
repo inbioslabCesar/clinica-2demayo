@@ -155,6 +155,7 @@ function valorBaseChecked(v) {
 
 export function valorInicialSimple(campo) {
   if (campo.type === 'checkbox') return valorBaseChecked(campo.valor_base) ? '1' : '';
+  if (campo.type === 'date' && String(campo.valor_base || '').trim().toLowerCase() === 'hoy') return hoyIso();
   return campo.valor_base ? String(campo.valor_base) : '';
 }
 
@@ -644,4 +645,44 @@ export function completarCamposNuevos(contenido, secciones) {
     if (nueva) resultado = { ...resultado, [sec.id]: nueva };
   });
   return resultado;
+}
+
+// ── Elegir la plantilla que corresponde al servicio de la orden ─────────────
+
+const PALABRAS_VACIAS = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'con', 'por', 'para', 'y', 'en', 'a', 'al', 'un', 'una', 'ecografia', 'eco', 'estudio', 'examen']);
+
+function palabrasClave(texto) {
+  return String(texto || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !PALABRAS_VACIAS.has(w));
+}
+
+/**
+ * Plantilla cuyo nombre se parece al texto del servicio (p. ej. «ECOGRAFIA GINECO INTEGRAL» →
+ * «Chequeo ginecológico integral»). Una palabra coincide si una empieza por la otra (gineco ~ ginecologico).
+ * Gana la que más coincide; un empate no elige ninguna.
+ * Devuelve null si ninguna alcanza, para no elegir una plantilla al azar.
+ */
+export function plantillaPorSimilitud(plantillas, texto) {
+  const hint = palabrasClave(texto);
+  if (!hint.length) return null;
+  const candidatas = [];
+  (plantillas || []).forEach((p) => {
+    const palabras = palabrasClave(p?.nombre);
+    if (palabras.length < 2) return;
+    const coinciden = palabras.filter((w) => hint.some((h) => h === w || (Math.min(h.length, w.length) >= 5 && (h.startsWith(w) || w.startsWith(h))))).length;
+    const ratio = coinciden / palabras.length;
+    // Dos o más palabras en común; o, si el servicio es corto (≤ 2 palabras clave), la mitad del nombre.
+    const vale = (coinciden >= 2 && ratio >= 0.6) || (coinciden >= 1 && hint.length <= 2 && ratio >= 0.5);
+    if (vale) candidatas.push({ p, ratio, coinciden });
+  });
+  if (!candidatas.length) return null;
+  candidatas.sort((a, b) => b.ratio - a.ratio || b.coinciden - a.coinciden);
+  // Un empate no es una coincidencia: antes que elegir al azar, no se elige.
+  if (candidatas.length > 1 && candidatas[0].ratio === candidatas[1].ratio && candidatas[0].coinciden === candidatas[1].coinciden) return null;
+  return candidatas[0].p;
 }

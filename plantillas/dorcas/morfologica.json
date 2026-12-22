@@ -31,6 +31,13 @@
             "valor_base": ""
           },
           {
+            "id": "fecha_examen",
+            "label": "Fecha de examen",
+            "type": "date",
+            "width": "half",
+            "valor_base": "hoy"
+          },
+          {
             "id": "edad_gestacional",
             "label": "Edad gestacional",
             "type": "text",

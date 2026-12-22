@@ -17,6 +17,13 @@
             "valor_base": ""
           },
           {
+            "id": "fecha_examen",
+            "label": "Fecha de examen",
+            "type": "date",
+            "width": "third",
+            "valor_base": "hoy"
+          },
+          {
             "id": "via_evaluacion",
             "label": "Vía de Evaluación",
             "type": "select",

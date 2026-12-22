@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   textoAOpciones, textoAItems, textoADefs, defsATexto, slotsDeFrase, sincronizarSlots,
   valorInicialCampo, textoLegibleCampo, calcularVolumenCc, calcularEdadGestacional,
-  aplicarCalculos, campoParaEstructura, textoAFilasFicha, filasFichaATexto, textoAFilasTabla, filasTablaATexto, completarCamposNuevos,
+  aplicarCalculos, campoParaEstructura, textoAFilasFicha, filasFichaATexto, textoAFilasTabla, filasTablaATexto, completarCamposNuevos, plantillaPorSimilitud,
 } from "../../src/utils/imagenologiaCampos.js";
 
 test("opciones: una por línea, sin vacías ni repetidas", () => {
@@ -204,4 +204,25 @@ test("un informe o borrador de una versión anterior de la plantilla recibe el t
   assert.equal(r.nueva.hallazgos, "Ninguno", "sección nueva completa");
   assert.equal(viejo.pelvico.ficha, undefined, "no modifica el original");
   assert.equal(completarCamposNuevos(r, secciones), r, "si no falta nada devuelve el mismo objeto");
+});
+
+const PLANTILLAS = [
+  { id: 47, nombre: "Chequeo ginecológico integral" }, { id: 49, nombre: "Ecografía transvaginal / pélvica" },
+  { id: 48, nombre: "Ecografía morfológica fetal" }, { id: 28, nombre: "Doppler" }, { id: 29, nombre: "TRANSVAGINAL" },
+  { id: 18, nombre: "Ecografía Obstétrica" }, { id: 17, nombre: "Ecografía Abdominal" },
+];
+
+test("la plantilla se reconoce por el nombre del servicio, sin elegir una al azar", () => {
+  assert.equal(plantillaPorSimilitud(PLANTILLAS, "ECOGRAFIA GINECO INTEGRAL · ADICIONAL AUTORIZADO")?.id, 47);
+  assert.equal(plantillaPorSimilitud(PLANTILLAS, "Ecografía morfológica")?.id, 48);
+  assert.equal(plantillaPorSimilitud(PLANTILLAS, "ECOGRAFIA TRANSVAGINAL PELVICA")?.id, 49);
+  assert.equal(plantillaPorSimilitud(PLANTILLAS, "Ecografía obstétrica")?.id, undefined, "con una sola palabra clave no se arriesga");
+  assert.equal(plantillaPorSimilitud(PLANTILLAS, "Radiografía de tórax"), null);
+  assert.equal(plantillaPorSimilitud(PLANTILLAS, ""), null);
+});
+
+test("fecha con valor base «hoy» se prellena con la fecha actual", () => {
+  const f = valorInicialCampo({ type: "date", valor_base: "hoy" });
+  assert.match(f, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(valorInicialCampo({ type: "date", valor_base: "" }), "");
 });
