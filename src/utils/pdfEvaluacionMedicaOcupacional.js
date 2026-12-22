@@ -13,34 +13,32 @@ export function dibujarEvaluacionMedicaPdf(doc, { orden = {}, datos = {}, triaje
   L.datosGenerales(orden);
 
   titulo("II.- ANAMNESIS");
-  parrafo(datos.anamnesis, { minLineas: 3 });
+  parrafo(datos.anamnesis, { minLineas: 2 });
 
   titulo("III.- EXAMEN CLÍNICO");
   const pa = triaje.presion_sistolica || triaje.presion_diastolica ? `${triaje.presion_sistolica || "-"}/${triaje.presion_diastolica || "-"}` : "";
   const signos = [
-    ["Talla (cm)", triaje.talla_cm], ["Peso (kg)", triaje.peso_kg], ["IMC", triaje.imc], ["P. abdominal (cm)", triaje.perimetro_abdominal_cm],
+    ["Talla (cm)", triaje.talla_cm], ["Peso (kg)", triaje.peso_kg], ["IMC", triaje.imc], ["P. abd. (cm)", triaje.perimetro_abdominal_cm],
     ["F. resp. (rpm)", triaje.frecuencia_respiratoria], ["F. card. (lpm)", triaje.frecuencia_cardiaca], ["PA (mmHg)", pa], ["Temp. (°C)", triaje.temperatura],
   ];
-  const celda = ANCHO / 4;
+  // Una sola fila de 8 casillas (ahorra espacio para que la firma quepa en la misma hoja).
+  const celda = ANCHO / 8;
   signos.forEach(([etq, val], i) => {
-    const fila = Math.floor(i / 4);
-    const col = i % 4;
-    const cx = MARGEN + col * celda;
-    const cy = L.y + fila * 9;
+    const cx = MARGEN + i * celda;
+    const cy = L.y;
     doc.setDrawColor(120);
     doc.rect(cx, cy - 4, celda, 8.5);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.2);
-    doc.text(etq, cx + 1.5, cy - 0.6);
+    doc.setFontSize(6.4);
+    doc.text(etq, cx + 1.2, cy - 0.6);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
     doc.text(texto(val) || "-", cx + 1.5, cy + 3.4);
   });
   doc.setDrawColor(0);
-  L.y += 17;
-  etiquetaValor("Ectoscopia", datos.ectoscopia, MARGEN + 2, ANCHO - 4);
-  L.y += 6;
-  etiquetaValor("Estado mental", datos.estado_mental, MARGEN + 2, ANCHO - 4);
+  L.y += 10;
+  etiquetaValor("Ectoscopia", datos.ectoscopia, MARGEN + 2, 90);
+  etiquetaValor("Estado mental", datos.estado_mental, MARGEN + 98, 90);
   L.y += 8;
 
   titulo("IV.- EXAMEN FÍSICO POR ÓRGANOS Y SISTEMAS");
@@ -58,7 +56,7 @@ export function dibujarEvaluacionMedicaPdf(doc, { orden = {}, datos = {}, triaje
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8.4);
     const lineas = con ? doc.splitTextToSize(desc || "(sin descripción)", ANCHO - 94) : [];
-    const alto = Math.max(5, lineas.length * 4.2 + 1);
+    const alto = Math.max(4.5, lineas.length * 4.2 + 1);
     asegurar(alto);
     doc.text(etiqueta, MARGEN + 2, L.y);
     doc.text(con ? "" : "X", MARGEN + 69, L.y, { align: "center" });
@@ -119,8 +117,10 @@ export function dibujarEvaluacionMedicaPdf(doc, { orden = {}, datos = {}, triaje
     parrafo(datos.conclusion_otros);
   }
 
+  // La firma viaja con las recomendaciones: si no caben juntas, se pasa de página desde el título (nunca una firma sola).
+  asegurar(53);
   titulo("VII.- RECOMENDACIONES");
-  parrafo(datos.recomendaciones, { minLineas: 3 });
+  parrafo(datos.recomendaciones, { minLineas: 2 });
   if (texto(datos.observaciones) !== "") {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.6);
