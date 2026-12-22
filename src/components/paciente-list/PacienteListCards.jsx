@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import React, { memo } from "react";
 import { evaluarRegistroPaciente, textoMotivosRegistroIncompleto } from "../../utils/pacienteRegistroEstado";
 
@@ -70,7 +71,7 @@ const PacienteListCards = memo(function PacienteListCards({ pacientes, onEditar,
             {/* Información del paciente */}
             <div className="space-y-2">
               <div className="flex justify-between">
-                <span className="font-medium text-blue-800">{p.nombre} {p.apellido}</span>
+                <span className="font-medium text-blue-800">{nombreCompletoPaciente(p)}</span>
                 <span className="text-sm bg-blue-100 px-2 py-1 rounded">
                   {p.edad !== null ? `${p.edad} años` : 'Edad no registrada'}
                 </span>

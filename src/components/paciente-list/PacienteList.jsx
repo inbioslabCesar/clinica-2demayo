@@ -5,6 +5,7 @@ import { BASE_URL, fetchConfigSingleton } from "../../config/config";
 import { authFetch } from "../../utils/apiClient";
 import Swal from "sweetalert2";
 import usePacientes from "./usePacientes";
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import PacienteListHeader from "./PacienteListHeader";
 import PacienteListFilters from "./PacienteListFilters";
 import PacienteListTable from "./PacienteListTable";
@@ -59,7 +60,11 @@ function PacienteList() {
     setFechaHasta: _setFechaHasta,
     guardarPaciente,
     eliminarPaciente,
-    recargarPacientes
+    recargarPacientes,
+    sortBy,
+    setSortBy,
+    sortDir,
+    setSortDir
   } = usePacientes({
     initialPage,
     initialRowsPerPage: initialRows,
@@ -236,9 +241,7 @@ function PacienteList() {
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state?.openEditPacienteId]);
-  // Ordenamiento de columnas
-  const [sortBy, setSortBy] = useState("id");
-  const [sortDir, setSortDir] = useState("desc");
+  // Ordenamiento de columnas (lo aplica el servidor)
   const handleSort = (col) => {
     if (sortBy === col) {
       setSortDir(sortDir === "asc" ? "desc" : "asc");
@@ -289,7 +292,7 @@ function PacienteList() {
   }, [navigate, recargarPacientes]);
 
   const handleEliminar = useCallback(async (paciente) => {
-    const nombre = `${String(paciente?.nombre || "").trim()} ${String(paciente?.apellido || "").trim()}`.trim() || "Paciente";
+    const nombre = nombreCompletoPaciente(paciente) || "Paciente";
     const historia = String(paciente?.historia_clinica || "").trim();
     const dni = String(paciente?.dni || "").trim();
 

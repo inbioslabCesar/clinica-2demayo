@@ -1,4 +1,5 @@
 import React, { memo } from "react";
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { evaluarRegistroPaciente, textoMotivosRegistroIncompleto } from "../../utils/pacienteRegistroEstado";
 
 const CLASE_ACCION_SECUNDARIA = "rounded-md border bg-white px-2 py-1 text-xs font-medium transition-colors";
@@ -10,8 +11,7 @@ const PacienteListTable = memo(function PacienteListTable({ pacientes, onEditar,
         <thead>
           <tr className="bg-blue-100">
             <th className="px-2 py-1 border cursor-pointer" onClick={() => handleSort("historia_clinica")}>HC {sortBy === "historia_clinica" ? (sortDir === "asc" ? "▲" : "▼") : ""}</th>
-            <th className="px-2 py-1 border cursor-pointer" onClick={() => handleSort("nombre")}>Nombre {sortBy === "nombre" ? (sortDir === "asc" ? "▲" : "▼") : ""}</th>
-            <th className="px-2 py-1 border cursor-pointer" onClick={() => handleSort("apellido")}>Apellido {sortBy === "apellido" ? (sortDir === "asc" ? "▲" : "▼") : ""}</th>
+            <th className="px-2 py-1 border cursor-pointer" onClick={() => handleSort("paciente")}>Paciente {sortBy === "paciente" ? (sortDir === "asc" ? "▲" : "▼") : ""}</th>
             <th className="px-2 py-1 border cursor-pointer" onClick={() => handleSort("edad")}>Edad {sortBy === "edad" ? (sortDir === "asc" ? "▲" : "▼") : ""}</th>
             <th className="px-2 py-1 border cursor-pointer" onClick={() => handleSort("dni")}>DNI {sortBy === "dni" ? (sortDir === "asc" ? "▲" : "▼") : ""}</th>
             <th className="px-2 py-1 border cursor-pointer" onClick={() => handleSort("tipo_seguro")}>Tipo de seguro {sortBy === "tipo_seguro" ? (sortDir === "asc" ? "▲" : "▼") : ""}</th>
@@ -30,8 +30,7 @@ const PacienteListTable = memo(function PacienteListTable({ pacientes, onEditar,
             return (
             <tr key={p.id} className="hover:bg-blue-50">
               <td className="border px-2 py-1">{p.historia_clinica}</td>
-              <td className="border px-2 py-1">{p.nombre}</td>
-              <td className="border px-2 py-1">{p.apellido}</td>
+              <td className="border px-2 py-1">{nombreCompletoPaciente(p)}</td>
               <td className="border px-2 py-1">{p.edad !== null ? p.edad : '-'} </td>
               <td className="border px-2 py-1">{p.dni}</td>
               <td className="border px-2 py-1">

@@ -1,3 +1,4 @@
+import { guardarOrdenNombrePaciente } from '../utils/nombrePaciente';
 // src/config/config.js
 // Detectar automáticamente el entorno
 const localHosts = new Set(['localhost', '127.0.0.1', '::1']);
@@ -103,6 +104,7 @@ if (typeof window !== 'undefined') {
     window.addEventListener('clinica-config-updated', (event) => {
         cacheAgendaSlotMinutes(event?.detail?.duracion_slot_min);
         cacheAgendaProgramacionModo(event?.detail?.agenda_programacion_modo);
+        guardarOrdenNombrePaciente(event?.detail?.orden_nombre_paciente);
     });
 }
 
@@ -119,6 +121,7 @@ export function fetchConfigSingleton() {
         .then(data => {
             cacheAgendaSlotMinutes(data?.data?.duracion_slot_min);
             cacheAgendaProgramacionModo(data?.data?.agenda_programacion_modo);
+            guardarOrdenNombrePaciente(data?.data?.orden_nombre_paciente);
             _configResolvedAt = Date.now();
             return data;
         })

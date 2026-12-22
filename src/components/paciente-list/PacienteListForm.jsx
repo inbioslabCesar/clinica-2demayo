@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import React, { useState, useRef, useEffect } from "react";
 import { BASE_URL } from "../../config/config";
 import Swal from "sweetalert2";
@@ -188,7 +189,7 @@ function PacienteListForm({ initialData = {}, onRegistroExitoso, guardarPaciente
     }));
     setDniLookup({
       status: "idle",
-      message: `Ficha cargada: ${p.nombre} ${p.apellido} (HC: ${p.historia_clinica || "-"})`,
+      message: `Ficha cargada: ${nombreCompletoPaciente(p)} (HC: ${p.historia_clinica || "-"})`,
       paciente: p,
       sugerencia: null,
     });
@@ -278,7 +279,7 @@ function PacienteListForm({ initialData = {}, onRegistroExitoso, guardarPaciente
         } else {
           setDniLookup({
             status: "duplicate",
-            message: `Este DNI ya existe en el sistema: ${encontrado.nombre} ${encontrado.apellido} (HC: ${encontrado.historia_clinica || "-"})`,
+            message: `Este DNI ya existe en el sistema: ${nombreCompletoPaciente(encontrado)} (HC: ${encontrado.historia_clinica || "-"})`,
             paciente: encontrado,
             sugerencia: null,
           });
@@ -558,7 +559,7 @@ function PacienteListForm({ initialData = {}, onRegistroExitoso, guardarPaciente
 
         if (dniLookup.status === "duplicate") {
           const p = dniLookup.paciente;
-          const nombreDup = `${String(p?.nombre || "").trim()} ${String(p?.apellido || "").trim()}`.trim();
+          const nombreDup = nombreCompletoPaciente(p);
           const hcDup = String(p?.historia_clinica || "").trim();
           setError("El DNI ingresado ya está registrado en el sistema.");
           Swal.fire({

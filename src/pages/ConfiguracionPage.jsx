@@ -4,6 +4,7 @@ import { BASE_URL } from '../config/config.js';
 import AvatarColorConfig from '../components/admin/AvatarColorConfig.jsx';
 import { authFetch } from '../utils/apiClient';
 import useModulos from '../hooks/useModulos';
+import { normalizarOrdenNombre } from '../utils/nombrePaciente';
 
 const LOGO_SIZE_OPTIONS = [
   { value: '', label: 'Predeterminado' },
@@ -151,6 +152,7 @@ function ConfiguracionPage() {
     hc_template_mode: 'auto',
     hc_template_single_id: '',
     paciente_sexo_default: 'M',
+    orden_nombre_paciente: 'nombre_apellido',
     agenda_inteligente_cotizacion_v1: 0,
     duracion_slot_min: 30,
     agenda_programacion_modo: 'mixed',
@@ -427,6 +429,7 @@ function ConfiguracionPage() {
                   hc_template_mode: payload.hc_template_mode || 'auto',
                   hc_template_single_id: payload.hc_template_single_id || '',
                   paciente_sexo_default: normalizePacienteSexoDefault(payload.paciente_sexo_default || 'M'),
+                  orden_nombre_paciente: normalizarOrdenNombre(payload.orden_nombre_paciente),
                   agenda_inteligente_cotizacion_v1: normalizeBooleanTinyInt(payload.agenda_inteligente_cotizacion_v1),
                   duracion_slot_min: normalizeSlotMinutes(payload.duracion_slot_min),
                   agenda_programacion_modo: normalizeAgendaProgramacionModo(payload.agenda_programacion_modo),
@@ -506,6 +509,7 @@ function ConfiguracionPage() {
                 hc_template_mode: configuracion.hc_template_mode || 'auto',
                 hc_template_single_id: configuracion.hc_template_single_id || '',
                 paciente_sexo_default: normalizePacienteSexoDefault(configuracion.paciente_sexo_default || 'M'),
+                orden_nombre_paciente: normalizarOrdenNombre(configuracion.orden_nombre_paciente),
                 agenda_inteligente_cotizacion_v1: normalizeBooleanTinyInt(configuracion.agenda_inteligente_cotizacion_v1),
                 duracion_slot_min: normalizeSlotMinutes(configuracion.duracion_slot_min),
                 agenda_programacion_modo: normalizeAgendaProgramacionModo(configuracion.agenda_programacion_modo),
@@ -535,6 +539,7 @@ function ConfiguracionPage() {
         hc_template_mode: configuracion.hc_template_mode || 'auto',
         hc_template_single_id: configuracion.hc_template_single_id || '',
         paciente_sexo_default: normalizePacienteSexoDefault(configuracion.paciente_sexo_default || 'M'),
+        orden_nombre_paciente: normalizarOrdenNombre(configuracion.orden_nombre_paciente),
         agenda_inteligente_cotizacion_v1: normalizeBooleanTinyInt(configuracion.agenda_inteligente_cotizacion_v1),
         duracion_slot_min: normalizeSlotMinutes(configuracion.duracion_slot_min),
         agenda_programacion_modo: normalizeAgendaProgramacionModo(configuracion.agenda_programacion_modo),
@@ -719,6 +724,23 @@ function ConfiguracionPage() {
               </select>
               <p className="mt-1 text-xs text-gray-500">
                 Solo aplica al valor inicial al registrar pacientes nuevos en esta clínica.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Orden del nombre del paciente
+              </label>
+              <select
+                value={normalizarOrdenNombre(configuracion.orden_nombre_paciente)}
+                onChange={(e) => manejarCambio('orden_nombre_paciente', normalizarOrdenNombre(e.target.value))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="nombre_apellido">Nombre y apellido (JUAN PÉREZ)</option>
+                <option value="apellido_nombre">Apellido y nombre (PÉREZ JUAN)</option>
+              </select>
+              <p className="mt-1 text-xs text-gray-500">
+                Define cómo se muestra, imprime y ordena el nombre del paciente en esta clínica.
               </p>
             </div>
 

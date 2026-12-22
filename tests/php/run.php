@@ -21,6 +21,7 @@ function verdadero($cond, string $msg = 'se esperaba true'): void {
 }
 
 require_once $root . '/modules/AgendaMedicoRegla.php';
+require_once $root . '/modules/NombrePacienteModule.php';
 require_once $root . '/modules/EpisodioAtencionModule.php';
 require_once $root . '/modules/ConsultaClinicaModule.php';
 require_once $root . '/modules/ModulosInstalacion.php';
@@ -4578,6 +4579,14 @@ prueba('imagenologia: la escala de letra del PDF multiplica los font-size del cu
     verdadero(strpos($o, 'font-size: 20px') !== false, 'encabezado intacto');
     verdadero(strpos($o, '<div style="font-size: 13px">y') !== false, 'cuerpo escalado');
     iguales($h, img_pdf_escalar_cuerpo($h, 1.0));
+});
+
+prueba('paciente: el nombre sigue el orden configurado por clinica', function () {
+    iguales('JUAN PEREZ', nombre_paciente_formatear('JUAN', 'PEREZ'));
+    iguales('PEREZ JUAN', nombre_paciente_formatear(' JUAN ', 'PEREZ', 'apellido_nombre'));
+    iguales('JUAN', nombre_paciente_formatear('JUAN', '', 'apellido_nombre'));
+    iguales('nombre_apellido', nombre_paciente_normalizar_orden('raro'));
+    iguales('apellido_nombre', nombre_paciente_normalizar_orden(' Apellido_Nombre '));
 });
 
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {

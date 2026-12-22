@@ -15,6 +15,9 @@ export default function usePacientes({ initialBusqueda = "", initialPage = 1, in
   const [debouncedBusqueda, setDebouncedBusqueda] = useState(initialBusqueda);
   const [fechaDesde, setFechaDesde] = useState(initialFechaDesde);
   const [fechaHasta, setFechaHasta] = useState(initialFechaHasta);
+  // Orden de la lista: id (recientes primero) | historia_clinica | paciente (según el orden de nombre de la clínica) | edad | dni | tipo_seguro
+  const [sortBy, setSortBy] = useState("id");
+  const [sortDir, setSortDir] = useState("desc");
 
   // Debounce: cuando busqueda cambia, esperar 400 ms antes de disparar la petición
   // y resetear la página a 1 para que los resultados sean consistentes
@@ -36,7 +39,9 @@ export default function usePacientes({ initialBusqueda = "", initialPage = 1, in
       limit: rowsPerPage,
       busqueda: debouncedBusqueda.trim(),
       fecha_desde: fechaDesde,
-      fecha_hasta: fechaHasta
+      fecha_hasta: fechaHasta,
+      orden: sortBy,
+      dir: sortDir
     });
     let cancelled = false;
     authFetch(`api_pacientes.php?${params.toString()}`)
@@ -58,7 +63,7 @@ export default function usePacientes({ initialBusqueda = "", initialPage = 1, in
         setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [page, rowsPerPage, debouncedBusqueda, fechaDesde, fechaHasta]);
+  }, [page, rowsPerPage, debouncedBusqueda, fechaDesde, fechaHasta, sortBy, sortDir]);
 
   // Función para recargar pacientes desde el backend (tras crear/editar/eliminar)
   const recargarPacientes = (filtros = {}) => {
@@ -68,7 +73,9 @@ export default function usePacientes({ initialBusqueda = "", initialPage = 1, in
       limit: rowsPerPage,
       busqueda: debouncedBusqueda.trim(),
       fecha_desde: filtros.fechaDesde || fechaDesde,
-      fecha_hasta: filtros.fechaHasta || fechaHasta
+      fecha_hasta: filtros.fechaHasta || fechaHasta,
+      orden: sortBy,
+      dir: sortDir
     });
     authFetch(`api_pacientes.php?${params.toString()}`)
       .then(res => res.json())
@@ -188,6 +195,10 @@ export default function usePacientes({ initialBusqueda = "", initialPage = 1, in
     setFechaDesde,
     fechaHasta,
     setFechaHasta,
+    sortBy,
+    setSortBy,
+    sortDir,
+    setSortDir,
     guardarPaciente,
     eliminarPaciente,
     recargarPacientes

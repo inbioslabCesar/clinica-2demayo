@@ -24,6 +24,7 @@ require_once __DIR__ . '/modules/EpisodioAtencionModule.php';
 require_once __DIR__ . '/modules/LogoParaPdf.php';
 require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
 require_once __DIR__ . '/modules/ImagenologiaCamposModule.php';
+require_once __DIR__ . '/modules/NombrePacienteModule.php';
 require_once __DIR__ . '/modules/ImagenologiaEncabezadoModule.php';
 require_once __DIR__ . '/modules/ImagenologiaAssetsModule.php';
 
@@ -333,7 +334,7 @@ function normalizar_texto_archivo_pdf(string $texto): string {
 function construir_nombre_pdf_imagenologia(array $informe): string {
     $nombrePaciente = trim((string)($informe['nombre'] ?? ''));
     $apellidoPaciente = trim((string)($informe['apellido'] ?? ''));
-    $paciente = trim($nombrePaciente . ' ' . $apellidoPaciente);
+    $paciente = nombre_paciente_formatear($nombrePaciente, $apellidoPaciente, nombre_paciente_orden_config($GLOBALS['mysqli']));
 
     $servicioBase = trim((string)($informe['titulo'] ?? ''));
     if ($servicioBase === '') {
@@ -477,7 +478,7 @@ function calcular_edad_pdf_imagenologia(array $informe): string {
 // 4. Construir HTML para PDF
 // ═══════════════════════════════════════════════════════════════════════════
 // Mismo orden que el resto del sistema (nombre + apellido): cada clínica registra los nombres a su manera y aquí no se reordenan.
-$pacienteNombre = trim((string)($informe['nombre'] ?? '') . ' ' . (string)($informe['apellido'] ?? ''));
+$pacienteNombre = nombre_paciente_formatear($informe['nombre'] ?? '', $informe['apellido'] ?? '', nombre_paciente_orden_config($mysqli));
 $medicoNombreBase = trim(((string)($informe['medico_nombre'] ?? '')) . ' ' . ((string)($informe['medico_apellido'] ?? '')));
 $abreviaturaProfesional = trim((string)($informe['abreviatura_profesional'] ?? ''));
 $medicoNombre = trim(($abreviaturaProfesional !== '' ? ($abreviaturaProfesional . ' ') : '') . $medicoNombreBase);

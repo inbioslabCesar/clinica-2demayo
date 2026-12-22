@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/NombrePacienteModule.php';
 require_once __DIR__ . '/modules/HcTemplateResolver.php';
 
 function cfg_table_exists($pdo, $tableName) {
@@ -241,6 +242,7 @@ try {
         'agenda_inteligente_cotizacion_v1' => "ALTER TABLE configuracion_clinica ADD COLUMN agenda_inteligente_cotizacion_v1 TINYINT(1) NOT NULL DEFAULT 0",
         'duracion_slot_min' => "ALTER TABLE configuracion_clinica ADD COLUMN duracion_slot_min INT NOT NULL DEFAULT 30",
         'agenda_programacion_modo' => "ALTER TABLE configuracion_clinica ADD COLUMN agenda_programacion_modo VARCHAR(20) NOT NULL DEFAULT 'mixed'",
+        'orden_nombre_paciente' => "ALTER TABLE configuracion_clinica ADD COLUMN orden_nombre_paciente VARCHAR(20) NOT NULL DEFAULT 'nombre_apellido'",
     ];
     foreach ($autoColumns as $col => $ddl) {
         $chk = $pdo->query("SHOW COLUMNS FROM configuracion_clinica LIKE '$col'");
@@ -289,9 +291,11 @@ try {
                     'agenda_inteligente_cotizacion_v1' => 0,
                     'duracion_slot_min' => 30,
                     'agenda_programacion_modo' => 'mixed',
+                    'orden_nombre_paciente' => 'nombre_apellido',
                 ];
             }
 
+            $configuracion['orden_nombre_paciente'] = nombre_paciente_normalizar_orden($configuracion['orden_nombre_paciente'] ?? '');
             $configuracion['paciente_sexo_default'] = cfg_normalize_paciente_sexo_default($configuracion['paciente_sexo_default'] ?? 'M');
             $configuracion['agenda_inteligente_cotizacion_v1'] = (int)($configuracion['agenda_inteligente_cotizacion_v1'] ?? 0);
             $configuracion['duracion_slot_min'] = cfg_normalize_slot_minutes($configuracion['duracion_slot_min'] ?? 30);
@@ -468,6 +472,10 @@ try {
                 ]);
 
                 cfg_guardar_logo_ocupacional($pdo, $input);
+                if (array_key_exists('orden_nombre_paciente', $input)) {
+                    $pdo->prepare('UPDATE configuracion_clinica SET orden_nombre_paciente = ? ORDER BY created_at DESC LIMIT 1')
+                        ->execute([nombre_paciente_normalizar_orden($input['orden_nombre_paciente'])]);
+                }
                 $pdo->commit();
                 echo json_encode([
                     'success' => true,
@@ -521,6 +529,10 @@ try {
                 ]);
 
                 cfg_guardar_logo_ocupacional($pdo, $input);
+                if (array_key_exists('orden_nombre_paciente', $input)) {
+                    $pdo->prepare('UPDATE configuracion_clinica SET orden_nombre_paciente = ? ORDER BY created_at DESC LIMIT 1')
+                        ->execute([nombre_paciente_normalizar_orden($input['orden_nombre_paciente'])]);
+                }
                 $pdo->commit();
                 echo json_encode([
                     'success' => true,
