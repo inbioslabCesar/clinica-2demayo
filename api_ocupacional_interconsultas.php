@@ -343,7 +343,7 @@ if ($accion === 'levantar') {
         $ordenId = (int)$row['orden_id'];
         $stmtOrden = $mysqliOcup->prepare('UPDATE ocupacional_ordenes
                                            SET estado = "en_proceso", updated_by = ?, updated_at = CURRENT_TIMESTAMP
-                                           WHERE id = ? AND estado NOT IN ("cerrada", "anulada") LIMIT 1');
+                                           WHERE id = ? AND estado NOT IN ("cerrada", "anulada", "observada") LIMIT 1');
         $stmtOrden->bind_param('ii', $usuarioId, $ordenId);
         $stmtOrden->execute();
         $stmtOrden->close();
