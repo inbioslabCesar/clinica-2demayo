@@ -4526,7 +4526,7 @@ prueba('ocupacional (BD): la evaluacion medica valida anamnesis, hallazgos descr
     if (!$col || $col->num_rows === 0) {
         return;
     }
-    $E = 980011; $T = 980011; $TIPO = 980011; $P = 980011; $O = 980011; $D1 = 980011; $D2 = 980012; $D3 = 980013; $D4 = 980014;
+    $E = 980011; $T = 980011; $TIPO = 980011; $P = 980011; $O = 980011; $D1 = 980011; $D2 = 980012; $D3 = 980013; $D4 = 980014; $D5 = 980015;
     $limpiar = function () use ($mysqli, $E, $T, $TIPO, $P, $O) {
         $mysqli->query("DELETE FROM ocupacional_resultados_clinicos WHERE orden_id = $O");
         $mysqli->query("DELETE FROM ocupacional_orden_eventos WHERE orden_id = $O");
@@ -4545,7 +4545,7 @@ prueba('ocupacional (BD): la evaluacion medica valida anamnesis, hallazgos descr
         $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPE', 'phptest')");
         $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
         $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, estado) VALUES ($O, 'PHPE-1', $E, $T, $P, $TIPO, CURDATE(), 'emitida')");
-        $mysqli->query("INSERT INTO ocupacional_orden_detalle (id, orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES ($D1, $O, 1, 980011, 'EVMED', 'Evaluacion medica ocupacional', 10), ($D2, $O, 1, 980012, 'AUDIO', 'Audiometria', 10), ($D3, $O, 1, 980013, 'OFTAL', 'Oftalmologia', 10), ($D4, $O, 1, 980014, 'EKG', 'Electrocardiograma', 10)");
+        $mysqli->query("INSERT INTO ocupacional_orden_detalle (id, orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES ($D1, $O, 1, 980011, 'EVMED', 'Evaluacion medica ocupacional', 10), ($D2, $O, 1, 980012, 'AUDIO', 'Audiometria', 10), ($D3, $O, 1, 980013, 'OFTAL', 'Oftalmologia', 10), ($D4, $O, 1, 980014, 'EKG', 'Electrocardiograma', 10), ($D5, $O, 1, 980015, 'DERMA', 'Tamizaje dermatologico', 10)");
 
         $r = $guardar(['anamnesis' => '', 'conclusion' => 'SANO']);
         verdadero(strpos((string)($r['error'] ?? ''), 'Anamnesis') !== false, json_encode($r));
@@ -4610,6 +4610,19 @@ prueba('ocupacional (BD): la evaluacion medica valida anamnesis, hallazgos descr
         $r = $guardarAud($audSinDx);
         verdadero(strpos((string)($r['error'] ?? ''), 'Diagnostico audiometrico OI') !== false, json_encode($r));
         $r = $guardarAud($aud);
+        verdadero(!empty($r['success']), json_encode($r));
+
+        // Tamizaje dermatologico: todo NO por defecto; una respuesta positiva exige descripcion.
+        $gde = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=obtener&orden_detalle_id=$D5");
+        iguales('dermatologico_tamizaje', $gde['detalle']['template_code'] ?? '');
+        iguales('NO', $gde['plantilla_sugerida']['p13'] ?? '');
+        $guardarDer = fn(array $datos) => ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => $D5, 'estado' => 'finalizado', 'datos_json' => $datos]));
+        $der = $gde['plantilla_sugerida'];
+        $r = $guardarDer(array_merge($der, ['p3' => '']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'Responda') !== false, json_encode($r));
+        $r = $guardarDer(array_merge($der, ['p6' => 'SI']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'positivas') !== false, json_encode($r));
+        $r = $guardarDer(array_merge($der, ['p6' => 'SI', 'respuesta' => 'Comezon en antebrazos']));
         verdadero(!empty($r['success']), json_encode($r));
 
         // Las conclusiones finalizadas de los demas examenes aparecen en la evaluacion medica.
