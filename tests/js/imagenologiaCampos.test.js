@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   textoAOpciones, textoAItems, textoADefs, defsATexto, slotsDeFrase, sincronizarSlots,
   valorInicialCampo, textoLegibleCampo, calcularVolumenCc, calcularEdadGestacional,
-  aplicarCalculos, campoParaEstructura, textoAFilasFicha, filasFichaATexto, textoAFilasTabla, filasTablaATexto, completarCamposNuevos, plantillaPorSimilitud,
+  aplicarCalculos, campoParaEstructura, textoAFilasFicha, filasFichaATexto, textoAFilasTabla, filasTablaATexto, completarCamposNuevos, plantillaPorSimilitud, TIPOS_CAMPO, TIPOS_CON_COMPONENTE, esTipoComplejo,
 } from "../../src/utils/imagenologiaCampos.js";
 
 test("opciones: una por línea, sin vacías ni repetidas", () => {
@@ -225,4 +225,29 @@ test("fecha con valor base «hoy» se prellena con la fecha actual", () => {
   const f = valorInicialCampo({ type: "date", valor_base: "hoy" });
   assert.match(f, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(valorInicialCampo({ type: "date", valor_base: "" }), "");
+});
+
+test("guardar desde el constructor NO convierte ningún tipo en texto largo: todos los tipos con componente son tipos válidos y se conservan", () => {
+  TIPOS_CON_COMPONENTE.forEach((t) => assert.ok(TIPOS_CAMPO.includes(t), `${t} falta en TIPOS_CAMPO`));
+  ["ficha", "nota", "sentence", "checklist", "table", "group", "image", "multiselect"].forEach((t) => {
+    assert.ok(esTipoComplejo(t), `${t} debe ser complejo`);
+  });
+  const muestras = {
+    ficha: { filas: [{ id: "a", label: "A", nivel: 0, template: "{{v}}", slots: [{ id: "v", type: "text" }] }] },
+    nota: { texto: "Nota legal", tamano: "pequeno" },
+    sentence: { template: "x {{a}}", slots: [{ id: "a", type: "number" }] },
+    checklist: { items: [{ id: "g", label: "G", grupo: true }, { id: "i", label: "I", default: "Normal" }] },
+    table: { columns: [{ id: "c", label: "C", type: "text" }], rows: [{ id: "r", label: "R", defaults: { c: "x" } }], sin_rotulo: true },
+    group: { campos: [{ id: "h", label: "H", type: "text" }], titulos: ["D"] },
+    image: { asset_id: 3 },
+    multiselect: { options: ["a", "b"] },
+    select: { options: ["a"] }, radio: { options: ["a"] }, date: {},
+  };
+  Object.entries(muestras).forEach(([tipo, extra]) => {
+    const salida = campoParaEstructura({ id: "x", label: "X", type: tipo, ...extra });
+    assert.equal(salida.type, tipo, `${tipo} no debe cambiar de tipo al guardar`);
+  });
+  const f = campoParaEstructura({ id: "x", label: "X", type: "ficha", ...muestras.ficha });
+  assert.equal(f.filas.length, 1, "la ficha conserva sus filas");
+  assert.equal(campoParaEstructura({ id: "n", label: "", type: "nota", ...muestras.nota }).texto, "Nota legal");
 });

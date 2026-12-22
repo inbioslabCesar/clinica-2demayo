@@ -14,7 +14,7 @@
  */
 
 export const TIPOS_SIMPLES = ['text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox'];
-export const TIPOS_COMPLEJOS = ['multiselect', 'sentence', 'checklist', 'table', 'group', 'image'];
+export const TIPOS_COMPLEJOS = ['multiselect', 'sentence', 'checklist', 'table', 'group', 'image', 'ficha', 'nota'];
 export const TIPOS_CAMPO = [...TIPOS_SIMPLES, ...TIPOS_COMPLEJOS];
 export const TIPOS_CON_OPCIONES = ['select', 'radio', 'multiselect'];
 export const TIPOS_HIJO_GRUPO = ['text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox'];

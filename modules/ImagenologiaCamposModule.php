@@ -423,7 +423,7 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
         require_once __DIR__ . '/ImagenologiaAssetsModule.php';
         return img_assets_html($campo, $raw, $db);
     }
-    if (img_campos_vacio($raw)) return '';
+    if (img_campos_vacio($raw) && $tipo !== 'ficha') return ''; // la ficha se imprime siempre, aunque esté sin llenar
 
     if ($tipo === 'date') {
         return '<div class="content">' . img_campos_esc(img_campos_fecha($raw)) . '</div>';
@@ -437,31 +437,14 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
         return $t === '' ? '' : '<div class="content">' . nl2br($t) . '</div>';
     }
     if ($tipo === 'ficha') {
+        // Como en el formato del doctor, la tabla imprime TODAS sus filas; lo que no se llenó queda con «___».
         $vals = img_campos_json($raw, []);
-        if (!is_array($vals)) return '';
-        $filas = [];
-        $hayDatos = false;
-        foreach ((array)($campo['filas'] ?? []) as $f) {
-            $txt = img_campos_frase_de((string)$f['template'], (array)$f['slots'], (array)($vals[$f['id']] ?? []), true);
-            if ($txt !== '') $hayDatos = true;
-            $filas[] = [$f, $txt];
-        }
-        if (!$hayDatos) return '';
+        if (!is_array($vals)) $vals = [];
         $rows = '';
-        $n = count($filas);
-        foreach ($filas as $i => [$f, $txt]) {
-            $esCabecera = trim((string)$f['template']) === '';
-            if ($esCabecera) {
-                // Rótulo de grupo sin descripción (p. ej. «MAMA DERECHA»): solo se imprime si alguna fila siguiente tiene datos.
-                $sigue = false;
-                for ($j = $i + 1; $j < $n; $j++) {
-                    if ($filas[$j][0]['nivel'] === 0 && trim((string)$filas[$j][0]['template']) === '') break;
-                    if ($filas[$j][1] !== '') { $sigue = true; break; }
-                }
-                if (!$sigue) continue;
-            } elseif ($txt === '') {
-                continue;
-            }
+        foreach ((array)($campo['filas'] ?? []) as $f) {
+            $txt = trim((string)$f['template']) === ''
+                ? ''
+                : img_campos_frase_de((string)$f['template'], (array)$f['slots'], (array)($vals[$f['id']] ?? []), true, true);
             $sangria = $f['nivel'] >= 1 ? 'padding-left:16px;' : 'color:#1d3d7a;';
             $rows .= '<tr style="page-break-inside:avoid;"><td style="' . IMG_CAMPOS_TD . 'background:#f3f6fb;width:34%;' . $sangria . '">' . img_campos_esc($f['label']) . '</td>'
                 . '<td style="' . IMG_CAMPOS_TD . '">' . $txt . '</td></tr>';

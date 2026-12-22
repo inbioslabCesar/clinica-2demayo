@@ -4169,10 +4169,16 @@ prueba('imagenología v2: ficha Estructura/Descripción (filas, subfilas, rótul
     $h = img_campos_html($campo, $raw);
     verdadero(strpos($h, 'ESTRUCTURA') !== false && strpos($h, 'DESCRICIÓN') !== false, 'encabezado de la tabla');
     verdadero(strpos($h, 'Anteversoflexo, de 70 mm') !== false, 'la frase de la fila queda armada');
-    verdadero(strpos($h, 'MAMA DERECHA') !== false, 'el rótulo de grupo sale si alguna de sus filas tiene datos');
-    verdadero(strpos($h, 'MAMA IZQUIERDA') === false, 'el rótulo de grupo sin datos no sale');
-    iguales('', img_campos_html($campo, ''), 'sin datos no imprime nada');
+    verdadero(strpos($h, 'MAMA DERECHA') !== false && strpos($h, 'MAMA IZQUIERDA') !== false, 'la tabla imprime todas sus filas y rótulos, como el formato del doctor');
+    $vacio = img_campos_html($campo, '');
+    verdadero(strpos($vacio, 'ÚTERO:') !== false && strpos($vacio, '___ mm') !== false, 'aunque no se haya llenado, la fila sale con los huecos a la vista');
     iguales("ÚTERO: Anteversoflexo, de 70 mm\nEcogenicidad: Homogéneo\nPiel Delgada", img_campos_texto_legible($campo, $raw));
+});
+
+prueba('imagenología v2: los tipos que el constructor ofrece son los que acepta el servidor (nada se convierte en texto largo al guardar)', function () {
+    foreach (['ficha', 'nota', 'sentence', 'checklist', 'table', 'group', 'image', 'multiselect', 'select', 'radio', 'date'] as $t) {
+        verdadero(in_array($t, img_campos_tipos_validos(), true), "$t no es un tipo válido en el servidor");
+    }
 });
 
 prueba('imagenología v2: nota fija, checklist con grupos/por defecto por ítem y tabla sin columna de rótulos', function () {
