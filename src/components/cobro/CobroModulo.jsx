@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { useState, useEffect, useMemo, useRef } from 'react';
 import CobroDescuento from './CobroDescuento';
 import { BASE_URL } from '../../config/config';
@@ -331,7 +332,7 @@ function CobroModulo({ paciente, servicio, onCobroCompleto, onCancelar }) {
         <hr class="t-hr" />
         <div class="t-title">Comprobante de pago #${cobroId}</div>
         <div class="t-meta">Fecha: ${fechaHora}</div>
-        <div class="t-meta">Paciente: ${paciente.nombre} ${paciente.apellido}</div>
+        <div class="t-meta">Paciente: ${nombreCompletoPaciente(paciente)}</div>
         <div class="t-meta">DNI: ${paciente.dni}</div>
         <div class="t-meta">H.C.: ${paciente.historia_clinica}</div>
         <div class="t-meta">Usuario: ${usuarioLabel}</div>
@@ -389,7 +390,7 @@ function CobroModulo({ paciente, servicio, onCobroCompleto, onCancelar }) {
         <div className="space-y-4">
           <div className="bg-gray-50 p-4 rounded-xl border border-gray-200">
             <h4 className="font-semibold mb-1 text-gray-700 flex items-center gap-2"><span className="text-blue-500">👤</span> Paciente</h4>
-            <div className="text-lg font-bold">{paciente.nombre} {paciente.apellido}</div>
+            <div className="text-lg font-bold">{nombreCompletoPaciente(paciente)}</div>
             <div className="text-sm text-gray-600">DNI: {paciente.dni} | H.C.: {paciente.historia_clinica}</div>
           </div>
           <div>

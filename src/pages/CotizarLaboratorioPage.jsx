@@ -1,4 +1,5 @@
-﻿import { authFetch } from "../utils/apiClient";
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
+import { authFetch } from "../utils/apiClient";
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -1048,7 +1049,7 @@ export default function CotizarLaboratorioPage() {
     addItems({
       patientId: Number(pacienteId),
       patientName: paciente
-        ? `${paciente.nombre || ''} ${paciente.apellido || ''}`.trim()
+        ? nombreCompletoPaciente(paciente)
         : (nombrePacienteTemporal || `Paciente #${pacienteId}`),
       items: detalles.map((d) => ({
         serviceType: 'laboratorio',

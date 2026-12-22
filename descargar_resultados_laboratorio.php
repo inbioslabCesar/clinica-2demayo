@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/NombrePacienteModule.php';
 require_once __DIR__ . '/modules/LogoParaPdf.php';
 
 // Obtener configuración de la clínica
@@ -69,7 +70,7 @@ if (!empty($orden['paciente_id'])) {
     $stmt->execute();
     $p = $stmt->get_result()->fetch_assoc();
     if ($p) {
-        $paciente_nombre = trim(($p['nombre'] ?? '') . ' ' . ($p['apellido'] ?? ''));
+        $paciente_nombre = nombre_paciente_formatear($p['nombre'] ?? '', $p['apellido'] ?? '', nombre_paciente_orden_config($GLOBALS['mysqli']));
     }
     $stmt->close();
 } elseif (!empty($row['consulta_id'])) {
@@ -78,7 +79,7 @@ if (!empty($orden['paciente_id'])) {
     $stmt->execute();
     $p = $stmt->get_result()->fetch_assoc();
     if ($p) {
-        $paciente_nombre = trim(($p['nombre'] ?? '') . ' ' . ($p['apellido'] ?? ''));
+        $paciente_nombre = nombre_paciente_formatear($p['nombre'] ?? '', $p['apellido'] ?? '', nombre_paciente_orden_config($GLOBALS['mysqli']));
     }
     $stmt->close();
 }

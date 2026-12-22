@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import { useState, useEffect } from "react";
 import Swal from "sweetalert2";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -326,7 +327,7 @@ export default function SeleccionarServicioPage() {
           )}
           {pacienteMostrado && (
             <div className="rounded-lg p-4 md:p-5 mb-2" style={themePrimarySoft}>
-              <div className="font-semibold mb-2 flex items-center gap-2" style={{ color: "var(--color-primary-dark)" }}><span>🔽</span> Seleccionar Servicio para: <span className="text-black">{pacienteMostrado.nombre} {pacienteMostrado.apellido}</span></div>
+              <div className="font-semibold mb-2 flex items-center gap-2" style={{ color: "var(--color-primary-dark)" }}><span>🔽</span> Seleccionar Servicio para: <span className="text-black">{nombreCompletoPaciente(pacienteMostrado)}</span></div>
               {isEditCotizacion && (
                 <div className="mb-3 text-xs bg-yellow-100 text-yellow-800 px-3 py-2 rounded border border-yellow-300">
                   Editando cotización #{cotizacionId}. Puedes navegar entre servicios para agregar o quitar ítems en la misma cotización.

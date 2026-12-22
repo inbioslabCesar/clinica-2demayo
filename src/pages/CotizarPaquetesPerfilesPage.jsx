@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import { authFetch } from "../utils/apiClient";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -793,7 +794,7 @@ export default function CotizarPaquetesPerfilesPage() {
     addItems({
       patientId: Number(pacienteId),
       patientName: paciente
-        ? `${paciente.nombres || paciente.nombre || ""} ${paciente.apellidos || paciente.apellido || ""}`.trim()
+        ? nombreCompletoPaciente(paciente)
         : `Paciente #${pacienteId}`,
       items: detailItemsAjustados,
     });
@@ -1157,7 +1158,7 @@ export default function CotizarPaquetesPerfilesPage() {
       </div>
 
       <div className="mb-4 text-gray-700">
-        <b>Paciente:</b> {paciente ? `${paciente.nombre || paciente.nombres || ""} ${paciente.apellido || paciente.apellidos || ""}`.trim() : `ID ${pacienteId}`}
+        <b>Paciente:</b> {paciente ? nombreCompletoPaciente(paciente) : `ID ${pacienteId}`}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4">

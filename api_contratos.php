@@ -2,6 +2,7 @@
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/auth_check.php';
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/NombrePacienteModule.php';
 require_once __DIR__ . '/modules/OrdenesClinicasModule.php';
 
 function contratos_table_exists($conn, $table) {
@@ -3040,13 +3041,13 @@ try {
             $pacienteIdAbono = (int)($contrato['paciente_id'] ?? 0);
             $nombrePacienteAbono = '';
             if ($pacienteIdAbono > 0) {
-                $stmtPacAbono = $conn->prepare('SELECT CONCAT(nombre, " ", apellido) AS n FROM pacientes WHERE id = ? LIMIT 1');
+                $stmtPacAbono = $conn->prepare('SELECT nombre, apellido FROM pacientes WHERE id = ? LIMIT 1');
                 if ($stmtPacAbono) {
                     $stmtPacAbono->bind_param('i', $pacienteIdAbono);
                     $stmtPacAbono->execute();
                     $rowPacAbono = $stmtPacAbono->get_result()->fetch_assoc();
                     $stmtPacAbono->close();
-                    $nombrePacienteAbono = $rowPacAbono['n'] ?? '';
+                    $nombrePacienteAbono = nombre_paciente_formatear($rowPacAbono['nombre'] ?? '', $rowPacAbono['apellido'] ?? '', nombre_paciente_orden_config($conn));
                 }
             }
 

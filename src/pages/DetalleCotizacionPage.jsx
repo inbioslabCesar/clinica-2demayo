@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -999,7 +1000,7 @@ export default function DetalleCotizacionPage({ usuario }) {
     if (!cotizacion) return;
     const fecha = cotizacion?.fecha ? new Date(cotizacion.fecha).toLocaleString("es-PE") : "-";
     const nombrePaciente = paciente
-      ? `${paciente.nombre || ""} ${paciente.apellido || ""}`.trim()
+      ? nombreCompletoPaciente(paciente)
       : `Paciente ID ${cotizacion?.paciente_id || "-"}`;
     const usuarioCotizoNombre = String(cotizacion?.usuario_nombre || 'Sistema').trim() || 'Sistema';
     const usuarioCotizoRol = formatUserRole(cotizacion?.usuario_rol || '');
@@ -2259,7 +2260,7 @@ export default function DetalleCotizacionPage({ usuario }) {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
           <div className="bg-gray-50 rounded border border-gray-200 p-3 text-sm">
             <div className="text-gray-500">Paciente</div>
-            <div className="font-semibold text-gray-800">{paciente ? `${paciente.nombre || ""} ${paciente.apellido || ""}`.trim() : `ID ${cotizacion?.paciente_id || "-"}`}</div>
+            <div className="font-semibold text-gray-800">{paciente ? nombreCompletoPaciente(paciente) : `ID ${cotizacion?.paciente_id || "-"}`}</div>
             <div className="text-gray-600">DNI: {paciente?.dni || "-"}</div>
             <div className="text-gray-600">HC: {paciente?.historia_clinica || "-"}</div>
           </div>

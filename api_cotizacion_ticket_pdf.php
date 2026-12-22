@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/NombrePacienteModule.php';
 require_once __DIR__ . '/vendor/autoload.php';
 require_once __DIR__ . '/modules/LogoParaPdf.php';
 
@@ -382,7 +383,7 @@ if ($usuarioRolFmt !== '') {
     $usuarioLabel .= ' (' . $usuarioRolFmt . ')';
 }
 
-$nombrePaciente = trim((string)($cot['nombre'] ?? '') . ' ' . (string)($cot['apellido'] ?? ''));
+$nombrePaciente = nombre_paciente_formatear($cot['nombre'] ?? '', $cot['apellido'] ?? '', nombre_paciente_orden_config($GLOBALS['mysqli']));
 if ($nombrePaciente === '') {
     $nombrePaciente = 'Paciente #' . (int)($cot['paciente_id'] ?? 0);
 }

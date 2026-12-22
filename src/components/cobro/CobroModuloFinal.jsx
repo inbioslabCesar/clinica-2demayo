@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { useState, useEffect, useMemo, useRef } from 'react';
 import CobroDescuento from './CobroDescuento';
 import { BASE_URL } from '../../config/config';
@@ -86,9 +87,7 @@ function CobroModulo({
   const [repartoPorDetalle, setRepartoPorDetalle] = useState({});
   const [clinicBrand, setClinicBrand] = useState({ name: 'MI CLINICA', logo: '', slogan: '', slogan_color: '', nombre_color: '', direccion: '', telefono: '', celular: '', ruc: '', email: '' });
 
-  const nombrePaciente = String(paciente?.nombre || paciente?.nombres || '').trim();
-  const apellidoPaciente = String(paciente?.apellido || paciente?.apellidos || '').trim();
-  const nombrePacienteCompleto = `${nombrePaciente} ${apellidoPaciente}`.trim();
+  const nombrePacienteCompleto = nombreCompletoPaciente(paciente);
   const dniPaciente = String(paciente?.dni || '').trim();
   const historiaClinicaPaciente = String(paciente?.historia_clinica || '').trim();
 

@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -1016,7 +1017,7 @@ const CotizacionRow = memo(function CotizacionRow({ row, canAnular, onCobrar, on
       </td>
       <td className="px-3 py-2">
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="font-medium">{row.nombre} {row.apellido}</div>
+          <div className="font-medium">{nombreCompletoPaciente(row)}</div>
           {esParticular && (
             <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-orange-100 text-orange-700">
               Particular

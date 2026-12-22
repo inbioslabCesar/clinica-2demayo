@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import React, { useEffect, useState, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { BASE_URL } from "../config/config";
@@ -327,7 +328,7 @@ export default function ConsumoPacientePage() {
       return t === 'consulta' || t === 'ecografia' || t === 'rayosx' || t === 'rayos_x' || t === 'rayos x';
     };
     const fechaHora = new Date(modalDetalle.fecha).toLocaleString('es-PE');
-    const nombreCompleto = consumo.apellido ? `${consumo.nombre} ${consumo.apellido}` : consumo.nombre;
+    const nombreCompleto = consumo.apellido ? `${nombreCompletoPaciente(consumo)}` : consumo.nombre;
     const tipoPago = modalDetalle.tipo_pago ? modalDetalle.tipo_pago.toUpperCase() : (modalDetalle.detalles && modalDetalle.detalles[0]?.tipo_pago ? modalDetalle.detalles[0].tipo_pago.toUpperCase() : 'EFECTIVO');
     const cobertura = modalDetalle.cobertura ? modalDetalle.cobertura.toUpperCase() : (modalDetalle.detalles && modalDetalle.detalles[0]?.cobertura ? modalDetalle.detalles[0].cobertura.toUpperCase() : 'PARTICULAR');
     const montoBruto = Number(modalDetalle?.monto_bruto_total || modalDetallesCobro.reduce((sum, d) => sum + Number(d.subtotal || d.monto || 0), 0));
@@ -545,7 +546,7 @@ export default function ConsumoPacientePage() {
       <div className="mb-6 grid grid-cols-2 gap-4 bg-blue-50 rounded-lg p-4">
         <div>
           <span className="font-semibold text-gray-700">ID:</span> {consumo.paciente_id} <br />
-          <span className="font-semibold text-gray-700">Nombre:</span> {consumo.nombre} {consumo.apellido} <br />
+          <span className="font-semibold text-gray-700">Nombre:</span> {nombreCompletoPaciente(consumo)} <br />
           <span className="font-semibold text-gray-700">DNI:</span> {consumo.dni}
         </div>
         <div>

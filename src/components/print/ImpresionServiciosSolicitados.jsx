@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { BASE_URL } from "../../config/config";
 import { formatColegiatura, formatProfesionalName } from "../../utils/profesionalDisplay";
 import { resolverEdadDisplayClinica } from "../../utils/edadClinica";
@@ -153,7 +154,7 @@ export default function ImpresionServiciosSolicitados({
       <div className="border border-black p-2 mb-3">
         <h3 className="text-sm font-bold text-black mb-2 border-b border-black pb-1">👤 DATOS DEL PACIENTE</h3>
         <div className="grid grid-cols-1 gap-1 text-xs">
-          <p><strong>Paciente:</strong> {paciente?.nombre || paciente?.nombres || ""} {paciente?.apellido || paciente?.apellidos || ""}</p>
+          <p><strong>Paciente:</strong> {nombreCompletoPaciente(paciente)}</p>
           <div className="grid grid-cols-3 gap-2">
             <p><strong>DNI:</strong> {paciente?.dni || "-"}</p>
             <p><strong>Edad:</strong> {edadPacienteTexto}</p>

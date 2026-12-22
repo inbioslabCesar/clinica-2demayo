@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__.'/config.php';
+require_once __DIR__ . '/modules/NombrePacienteModule.php';
 
 // Comprobante de cobro
 if (!isset($_GET['cobro_id']) || !is_numeric($_GET['cobro_id'])) {
@@ -99,7 +100,7 @@ try {
     <hr>
     <h3 style="text-align:center;">Comprobante de Cobro</h3>
     <div class="datos">
-        <strong>Paciente:</strong> <?php echo htmlspecialchars($cobro['nombre'].' '.$cobro['apellido']); ?><br>
+        <strong>Paciente:</strong> <?php echo htmlspecialchars(nombre_paciente_formatear($cobro['nombre'], $cobro['apellido'], nombre_paciente_orden_config($GLOBALS['mysqli']))); ?><br>
         <strong>DNI:</strong> <?php echo htmlspecialchars($cobro['dni']); ?><br>
         <strong>Fecha:</strong> <?php echo htmlspecialchars($cobro['fecha_cobro']); ?><br>
         <strong>Tipo de pago:</strong> <?php echo htmlspecialchars($cobro['tipo_pago']); ?><br>

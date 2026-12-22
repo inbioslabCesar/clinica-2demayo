@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { authFetch } from "../../utils/apiClient";
 import { construirTarifasConsulta } from "../../utils/tarifasConsulta";
 import { especialidadesDelMedico, resolverTarifaSeleccionada } from "../../utils/especialidadTarifa";
@@ -1557,7 +1558,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
       addItems({
         patientId: pacienteActualId,
         patientName: pacienteInfo
-          ? `${pacienteInfo.nombres || pacienteInfo.nombre || ""} ${pacienteInfo.apellidos || pacienteInfo.apellido || ""}`.trim()
+          ? nombreCompletoPaciente(pacienteInfo)
           : (nombrePacienteTemporal || `Paciente #${pacienteActualId}`),
         items: [
           {

@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import { useCallback, useEffect, useState } from "react";
 import { APP_BASE_PATH } from "../config/config";
 import {
@@ -107,7 +108,7 @@ function PinGenerado({ paciente, resultado, onCerrar }) {
   };
   return (
     <div className="rounded-xl border-2 border-sky-300 bg-sky-50 p-4">
-      <p className="text-sm text-gray-700">PIN nuevo para <strong>{paciente.nombre} {paciente.apellido}</strong> (documento {resultado.documento}):</p>
+      <p className="text-sm text-gray-700">PIN nuevo para <strong>{nombreCompletoPaciente(paciente)}</strong> (documento {resultado.documento}):</p>
       <p className="my-2 text-4xl font-bold tracking-[0.3em] text-sky-900">{resultado.pin}</p>
       <p className="text-xs text-red-700 mb-3">Anótelo o envíelo ahora: por seguridad no se vuelve a mostrar. Si se pierde, genere uno nuevo.</p>
       <div className="flex flex-wrap gap-2">
@@ -274,7 +275,7 @@ export default function PortalPacienteAdminPage() {
             {resultados.map((r) => (
               <li key={r.id} className="flex items-center justify-between gap-3 py-2">
                 <div className="min-w-0">
-                  <p className="font-medium text-gray-900">{r.nombre} {r.apellido}</p>
+                  <p className="font-medium text-gray-900">{nombreCompletoPaciente(r)}</p>
                   <p className="text-xs text-gray-500">DNI {r.dni} · HC {r.historia_clinica}{r.acceso_estado === "activo" ? " · con acceso" : ""}</p>
                 </div>
                 <button type="button" onClick={() => abrirPaciente(r.id)} className="rounded-lg border border-sky-600 px-3 py-1.5 text-sm text-sky-800 hover:bg-sky-50">
@@ -290,7 +291,7 @@ export default function PortalPacienteAdminPage() {
         <section className="space-y-4 rounded-xl bg-white p-4 shadow">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-gray-900">{p.nombre} {p.apellido}</h2>
+              <h2 className="text-lg font-semibold text-gray-900">{nombreCompletoPaciente(p)}</h2>
               <p className="text-sm text-gray-600">DNI {p.dni} · HC {p.historia_clinica} · Tel. {p.telefono || "—"}</p>
               <p className="text-sm text-gray-600">
                 Acceso: <strong>{p.acceso_estado === "activo" ? "activo" : p.acceso_estado === "inactivo" ? "desactivado" : "sin PIN"}</strong>

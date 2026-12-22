@@ -33,7 +33,7 @@ export function formatearNombrePaciente(nombre, apellido, orden = ordenNombrePac
 /** Nombre completo de un registro de paciente ({nombre, apellido}). */
 export function nombreCompletoPaciente(p, orden) {
   if (!p) return "";
-  return formatearNombrePaciente(p.nombre, p.apellido ?? p.apellidos, orden);
+  return formatearNombrePaciente(p.nombre ?? p.nombres, p.apellido ?? p.apellidos, orden);
 }
 
 /** Clave para ordenar listas según el orden configurado. */

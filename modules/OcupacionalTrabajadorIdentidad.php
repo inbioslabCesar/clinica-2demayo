@@ -126,7 +126,11 @@ final class OcupacionalTrabajadorIdentidad
 
     public static function nombreCompleto(array $identidad): string
     {
-        return trim(trim((string)($identidad['nombres'] ?? '')) . ' ' . trim((string)($identidad['apellidos'] ?? '')));
+        // Sigue el orden de nombre configurado por la clinica (Configuracion). Sin conexion usa el clasico.
+        require_once __DIR__ . '/NombrePacienteModule.php';
+        $db = $GLOBALS['mysqli'] ?? null;
+        $orden = $db instanceof \mysqli ? nombre_paciente_orden_config($db) : 'nombre_apellido';
+        return nombre_paciente_formatear($identidad['nombres'] ?? '', $identidad['apellidos'] ?? '', $orden);
     }
 
     /** Código de historia ocupacional de un trabajador nuevo (único por id). */

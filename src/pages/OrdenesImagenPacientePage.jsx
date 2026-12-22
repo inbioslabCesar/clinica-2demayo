@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { authFetch } from "../utils/apiClient";
@@ -569,7 +570,7 @@ export default function OrdenesImagenPacientePage() {
               </h1>
               {paciente && (
                 <p className="text-white/80 text-sm mt-0.5">
-                  {paciente.nombres} {paciente.apellidos} · DNI: {paciente.dni}
+                  {nombreCompletoPaciente(paciente)} · DNI: {paciente.dni}
                 </p>
               )}
             </div>

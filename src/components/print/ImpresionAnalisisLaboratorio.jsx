@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { formatColegiatura, formatProfesionalName } from "../../utils/profesionalDisplay";
 import { BASE_URL } from "../../config/config.js";
 import { resolverEdadDisplayClinica } from "../../utils/edadClinica";
@@ -10,8 +11,6 @@ const ImpresionAnalisisLaboratorio = ({
   configuracionClinica 
 }) => {
   const firmaSolicitante = firmaMedico || medicoInfo?.firma || null;
-  const nombrePaciente = paciente?.nombre || paciente?.nombres || '';
-  const apellidoPaciente = paciente?.apellido || paciente?.apellidos || '';
   const edadPaciente = resolverEdadDisplayClinica(paciente);
   const edadPacienteTexto = edadPaciente === "No registrada" ? "-" : edadPaciente;
 
@@ -110,7 +109,7 @@ const ImpresionAnalisisLaboratorio = ({
           👤 DATOS DEL PACIENTE
         </h3>
         <div className="grid grid-cols-1 gap-1 text-xs">
-          <p className="text-black"><strong>Paciente:</strong> {nombrePaciente} {apellidoPaciente}</p>
+          <p className="text-black"><strong>Paciente:</strong> {nombreCompletoPaciente(paciente)}</p>
           <div className="grid grid-cols-3 gap-2">
             <p className="text-black"><strong>DNI:</strong> {paciente?.dni}</p>
             <p className="text-black"><strong>Edad:</strong> {edadPacienteTexto}</p>
