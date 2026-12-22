@@ -2,6 +2,7 @@ import DiagnosticoCIE10Selector from "../diagnostico/DiagnosticoCIE10Selector";
 import { EVAL_MED_SISTEMAS } from "../../utils/evaluacionMedicaOcupacional";
 import { OFT_ANTECEDENTES, OFT_AV_OPCIONES, OFT_HALLAZGOS } from "../../utils/oftalmologiaOcupacional";
 import { EKG_IMAGEN_MAX_CHARS, EKG_PARAMETROS } from "../../utils/ekgOcupacional";
+import { ALTURA_ANTECEDENTES, ALTURA_PRUEBAS } from "../../utils/alturaOcupacional";
 import { DERMATO_DECLARACION, DERMATO_PREGUNTAS_MEDICO, DERMATO_PREGUNTAS_TRABAJADOR } from "../../utils/dermatologicoOcupacional";
 import { AUD_ANTECEDENTES, AUD_APRECIACION, AUD_FRECUENCIAS, AUD_SERIES, audPuntos } from "../../utils/audiometriaOcupacional";
 
@@ -588,6 +589,46 @@ export default function FormatoClinicoCampos({ templateCode, datos, onChange, on
         </SeccionClinica>
         <SeccionClinica title="IV. Para el médico">
           <div className="space-y-2">{DERMATO_PREGUNTAS_MEDICO.map(([key, label], i) => preguntaSiNo(key, label, i + 1))}</div>
+        </SeccionClinica>
+      </div>
+    );
+  }
+
+  if (templateCode === "altura_fisica") {
+    const radios = (key, opciones) => (
+      <span className="flex gap-3 text-xs">
+        {opciones.map(([valor, etiqueta]) => (
+          <label key={valor} className="flex items-center gap-1"><input type="radio" name={key} checked={String(safeDatos[key] || "").toUpperCase() === valor} onChange={() => onChange(key, valor)} disabled={disabled} />{etiqueta}</label>
+        ))}
+      </span>
+    );
+    const fila = (key, label, opciones) => (
+      <div key={key} className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2 py-1.5 text-xs">
+        <span className="font-medium text-slate-700">{label}</span>
+        {radios(key, opciones)}
+      </div>
+    );
+    const siNoOpc = [["SI", "SI"], ["NO", "NO"]];
+    return (
+      <div className="space-y-3 rounded border border-slate-200 bg-slate-50 p-3">
+        <SeccionClinica title="Antecedentes">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">{ALTURA_ANTECEDENTES.map(([key, label]) => fila(key, label, siNoOpc))}</div>
+          <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
+            <div className="space-y-1">{fila("eventual", "Medicación eventual", siNoOpc)}{String(safeDatos.eventual).toUpperCase() === "SI" ? field("eventual_desc", "Descripción") : null}</div>
+            <div className="space-y-1">{fila("permanente", "Medicación permanente", siNoOpc)}{String(safeDatos.permanente).toUpperCase() === "SI" ? field("permanente_desc", "Descripción") : null}</div>
+          </div>
+          <div className="mt-2">{field("obs", "Observaciones", { multiline: true })}</div>
+        </SeccionClinica>
+        <SeccionClinica title="Examen médico específico">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+            {ALTURA_PRUEBAS.map(([key, label, normal, anormal]) => fila(key, label, [[normal, normal], [anormal, anormal]]))}
+          </div>
+        </SeccionClinica>
+        <SeccionClinica title="Condición">
+          <div className="flex items-center gap-4">
+            {radios("condicion", [["APTO", "APTO"], ["NO APTO", "NO APTO"]])}
+            <span className="text-[11px] text-slate-500">Condición para trabajos en altura; la aptitud final de la orden se registra aparte.</span>
+          </div>
         </SeccionClinica>
       </div>
     );

@@ -481,6 +481,9 @@ function build_template_codigo_ocup($codigo, $descripcion, $grupo = '', $subgrup
     if (strpos($text, 'triaje') !== false || strpos($text, 'triage') !== false || strpos($text, 'signos vitales') !== false) {
         return 'triaje_clinico';
     }
+    if (strpos($text, 'altura') !== false && strpos($text, 'talla') === false) {
+        return 'altura_fisica';
+    }
     if (strpos($text, 'dermat') !== false) {
         return 'dermatologico_tamizaje';
     }
@@ -684,6 +687,9 @@ function conclusiones_otros_examenes_result_ocup($conn, $ordenId, $detalleIdActu
             continue;
         }
         $partes = [];
+        if (trim((string)($datos['condicion'] ?? '')) !== '') {
+            $partes[] = 'Condicion para trabajo en altura: ' . trim((string)$datos['condicion']);
+        }
         if (trim((string)($datos['da_od'] ?? '')) !== '' || trim((string)($datos['da_oi'] ?? '')) !== '') {
             $partes[] = 'OD: ' . trim((string)($datos['da_od'] ?? '-')) . ' / OI: ' . trim((string)($datos['da_oi'] ?? '-'));
         }
@@ -802,6 +808,36 @@ function build_dermatologico_defaults_result_ocup()
     return $d;
 }
 
+// Evaluacion para trabajos sobre altura fisica (altura_0001 del original). Defaults = lo normal, como la normalizacion del original.
+function altura_antecedentes_claves_result_ocup()
+{
+    return ['agorafobia', 'diabetes', 'acrofobia', 'insuficiencia', 'alcohol', 'hipertension', 'drogas', 'cardiovascular', 'traumatismo', 'ametropia', 'convulsiones', 'esteropsia', 'vertigos', 'asma', 'sincope', 'hipoacusia', 'mioclonias', 'primeros', 'acatisia', 'altura', 'cefalea', 'psiquiatricas'];
+}
+
+// clave => [valor normal, valor anormal]
+function altura_pruebas_result_ocup()
+{
+    $n = ['NORMAL', 'ANORMAL'];
+    return [
+        'timpanos' => $n, 'audicion' => $n, 'sustentacion' => $n, 'recta' => $n, 'vendados' => $n, 'punta' => $n, 'marcha' => $n,
+        'directa' => $n, 'cruzada' => $n, 'anatomica' => $n, 'romberg' => ['NEGATIVO', 'POSITIVO'], 'nistagmus' => ['NEGATIVO', 'POSITIVO'],
+    ];
+}
+
+function build_altura_defaults_result_ocup()
+{
+    $d = [];
+    foreach (altura_antecedentes_claves_result_ocup() as $k) {
+        $d[$k] = 'NO';
+    }
+    $d += ['eventual' => 'NO', 'eventual_desc' => '', 'permanente' => 'NO', 'permanente_desc' => '', 'obs' => ''];
+    foreach (altura_pruebas_result_ocup() as $k => $valores) {
+        $d[$k] = $valores[0];
+    }
+    $d['condicion'] = 'APTO';
+    return $d;
+}
+
 function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDescripcion = '', $valoresNormales = '', $labSnapshotJson = '')
 {
     switch ($templateCode) {
@@ -910,6 +946,8 @@ function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDesc
             return build_ekg_defaults_result_ocup();
         case 'dermatologico_tamizaje':
             return build_dermatologico_defaults_result_ocup();
+        case 'altura_fisica':
+            return build_altura_defaults_result_ocup();
         default:
             return [
                 'motivo' => '',
@@ -985,6 +1023,32 @@ function validate_finalized_data_result_ocup($templateCode, $data)
         require_text_result_ocup($data, 'da_oi', 'Diagnostico audiometrico OI');
         require_text_result_ocup($data, 'do_od', 'Diagnostico ocupacional OD');
         require_text_result_ocup($data, 'do_oi', 'Diagnostico ocupacional OI');
+        return;
+    }
+
+    if ($templateCode === 'altura_fisica') {
+        foreach (altura_antecedentes_claves_result_ocup() as $k) {
+            if (!in_array(strtoupper(trim((string)($data[$k] ?? ''))), ['SI', 'NO'], true)) {
+                out_result_ocup(422, ['success' => false, 'error' => 'Responda todos los antecedentes de la ficha (SI o NO)']);
+            }
+        }
+        foreach (['eventual', 'permanente'] as $k) {
+            $v = strtoupper(trim((string)($data[$k] ?? '')));
+            if (!in_array($v, ['SI', 'NO'], true)) {
+                out_result_ocup(422, ['success' => false, 'error' => 'Responda si usa medicacion eventual y permanente']);
+            }
+            if ($v === 'SI') {
+                require_text_result_ocup($data, $k . '_desc', 'Descripcion de la medicacion ' . $k);
+            }
+        }
+        foreach (altura_pruebas_result_ocup() as $k => $valores) {
+            if (!in_array(strtoupper(trim((string)($data[$k] ?? ''))), $valores, true)) {
+                out_result_ocup(422, ['success' => false, 'error' => 'Indique el resultado de la prueba: ' . $k]);
+            }
+        }
+        if (!in_array(strtoupper(trim((string)($data['condicion'] ?? ''))), ['APTO', 'NO APTO'], true)) {
+            out_result_ocup(422, ['success' => false, 'error' => 'Indique la condicion (APTO / NO APTO)']);
+        }
         return;
     }
 
