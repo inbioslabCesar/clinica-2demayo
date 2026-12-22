@@ -1,0 +1,1288 @@
+{
+  "nombre": "Neurosonografía fetal",
+  "tipo_examen": "ecografia",
+  "descripcion": "Formato Dorcas validado por el Dr. Regalado (NEUROSONOGRAFÍA FETAL).",
+  "estructura_json": {
+    "pdf_layout_mode": "compact",
+    "sections": [
+      {
+        "id": "neurosonografia_fetal",
+        "nombre": "NEUROSONOGRAFÍA FETAL",
+        "campos": [
+          {
+            "id": "paciente_bebe",
+            "label": "Paciente (bebé)",
+            "type": "text",
+            "width": "half",
+            "valor_base": ""
+          },
+          {
+            "id": "fur_corregida",
+            "label": "Fecha de última regla corregida",
+            "type": "date",
+            "width": "half",
+            "valor_base": ""
+          },
+          {
+            "id": "fpp",
+            "label": "Fecha probable de parto",
+            "type": "date",
+            "width": "half",
+            "valor_base": ""
+          },
+          {
+            "id": "fecha_examen",
+            "label": "Fecha de examen",
+            "type": "date",
+            "width": "half",
+            "valor_base": "hoy"
+          },
+          {
+            "id": "edad_gestacional",
+            "label": "Edad Gestacional",
+            "type": "text",
+            "width": "half",
+            "valor_base": "",
+            "computed": {
+              "tipo": "edad_gestacional",
+              "fur": "neurosonografia_fetal.fur_corregida",
+              "al": "hoy"
+            }
+          }
+        ]
+      },
+      {
+        "id": "caracteristicas",
+        "nombre": "Carácterísticas Matenas y del Embarazo",
+        "campos": [
+          {
+            "id": "linea_peso",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Peso – kg : {{peso}}     Talla - cm: {{talla}}     Partos nates de 34 semanas: {{partos34}}",
+            "slots": [
+              {
+                "id": "peso",
+                "label": "peso",
+                "type": "number"
+              },
+              {
+                "id": "talla",
+                "label": "talla",
+                "type": "number"
+              },
+              {
+                "id": "partos34",
+                "label": "partos34",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "linea_pa",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Presión arterial Brazo derecho : {{pad}} mmHg     Presión arterial Brazo izquierdo : {{pai}} mmHg",
+            "slots": [
+              {
+                "id": "pad",
+                "label": "pad",
+                "type": "number"
+              },
+              {
+                "id": "pai",
+                "label": "pai",
+                "type": "number"
+              }
+            ]
+          },
+          {
+            "id": "linea_sustancias",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "drogas: {{drogas}}     Alcohol:: {{alcohol}}     Antecedente TORCH: {{torch}}",
+            "slots": [
+              {
+                "id": "drogas",
+                "label": "drogas",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              },
+              {
+                "id": "alcohol",
+                "label": "alcohol",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              },
+              {
+                "id": "torch",
+                "label": "torch",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "linea_antecedentes",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Antecedente de cardiopatías: {{cardiopatias}}     Embarazo anterior con malformación: {{malformacion}}",
+            "slots": [
+              {
+                "id": "cardiopatias",
+                "label": "cardiopatias",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              },
+              {
+                "id": "malformacion",
+                "label": "malformacion",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "linea_preeclamsia",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Antecedente de preeclamsia: {{preeclamsia}}     Patología en embarazo actual: {{patologia}}",
+            "slots": [
+              {
+                "id": "preeclamsia",
+                "label": "preeclamsia",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              },
+              {
+                "id": "patologia",
+                "label": "patologia",
+                "type": "text",
+                "valor_base": "espontánea"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ultrasonido",
+        "nombre": "Ultrasonido",
+        "campos": [
+          {
+            "id": "linea_ultrasonido",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Ultrasonido:   Visualización: {{vis}}     FCF: {{fcf}} lpm     SPP: {{spp}}",
+            "slots": [
+              {
+                "id": "vis",
+                "label": "vis",
+                "type": "select",
+                "valor_base": "Limitada",
+                "options": [
+                  "Adecuada",
+                  "Limitada"
+                ]
+              },
+              {
+                "id": "fcf",
+                "label": "fcf",
+                "type": "number"
+              },
+              {
+                "id": "spp",
+                "label": "spp",
+                "type": "text",
+                "valor_base": "Longitudinal cefálico izquierdo"
+              }
+            ]
+          },
+          {
+            "id": "fetometria",
+            "label": "",
+            "type": "table",
+            "width": "full",
+            "row_header": "Fetometría",
+            "columns": [
+              {
+                "id": "medida",
+                "label": "Medida",
+                "type": "text"
+              },
+              {
+                "id": "percentil",
+                "label": "Percentil",
+                "type": "text"
+              }
+            ],
+            "rows": [
+              {
+                "id": "diametro_biparietal_mm",
+                "label": "Diámetro biparietal (mm)",
+                "defaults": {
+                  "percentil": "%"
+                }
+              },
+              {
+                "id": "circunferencia_cefalica_mm",
+                "label": "Circunferencia cefálica (mm)",
+                "defaults": {
+                  "percentil": "%"
+                }
+              },
+              {
+                "id": "indice_cefalico",
+                "label": "Índice cefálico",
+                "defaults": {
+                  "percentil": "%"
+                }
+              },
+              {
+                "id": "circunferencia_abdominal_mm",
+                "label": "Circunferencia abdominal (mm)",
+                "defaults": {
+                  "percentil": "%"
+                }
+              },
+              {
+                "id": "longitud_femoral_mm",
+                "label": "Longitud femoral (mm)",
+                "defaults": {
+                  "percentil": "%"
+                }
+              },
+              {
+                "id": "diametro_transcerebelar_mm",
+                "label": "Diámetro transcerebelar (mm)",
+                "defaults": {
+                  "percentil": "%"
+                }
+              },
+              {
+                "id": "atrio_ventricular_mm",
+                "label": "Atrio ventricular (mm)",
+                "defaults": {
+                  "medida": ";  contralateral:",
+                  "percentil": "Adecuado"
+                }
+              },
+              {
+                "id": "cisterna_magna_mm",
+                "label": "Cisterna magna (mm)",
+                "defaults": {
+                  "percentil": "Adecuado"
+                }
+              },
+              {
+                "id": "hueso_nasal_mm",
+                "label": "Hueso nasal (mm)",
+                "defaults": {
+                  "percentil": "Adecuado"
+                }
+              },
+              {
+                "id": "peso_estimado_fetal",
+                "label": "Peso estimado fetal",
+                "defaults": {
+                  "medida": "gr",
+                  "percentil": "%"
+                }
+              }
+            ]
+          }
+        ],
+        "sin_titulo": true
+      },
+      {
+        "id": "planos",
+        "nombre": "Planos",
+        "campos": [
+          {
+            "id": "ficha_planos",
+            "label": "",
+            "type": "ficha",
+            "width": "full",
+            "col_estructura": "",
+            "col_descripcion": "Normal",
+            "filas": [
+              {
+                "id": "plano_transventricular",
+                "label": "Plano Transventricular",
+                "nivel": 0,
+                "template": "",
+                "slots": []
+              },
+              {
+                "id": "atrio_ventricular_mm",
+                "label": "Atrio ventricular (mm)",
+                "nivel": 0,
+                "template": "{{a}} ; contralateral {{b}}",
+                "slots": [
+                  {
+                    "id": "a",
+                    "label": "a",
+                    "type": "number"
+                  },
+                  {
+                    "id": "b",
+                    "label": "b",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "complejo_anterior",
+                "label": "Complejo anterior",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "X"
+                  }
+                ]
+              },
+              {
+                "id": "linea_media",
+                "label": "Línea media",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Continua"
+                  }
+                ]
+              },
+              {
+                "id": "cisura_parietooccipital",
+                "label": "Cisura Parietooccipital",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Presente"
+                  }
+                ]
+              },
+              {
+                "id": "columnas_del_fornix",
+                "label": "Columnas del Fornix",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Presentes"
+                  }
+                ]
+              },
+              {
+                "id": "cavum_septum_pellucidum",
+                "label": "Cavum Septum Pellucidum",
+                "nivel": 0,
+                "template": "Diámetro transverso {{v}} mm",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "plano_transtalamico",
+                "label": "Plano Transtalámico",
+                "nivel": 0,
+                "template": "",
+                "slots": []
+              },
+              {
+                "id": "talamos",
+                "label": "Talamos",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Presentes"
+                  }
+                ]
+              },
+              {
+                "id": "tercer_ventriculo",
+                "label": "Tercer ventrículo",
+                "nivel": 0,
+                "template": "{{v}} mm",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "cisura_de_silvio",
+                "label": "Cisura de Silvio",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Presente"
+                  }
+                ]
+              },
+              {
+                "id": "cuarto_ventriculo",
+                "label": "Cuarto ventrículo:",
+                "nivel": 0,
+                "template": "Longitudinal {{a}} mm; transveersal {{b}} mm",
+                "slots": [
+                  {
+                    "id": "a",
+                    "label": "a",
+                    "type": "number"
+                  },
+                  {
+                    "id": "b",
+                    "label": "b",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "plano_transcerebeloso",
+                "label": "Plano Transcerebeloso",
+                "nivel": 0,
+                "template": "",
+                "slots": []
+              },
+              {
+                "id": "cerebelo_mm",
+                "label": "Cerebelo (mm)",
+                "nivel": 0,
+                "template": "{{a}} ;   Percentil: {{b}}",
+                "slots": [
+                  {
+                    "id": "a",
+                    "label": "a",
+                    "type": "number"
+                  },
+                  {
+                    "id": "b",
+                    "label": "b",
+                    "type": "text"
+                  }
+                ]
+              },
+              {
+                "id": "vermix",
+                "label": "Vermix",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Visto"
+                  }
+                ]
+              },
+              {
+                "id": "fosa_posterior",
+                "label": "Fosa Posterior",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Ecograficamnete normal"
+                  }
+                ]
+              },
+              {
+                "id": "columna",
+                "label": "Columna",
+                "nivel": 0,
+                "template": "",
+                "slots": []
+              },
+              {
+                "id": "plano_sagital",
+                "label": "Plano sagital",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Ecográficamente normal"
+                  }
+                ]
+              },
+              {
+                "id": "plano_coronal",
+                "label": "Plano coronal",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Ecográficamente normal"
+                  }
+                ]
+              },
+              {
+                "id": "plano_axial",
+                "label": "Plano axial",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Ecográficamente normal"
+                  }
+                ]
+              },
+              {
+                "id": "integridad_de_la_piel",
+                "label": "Integridad de la piel",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Ecográficamente normal"
+                  }
+                ]
+              },
+              {
+                "id": "coronal_plano_transfrontal",
+                "label": "CORONAL: Plano Transfrontal",
+                "nivel": 0,
+                "template": "",
+                "slots": []
+              },
+              {
+                "id": "alas_del_esfenoides",
+                "label": "Alas del esfenoides",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Vistas"
+                  }
+                ]
+              },
+              {
+                "id": "fisura_interhemisferica",
+                "label": "Fisura interhemisférica",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Ecográficamente normal"
+                  }
+                ]
+              },
+              {
+                "id": "orbitas",
+                "label": "Órbitas:",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Ecográficamente normal"
+                  }
+                ]
+              },
+              {
+                "id": "hoz_del_cerebro",
+                "label": "Hoz del cerebro",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Ecográficamente normal"
+                  }
+                ]
+              },
+              {
+                "id": "coronal_plano_transcaudado",
+                "label": "CORONAL: Plano Transcaudado",
+                "nivel": 0,
+                "template": "",
+                "slots": []
+              },
+              {
+                "id": "nucleo_caudado",
+                "label": "Núcleo caudado",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Visto"
+                  }
+                ]
+              },
+              {
+                "id": "astas_anteriores_mm",
+                "label": "Astas anteriores (mm)",
+                "nivel": 0,
+                "template": "Derecha {{a}} mm; izquierda {{b}} mm.",
+                "slots": [
+                  {
+                    "id": "a",
+                    "label": "a",
+                    "type": "number"
+                  },
+                  {
+                    "id": "b",
+                    "label": "b",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "cavum_septum_pellucidum_2",
+                "label": "Cavum septum Pellucidum",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Visto"
+                  }
+                ]
+              },
+              {
+                "id": "espacio_senocortical",
+                "label": "Espacio senocortical",
+                "nivel": 0,
+                "template": "{{v}} mm",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "espacio_craneocortical",
+                "label": "Espacio craneocortical",
+                "nivel": 0,
+                "template": "{{v}} mm",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "cisura_de_silvio_2",
+                "label": "Cisura de silvio",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "vista"
+                  }
+                ]
+              },
+              {
+                "id": "rodilla_de_cuerpo_calloso",
+                "label": "Rodilla de cuerpo calloso",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Vista"
+                  }
+                ]
+              }
+            ],
+            "cols_extra": [
+              "Anormal",
+              "No visible"
+            ]
+          }
+        ],
+        "sin_titulo": true
+      },
+      {
+        "id": "anatomia_cerebral",
+        "nombre": "Anatomía Cerebral Detallada",
+        "campos": [
+          {
+            "id": "ficha_anatomia_cerebral",
+            "label": "",
+            "type": "ficha",
+            "width": "full",
+            "col_estructura": "",
+            "col_descripcion": "Normal",
+            "filas": [
+              {
+                "id": "coronal_transtalamico",
+                "label": "CORONAL: Transtalámico",
+                "nivel": 0,
+                "template": "",
+                "slots": []
+              },
+              {
+                "id": "cisura_de_silvio",
+                "label": "Cisura de Silvio",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "cuepo_del_cuerpo_calloso",
+                "label": "Cuepo del cuerpo calloso",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "talamos",
+                "label": "Tálamos",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "cavum_septum_pellucidum",
+                "label": "Cavum septum pellucidum",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "cisura_interhemisferica",
+                "label": "Cisura interhemisférica",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "ventriculo_lateral",
+                "label": "Ventriculo lateral",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "coronal_transcerebeloso",
+                "label": "CORONAL: Transcerebeloso",
+                "nivel": 0,
+                "template": "",
+                "slots": []
+              },
+              {
+                "id": "cisura_interhemisferica_2",
+                "label": "Cisura interhemisférica",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "astas_posteriores",
+                "label": "Astas posteriores",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "tentorio",
+                "label": "Tentorio",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "hemsferio_cerebeloso",
+                "label": "Hemsferio cerebeloso",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "vermix",
+                "label": "Vermix",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "sagital_medio",
+                "label": "SAGITAL: Medio",
+                "nivel": 0,
+                "template": "",
+                "slots": []
+              },
+              {
+                "id": "cuerpo_calloso",
+                "label": "Cuerpo calloso",
+                "nivel": 0,
+                "template": "{{a}} mm; percentil: {{b}}",
+                "slots": [
+                  {
+                    "id": "a",
+                    "label": "a",
+                    "type": "number"
+                  },
+                  {
+                    "id": "b",
+                    "label": "b",
+                    "type": "text"
+                  }
+                ]
+              },
+              {
+                "id": "cavum_sptum_pellucidum",
+                "label": "Cavum sptum pellucidum",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "fornix",
+                "label": "Fornix",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "altura_del_vermix",
+                "label": "Altura del vermix:",
+                "nivel": 0,
+                "template": "{{v}} mm",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "cuarto_ventriculo",
+                "label": "Cuarto ventrículo",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Ecográficamente normal"
+                  }
+                ]
+              },
+              {
+                "id": "cisterna_magna",
+                "label": "Cisterna magna",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Ecográficamente normal"
+                  }
+                ]
+              },
+              {
+                "id": "tentorio_2",
+                "label": "Tentorio",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Ecográficamente normal"
+                  }
+                ]
+              },
+              {
+                "id": "cisura_cigular",
+                "label": "Cisura cigular",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Vista"
+                  }
+                ]
+              },
+              {
+                "id": "talamo",
+                "label": "Talamo",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Visto"
+                  }
+                ]
+              },
+              {
+                "id": "tallo_cerebral",
+                "label": "Tallo cerebral",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Visto"
+                  }
+                ]
+              },
+              {
+                "id": "parasagital",
+                "label": "PARASAGITAL",
+                "nivel": 0,
+                "template": "",
+                "slots": []
+              },
+              {
+                "id": "plexo_coroideo",
+                "label": "Plexo coroideo",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "asta_anterior",
+                "label": "Asta anterior",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "asta_temporal",
+                "label": "Asta temporal",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              },
+              {
+                "id": "asta_posterior",
+                "label": "Asta posterior",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "x"
+                  }
+                ]
+              }
+            ],
+            "cols_extra": [
+              "Anormal",
+              "No visible"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "impresion",
+        "nombre": "Impresión Diagnóstica:",
+        "campos": [
+          {
+            "id": "impresion_texto",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Feto único con edad gestacional de {{sem}} semanas y {{dias}} días según ecografía del primer trimestre",
+            "slots": [
+              {
+                "id": "sem",
+                "label": "sem",
+                "type": "number"
+              },
+              {
+                "id": "dias",
+                "label": "dias",
+                "type": "number"
+              }
+            ],
+            "siempre": true
+          },
+          {
+            "id": "impresion_conclusion",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "Neurosonografía fetal normal"
+          }
+        ]
+      },
+      {
+        "id": "comentarios",
+        "nombre": "Comentarios:",
+        "campos": [
+          {
+            "id": "comentarios",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": ""
+          }
+        ]
+      },
+      {
+        "id": "hallazgos",
+        "nombre": "Hallazgos:",
+        "campos": [
+          {
+            "id": "hallazgos",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "Ninguno"
+          }
+        ]
+      },
+      {
+        "id": "plan",
+        "nombre": "Plan materno fetal sugerido:",
+        "campos": [
+          {
+            "id": "plan_sugerido",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "Continuar con los controles obstétricos programados.\nPor favor, no dude en ponerse en contacto con nosotros si tiene más preguntas"
+          }
+        ]
+      },
+      {
+        "id": "nota_importante",
+        "nombre": "Nota importante",
+        "campos": [
+          {
+            "id": "nota_legal",
+            "label": "",
+            "type": "nota",
+            "width": "full",
+            "texto": "Nota importante: la paciente esta informada de que la precisión ecográfica para el diagnóstico de patologías fetales (incluye sexo fetal) depende de la edad gestacional(más fiable alrededor de la 20-24 semanas), del tipo de anomalías (algunas tienen poca o nula expresividad ecográfica), de las condiciones de la paciente (obesidad, falta de líquido amniótico, posición fetal, cirugía anterior, etc.). El ultrasonido sólo puede informar de la existencia de posibles anomalías físicas y no de defectos congénitos de otra naturaleza (bioquímicos, metabólicos, genéticos, cromosómicos, etc.). En algunos casos, la detección de una anomalía será forzosamente tardía (infecciones fetales, algunas anomalías digestivas, obstrucciones urinarias e intestinales, trastornos del desarrollo del esqueleto, cerebrales, etc.), dado que tales patologías se originan o manifiestan en una etapa avanzada de la gestación. El ultrasonido, aunque orienta sobre la evolución del feto, no tiene por si sola un valor absoluto para asegurar el bienestar fetal.\n\nNota importante: Este estudio esta realizado bajo las normas internacionales establecidas en las guías internacionales propuestas para la realización de un examen ecográfico prenatal. Cuando es utilizado ultrasonido Doppler se mantienen los índices térmicos y mecánicos siempre por debajo de 1, esto como medida de seguridad emitida en la disposición ALARA (as low as reasonable achievable).",
+            "tamano": "pequeno"
+          }
+        ],
+        "sin_titulo": true
+      }
+    ]
+  }
+}

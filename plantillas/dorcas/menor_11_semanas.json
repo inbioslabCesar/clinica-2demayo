@@ -1,0 +1,307 @@
+{
+  "nombre": "Ecografía menor de 11 semanas",
+  "tipo_examen": "ecografia",
+  "descripcion": "Formato Dorcas validado por el Dr. Regalado (MENOR DE 11 SEMANAS).",
+  "estructura_json": {
+    "pdf_layout_mode": "compact",
+    "sections": [
+      {
+        "id": "menor_de_11_semanas",
+        "nombre": "MENOR DE 11 SEMANAS",
+        "campos": [
+          {
+            "id": "paciente_bebe",
+            "label": "Paciente (bebé)",
+            "type": "text",
+            "width": "half",
+            "valor_base": ""
+          },
+          {
+            "id": "fur_corregida",
+            "label": "Fecha de última regla corregida",
+            "type": "date",
+            "width": "half",
+            "valor_base": ""
+          },
+          {
+            "id": "fpp",
+            "label": "Fecha probable de parto",
+            "type": "date",
+            "width": "half",
+            "valor_base": ""
+          },
+          {
+            "id": "fecha_examen",
+            "label": "Fecha de examen",
+            "type": "date",
+            "width": "half",
+            "valor_base": "hoy"
+          },
+          {
+            "id": "edad_gestacional",
+            "label": "Edad Gestacional",
+            "type": "text",
+            "width": "half",
+            "valor_base": "",
+            "computed": {
+              "tipo": "edad_gestacional",
+              "fur": "menor_de_11_semanas.fur_corregida",
+              "al": "hoy"
+            }
+          }
+        ]
+      },
+      {
+        "id": "caracteristicas",
+        "nombre": "CARÁCTERÍSTICAS MATENAS Y DEL EMBARAZO",
+        "campos": [
+          {
+            "id": "linea_peso",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Peso – kg : {{peso}}     Talla - cm: {{talla}}",
+            "slots": [
+              {
+                "id": "peso",
+                "label": "peso",
+                "type": "number"
+              },
+              {
+                "id": "talla",
+                "label": "talla",
+                "type": "number"
+              }
+            ]
+          },
+          {
+            "id": "linea_pa",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Presión arterial Brazo derecho : {{pad}} mmHg     Presión arterial Brazo izquierdo : {{pai}} mmHg",
+            "slots": [
+              {
+                "id": "pad",
+                "label": "pad",
+                "type": "number"
+              },
+              {
+                "id": "pai",
+                "label": "pai",
+                "type": "number"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ultrasonido",
+        "nombre": "Ultrasonido",
+        "campos": [
+          {
+            "id": "linea_ultrasonido",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Visualización: {{vis}}     FCF: {{fcf}} lpm",
+            "slots": [
+              {
+                "id": "vis",
+                "label": "vis",
+                "type": "select",
+                "valor_base": "LIMITADA",
+                "options": [
+                  "ADECUADA",
+                  "LIMITADA"
+                ]
+              },
+              {
+                "id": "fcf",
+                "label": "fcf",
+                "type": "number"
+              }
+            ]
+          },
+          {
+            "id": "linea_utero",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Estudio ecotomografico del abdomen pélvico, muestra un útero en anteversoflexo, con un diámetro longitudinal de {{largo}} mm y anteroposterior de {{ap}} mm. Se aprecia:",
+            "slots": [
+              {
+                "id": "largo",
+                "label": "largo",
+                "type": "number"
+              },
+              {
+                "id": "ap",
+                "label": "ap",
+                "type": "number"
+              }
+            ]
+          },
+          {
+            "id": "tabla_estructuras",
+            "label": "",
+            "type": "table",
+            "width": "full",
+            "row_header": "ESTRUCTURA",
+            "columns": [
+              {
+                "id": "medida",
+                "label": "Medida",
+                "type": "text"
+              },
+              {
+                "id": "valoracion",
+                "label": "Valoración",
+                "type": "text"
+              }
+            ],
+            "rows": [
+              {
+                "id": "diametro_sacular_medio_mm",
+                "label": "Diámetro sacular medio (mm)",
+                "defaults": {
+                  "valoracion": "ADECUADO"
+                }
+              },
+              {
+                "id": "vesicula_vitelina_mm",
+                "label": "Vesícula vitelina (mm)",
+                "defaults": {
+                  "valoracion": "ADECUADO"
+                }
+              },
+              {
+                "id": "longitud_craneo_nalga_de_embrion_mm",
+                "label": "Longitud Cráneo Nalga de embrión (mm)",
+                "defaults": {
+                  "valoracion": "ADECUADO"
+                }
+              },
+              {
+                "id": "frecuencia_cardiaca_fetal_latidos_por_minuto",
+                "label": "Frecuencia cardiaca Fetal (latidos por minuto)",
+                "defaults": {
+                  "medida": "lpm",
+                  "valoracion": "ADECUADO"
+                }
+              },
+              {
+                "id": "hematomas_o_colecciones",
+                "label": "Hematomas o colecciones",
+                "defaults": {
+                  "medida": "No",
+                  "valoracion": "--"
+                }
+              },
+              {
+                "id": "cervix",
+                "label": "cérvix",
+                "defaults": {
+                  "medida": "Orificios cerrados",
+                  "valoracion": "--"
+                }
+              },
+              {
+                "id": "ovario_izquierdo",
+                "label": "Ovario izquierdo",
+                "defaults": {
+                  "medida": "Visto",
+                  "valoracion": "--"
+                }
+              },
+              {
+                "id": "ovario_derecho",
+                "label": "Ovario derecho",
+                "defaults": {
+                  "medida": "Visto",
+                  "valoracion": "--"
+                }
+              },
+              {
+                "id": "fondo_se_saco_de_douglas",
+                "label": "Fondo se saco de Douglas",
+                "defaults": {
+                  "medida": "Libre",
+                  "valoracion": "--"
+                }
+              }
+            ]
+          }
+        ],
+        "sin_titulo": true
+      },
+      {
+        "id": "impresion",
+        "nombre": "Impresión Diagnóstica:",
+        "campos": [
+          {
+            "id": "impresion_texto",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Gestación única activa de {{sem}} semanas y {{dias}} días Según LCN",
+            "slots": [
+              {
+                "id": "sem",
+                "label": "sem",
+                "type": "number"
+              },
+              {
+                "id": "dias",
+                "label": "dias",
+                "type": "number"
+              }
+            ],
+            "siempre": true
+          }
+        ]
+      },
+      {
+        "id": "hallazgos",
+        "nombre": "Hallazgos:",
+        "campos": [
+          {
+            "id": "hallazgos",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "Ninguno"
+          }
+        ]
+      },
+      {
+        "id": "plan",
+        "nombre": "Plan materno-fetal sugerido:",
+        "campos": [
+          {
+            "id": "plan_sugerido",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "Control Obstétrico entre las 11 y 13 semanas 6 días  para el screening de cromosomopatías.\nPor favor, no dude en ponerse en contacto con nosotros si tiene más preguntas."
+          }
+        ]
+      },
+      {
+        "id": "nota_importante",
+        "nombre": "Nota importante",
+        "campos": [
+          {
+            "id": "nota_legal",
+            "label": "",
+            "type": "nota",
+            "width": "full",
+            "texto": "Nota importante: la paciente esta informada de que la precisión ecográfica para el diagnóstico de patologías fetales (incluye sexo fetal) depende de la edad gestacional(más fiable alrededor de la 20-24 semanas), del tipo de anomalías (algunas tienen poca o nula expresividad ecográfica), de las condiciones de la paciente (obesidad, falta de líquido amniótico, posición fetal, cirugía anterior, etc.). El ultrasonido sólo puede informar de la existencia de posibles anomalías físicas y no de defectos congénitos de otra naturaleza (bioquímicos, metabólicos, genéticos, cromosómicos, etc.). En algunos casos, la detección de una anomalía será forzosamente tardía (infecciones fetales, algunas anomalías digestivas, obstrucciones urinarias e intestinales, trastornos del desarrollo del esqueleto, cerebrales, etc.), dado que tales patologías se originan o manifiestan en una etapa avanzada de la gestación. El ultrasonido, aunque orienta sobre la evolución del feto, no tiene por si sola un valor absoluto para asegurar el bienestar fetal.\n\nNota importante: Este estudio esta realizado bajo las normas internacionales establecidas en las guías internacionales propuestas para la realización de un examen ecográfico prenatal. Cuando es utilizado ultrasonido Doppler se mantienen los índices térmicos y mecánicos siempre por debajo de 1, esto como medida de seguridad emitida en la disposición ALARA (as low as reasonable achievable).",
+            "tamano": "pequeno"
+          }
+        ],
+        "sin_titulo": true
+      }
+    ]
+  }
+}

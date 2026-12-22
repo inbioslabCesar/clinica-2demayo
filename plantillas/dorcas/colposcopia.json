@@ -1,0 +1,127 @@
+{
+  "nombre": "Reporte de colposcopia",
+  "tipo_examen": "ecografia",
+  "descripcion": "Formato Dorcas validado por el Dr. Regalado (REPORTE DE COLPOSCOPIA), con la rueda colposcópica.",
+  "estructura_json": {
+    "pdf_layout_mode": "compact",
+    "sections": [
+      {
+        "id": "colposcopia",
+        "nombre": "REPORTE DE COLPOSCOPIA",
+        "campos": [
+          {
+            "id": "colposcopia",
+            "label": "COLPOSCOPIA",
+            "type": "select",
+            "width": "half",
+            "valor_base": "ADECUADA",
+            "options": [
+              "ADECUADA",
+              "INADECUADA"
+            ]
+          },
+          {
+            "id": "zona_transformacion",
+            "label": "ZONA DE TRANSFORMACION",
+            "type": "select",
+            "width": "half",
+            "valor_base": "TIPO 2",
+            "options": [
+              "TIPO 1",
+              "TIPO 2",
+              "TIPO 3"
+            ]
+          },
+          {
+            "id": "hallazgos",
+            "label": "HALLAZGOS",
+            "type": "text",
+            "width": "full",
+            "valor_base": ""
+          },
+          {
+            "id": "color",
+            "label": "COLOR",
+            "type": "text",
+            "width": "full",
+            "valor_base": ""
+          },
+          {
+            "id": "test_schiller",
+            "label": "TEST SCHILLER",
+            "type": "select",
+            "width": "half",
+            "valor_base": "NEGATIVO",
+            "options": [
+              "NEGATIVO",
+              "POSITIVO"
+            ]
+          },
+          {
+            "id": "papanicolaou",
+            "label": "PAPANICOLAOU",
+            "type": "select",
+            "width": "half",
+            "valor_base": "SI",
+            "options": [
+              "SI",
+              "NO"
+            ]
+          },
+          {
+            "id": "patron_vascular",
+            "label": "PATRON VASCULAR",
+            "type": "text",
+            "width": "full",
+            "valor_base": ""
+          },
+          {
+            "id": "no_especificados",
+            "label": "NO ESPECIFICADOS",
+            "type": "text",
+            "width": "full",
+            "valor_base": "IVAA NEGATIVO"
+          },
+          {
+            "id": "rueda",
+            "label": "",
+            "type": "image",
+            "width": "full",
+            "asset_archivo": "assets/rueda_colposcopica.png",
+            "ancho_mm": 45,
+            "alineacion": "right",
+            "leyenda": "",
+            "marcas_editables": true,
+            "imprimir_sin_marcas": true
+          }
+        ]
+      },
+      {
+        "id": "impresion",
+        "nombre": "IMPRESIÓN DIAGNOSTICA:",
+        "campos": [
+          {
+            "id": "impresion",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "HALLAZGOS COLPOSCOPICOS ANORMALES AUSENTES"
+          }
+        ]
+      },
+      {
+        "id": "recomendaciones",
+        "nombre": "RECOMENDACIONES:",
+        "campos": [
+          {
+            "id": "recomendaciones",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "CONTROL EN UN AÑO"
+          }
+        ]
+      }
+    ]
+  }
+}

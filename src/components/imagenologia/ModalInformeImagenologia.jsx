@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import CampoInformeImagenologia from './CampoInformeImagenologia';
+import { valorInicialCampo, aplicarCalculos, completarCamposNuevos, plantillaPorSimilitud, TIPOS_CON_COMPONENTE } from '../../utils/imagenologiaCampos';
 import { createPortal } from 'react-dom';
 import { FiX, FiDownload, FiSave, FiLoader } from 'react-icons/fi';
 import Swal from 'sweetalert2';
@@ -28,10 +30,6 @@ async function getPlantillasImagenologia(force = false) {
 
 function isEmptyValue(value) {
   return value == null || String(value).trim() === '';
-}
-
-function isCheckboxField(campo = {}) {
-  return String(campo?.type || '').trim().toLowerCase() === 'checkbox';
 }
 
 function isCheckedLike(value) {
@@ -75,11 +73,7 @@ function buildContenidoFromPlantilla(plantilla) {
     next[sectionId] = {};
     (section.campos || []).forEach((campo) => {
       if (!campo?.id) return;
-      if (isCheckboxField(campo)) {
-        next[sectionId][campo.id] = checkboxStoredValue(isCheckedLike(campo.valor_base));
-        return;
-      }
-      next[sectionId][campo.id] = campo.valor_base || '';
+      next[sectionId][campo.id] = valorInicialCampo(campo);
     });
   });
   return next;
@@ -95,11 +89,7 @@ function mergeContenidoWithPlantilla(contenidoActual, plantillaNueva) {
     (section.campos || []).forEach((campo) => {
       if (!campo?.id) return;
       if (isEmptyValue(currentSection[campo.id])) {
-        if (isCheckboxField(campo)) {
-          currentSection[campo.id] = checkboxStoredValue(isCheckedLike(campo.valor_base));
-        } else {
-          currentSection[campo.id] = campo.valor_base || '';
-        }
+        currentSection[campo.id] = valorInicialCampo(campo);
       }
     });
     merged[sectionId] = currentSection;
@@ -292,13 +282,15 @@ function resolveTemplateFromReport(templates = [], plantillaInforme = null) {
 }
 
 function resolveTemplateByContext(templates = [], { orden = null, informe = null } = {}) {
-  const fromOrder = pickTemplateByHintText(templates, `${orden?.indicaciones || ''} ${orden?.titulo || ''}`);
+  const textoOrden = `${orden?.indicaciones || ''} ${orden?.titulo || ''}`;
+  const fromOrder = pickTemplateByHintText(templates, textoOrden);
   if (fromOrder) return fromOrder;
 
   const fromTitle = pickTemplateByHintText(templates, `${informe?.titulo || ''}`);
   if (fromTitle) return fromTitle;
 
-  return null;
+  // Sin coincidencia exacta: la plantilla cuyo nombre más se parece al servicio (no una al azar).
+  return plantillaPorSimilitud(templates, textoOrden) || plantillaPorSimilitud(templates, `${informe?.titulo || ''}`);
 }
 
 function pickTipoPlantilla({ tipoExamenProp, orden, informe }) {
@@ -456,12 +448,18 @@ export default function ModalInformeImagenologia({
           setTituloEditadoManual(Boolean(draft?.titulo || inf?.titulo));
           setEstado(draft?.estado ?? inf.estado ?? 'borrador');
           const contenidoExistente = inf.contenido_json || {};
+          // Un informe o borrador hecho con una versión anterior de la plantilla no trae los campos nuevos:
+          // se completan con su texto base (sin tocar lo escrito ni lo que se dejó vacío a propósito).
           const contenidoHibrido = hasAnyContenidoValue(contenidoExistente)
-            ? contenidoExistente
+            ? completarCamposNuevos(contenidoExistente, templateSections(plantillaFinal))
             : mergeContenidoWithPlantilla(contenidoExistente, plantillaFinal);
-          setContenido(draft?.contenido ?? contenidoHibrido);
+          setContenido(draft?.contenido
+            ? completarCamposNuevos(draft.contenido, templateSections(plantillaFinal))
+            : contenidoHibrido);
         } else {
-          setContenido(draft?.contenido ?? buildContenidoFromPlantilla(plantillaFinal));
+          setContenido(draft?.contenido
+            ? completarCamposNuevos(draft.contenido, templateSections(plantillaFinal))
+            : buildContenidoFromPlantilla(plantillaFinal));
           setTitulo(draft?.titulo ?? plantillaFinal?.nombre ?? '');
           setTituloEditadoManual(Boolean(draft?.titulo));
           setEstado(draft?.estado ?? 'borrador');
@@ -514,6 +512,17 @@ export default function ModalInformeImagenologia({
       }
     }));
   }, []);
+
+  // Cálculos automáticos (edad gestacional, volumen): solo rellenan vacíos o valores calculados antes.
+  const autoCalculadoRef = useRef({});
+  useEffect(() => {
+    if (loading || !plantillaSeleccionada) return;
+    const secciones = templateSections(plantillaSeleccionada);
+    if (!secciones.some((sec) => (sec.campos || []).some((c) => c.computed || c.type === 'sentence'))) return;
+    const r = aplicarCalculos(secciones, contenido, autoCalculadoRef.current);
+    autoCalculadoRef.current = r.auto;
+    if (r.cambio) setContenido(r.contenido);
+  }, [contenido, plantillaSeleccionada, loading]);
 
   // Reasigna el médico del servicio completo (Atenciones, agenda, orden, informe y honorarios).
   const handleAsignarMedico = useCallback(async () => {
@@ -885,13 +894,21 @@ export default function ModalInformeImagenologia({
                     <div className="grid grid-cols-12 gap-3">
                       {section.campos?.map((campo) => (
                         <div key={campo.id} className="contents">
-                        <div className={widthToGridClass(campo.width)}>
-                          <label className="block text-sm font-medium mb-1">
-                            {campo.label}
-                            {campo.required && <span className="text-red-500">*</span>}
-                          </label>
+                        <div className={widthToGridClass(['sentence', 'checklist', 'table', 'group', 'image', 'ficha'].includes(campo.type) ? 'full' : campo.width)}>
+                          {campo.label ? (
+                            <label className="block text-sm font-medium mb-1">
+                              {campo.label}
+                              {campo.required && <span className="text-red-500">*</span>}
+                            </label>
+                          ) : null}
 
-                          {campo.type === 'textarea' ? (
+                          {TIPOS_CON_COMPONENTE.includes(String(campo.type || '').toLowerCase()) ? (
+                            <CampoInformeImagenologia
+                              campo={campo}
+                              valor={contenido[section.id]?.[campo.id] || ''}
+                              onChange={(v) => handleFieldChange(section.id, campo.id, v)}
+                            />
+                          ) : campo.type === 'textarea' ? (
                             <textarea
                               value={
                                 contenido[section.id]?.[campo.id] || ''

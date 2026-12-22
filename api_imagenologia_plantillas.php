@@ -51,6 +51,8 @@ if (!$usuario) {
 
 $isAdmin = ($rol === 'administrador');
 
+require_once __DIR__ . '/modules/ImagenologiaCamposModule.php';
+
 function img_has_column(mysqli $db, string $table, string $column): bool {
     static $cache = [];
     $cacheKey = $table . '.' . $column;
@@ -167,77 +169,6 @@ function img_default_valor_base(array $campo, string $tipoExamen = '', string $s
     return 'Sin alteraciones significativas en este apartado.';
 }
 
-function img_normalize_secciones(array $sections): array {
-    $clean = [];
-    $allowedWidths = ['sixth', 'quarter', 'third', 'half', 'full'];
-    foreach ($sections as $s) {
-        $id     = trim((string)($s['id'] ?? ''));
-        $nombre = trim((string)($s['nombre'] ?? ''));
-        if ($id === '' || $nombre === '') continue;
-        $campos = [];
-        foreach ((array)($s['campos'] ?? []) as $c) {
-            $cid = trim((string)($c['id'] ?? ''));
-            if ($cid === '') continue;
-            $tipo = strtolower(trim((string)($c['type'] ?? 'textarea')));
-            if (!in_array($tipo, ['text', 'textarea', 'number', 'select', 'checkbox'], true)) $tipo = 'textarea';
-            $width = strtolower(trim((string)($c['width'] ?? 'full')));
-            if (!in_array($width, $allowedWidths, true)) {
-                $width = 'full';
-            }
-            $campos[] = [
-                'id'          => $cid,
-                'label'       => trim((string)($c['label'] ?? '')),
-                'type'        => $tipo,
-                'width'       => $width,
-                'break_after' => (bool)($c['break_after'] ?? $c['breakAfter'] ?? false),
-                'placeholder' => trim((string)($c['placeholder'] ?? '')),
-                'valor_base'  => trim((string)($c['valor_base'] ?? '')),
-                'usar_valor_base_si_vacio' => array_key_exists('usar_valor_base_si_vacio', (array)$c)
-                    ? (bool)$c['usar_valor_base_si_vacio']
-                    : true,
-                'required'    => (bool)($c['required'] ?? false),
-            ];
-        }
-        if (!empty($campos)) {
-            $clean[] = ['id' => $id, 'nombre' => $nombre, 'campos' => $campos];
-        }
-    }
-    return $clean;
-}
-
-function img_normalize_pdf_layout_mode($value): string {
-    $mode = strtolower(trim((string)$value));
-    return $mode === 'compact' ? 'compact' : 'normal';
-}
-
-function img_validate_structure_ids(array $sections): string {
-    $sectionIds = [];
-    foreach ($sections as $section) {
-        $sectionId = strtolower(trim((string)($section['id'] ?? '')));
-        if ($sectionId === '') {
-            continue;
-        }
-        if (isset($sectionIds[$sectionId])) {
-            return 'Hay IDs de sección duplicados. Cada sección debe tener un ID técnico único.';
-        }
-        $sectionIds[$sectionId] = true;
-
-        $fieldIds = [];
-        foreach ((array)($section['campos'] ?? []) as $campo) {
-            $fieldId = strtolower(trim((string)($campo['id'] ?? '')));
-            if ($fieldId === '') {
-                continue;
-            }
-            if (isset($fieldIds[$fieldId])) {
-                $sectionNombre = trim((string)($section['nombre'] ?? $sectionId));
-                return 'La sección "' . $sectionNombre . '" tiene IDs de campo duplicados. Corrige los IDs antes de guardar.';
-            }
-            $fieldIds[$fieldId] = true;
-        }
-    }
-    return '';
-}
-
 function img_decode_row(array $row): array {
     $row['nombre'] = img_fix_mojibake_string((string)($row['nombre'] ?? ''));
     $row['descripcion'] = img_fix_mojibake_string((string)($row['descripcion'] ?? ''));
@@ -256,6 +187,14 @@ function img_decode_row(array $row): array {
 
     if (isset($row['estructura_json']['sections']) && is_array($row['estructura_json']['sections'])) {
         $tipoExamen = (string)($row['tipo_examen'] ?? '');
+        // Las plantillas con campos del modelo v2 (frase, ficha, tabla, fecha…) definen su propio texto base: el relleno
+        // genérico «Sin alteraciones relevantes.» es solo para plantillas antiguas con campos de texto sin base.
+        $plantillaV2 = false;
+        foreach ($row['estructura_json']['sections'] as $secV2) {
+            foreach ((array)($secV2['campos'] ?? []) as $cV2) {
+                if (img_campos_es_complejo_pdf((string)($cV2['type'] ?? '')) || in_array(($cV2['type'] ?? ''), ['radio', 'select'], true) && !empty($cV2['options'])) { $plantillaV2 = true; break 2; }
+            }
+        }
         foreach ($row['estructura_json']['sections'] as $sIdx => $section) {
             $sectionId = (string)($section['id'] ?? '');
             if (!isset($section['campos']) || !is_array($section['campos'])) {
@@ -263,7 +202,10 @@ function img_decode_row(array $row): array {
             }
             foreach ($section['campos'] as $cIdx => $campo) {
                 $valorBase = trim((string)($campo['valor_base'] ?? ''));
-                if ($valorBase === '') {
+                $tipoCampoDecode = strtolower(trim((string)($campo['type'] ?? 'textarea')));
+                $admiteBaseGenerica = in_array($tipoCampoDecode, ['text', 'textarea', 'number', 'checkbox'], true)
+                    || ($tipoCampoDecode === 'select' && empty($campo['options']));
+                if ($valorBase === '' && $admiteBaseGenerica && !$plantillaV2) {
                     $valorBase = img_default_valor_base((array)$campo, $tipoExamen, $sectionId);
                 }
                 $valorBase = img_fix_mojibake_string($valorBase);
