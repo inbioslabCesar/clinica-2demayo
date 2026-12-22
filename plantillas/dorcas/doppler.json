@@ -29,7 +29,11 @@
             "label": "Fecha probable de parto",
             "type": "date",
             "width": "half",
-            "valor_base": ""
+            "valor_base": "",
+            "computed": {
+              "tipo": "fecha_probable_parto",
+              "fur": "crecimiento_fetal_doppler.fur_corregida"
+            }
           },
           {
             "id": "fecha_examen",

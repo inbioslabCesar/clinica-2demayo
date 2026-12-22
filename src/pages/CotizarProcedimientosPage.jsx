@@ -1,4 +1,5 @@
-﻿import { authFetch } from "../utils/apiClient";
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
+import { authFetch } from "../utils/apiClient";
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -691,7 +692,7 @@ export default function CotizarProcedimientosPage() {
 
     addItems({
       patientId: Number(pacienteId),
-      patientName: paciente ? `${paciente.nombres || paciente.nombre || ''} ${paciente.apellidos || paciente.apellido || ''}`.trim() : `Paciente #${pacienteId}`,
+      patientName: paciente ? nombreCompletoPaciente(paciente) : `Paciente #${pacienteId}`,
       items: detalles.map((d) => ({
         serviceType: 'procedimiento',
         serviceId: Number(d.servicio_id || 0),

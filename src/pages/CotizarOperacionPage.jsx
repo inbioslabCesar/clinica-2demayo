@@ -1,4 +1,5 @@
-﻿import { authFetch } from "../utils/apiClient";
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
+import { authFetch } from "../utils/apiClient";
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -702,7 +703,7 @@ export default function CotizarOperacionPage() {
 
     addItems({
       patientId: Number(pacienteId),
-      patientName: paciente ? `${paciente.nombres || paciente.nombre || ''} ${paciente.apellidos || paciente.apellido || ''}`.trim() : `Paciente #${pacienteId}`,
+      patientName: paciente ? nombreCompletoPaciente(paciente) : `Paciente #${pacienteId}`,
       items: detalles.map((d) => ({
         serviceType: 'operacion',
         serviceId: Number(d.servicio_id || 0),
@@ -892,7 +893,7 @@ export default function CotizarOperacionPage() {
       </div>
       {paciente && (
         <div className="mb-4 p-2 bg-blue-50 rounded text-blue-800 text-sm">
-          <span className="font-bold">Paciente:</span> {paciente.nombres || paciente.nombre} {paciente.apellidos || paciente.apellido} (DNI: {paciente.dni})
+          <span className="font-bold">Paciente:</span> {nombreCompletoPaciente(paciente)} (DNI: {paciente.dni})
         </div>
       )}
       {seleccionados.length > 0 && !mostrarPanelDerecho && (

@@ -4,6 +4,7 @@ if (!defined('SKIP_PDO_INIT')) {
     define('SKIP_PDO_INIT', true);
 }
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/NombrePacienteModule.php';
 api_liberar_sesion_lectura();
 
 function construir_filtro_busqueda_pacientes(string $busqueda): array {
@@ -29,10 +30,25 @@ function construir_filtro_busqueda_pacientes(string $busqueda): array {
 
     $busquedaLike = "%$busqueda%";
     return [
-        "WHERE nombre LIKE ? OR apellido LIKE ? OR CONCAT(nombre, ' ', apellido) LIKE ?",
-        [$busquedaLike, $busquedaLike, $busquedaLike],
-        'sss'
+        "WHERE nombre LIKE ? OR apellido LIKE ? OR CONCAT(nombre, ' ', apellido) LIKE ? OR CONCAT(apellido, ' ', nombre) LIKE ?",
+        [$busquedaLike, $busquedaLike, $busquedaLike, $busquedaLike],
+        'ssss'
     ];
+}
+
+/** ORDER BY seguro para la lista; «paciente» sigue el orden de nombre configurado por la clinica. */
+function pacientes_order_by($conn, string $orden, string $dir): string {
+    $d = strtolower($dir) === 'asc' ? 'ASC' : 'DESC';
+    switch (strtolower(trim($orden))) {
+        case 'paciente':
+            $cols = nombre_paciente_orden_config($conn) === 'apellido_nombre' ? ['apellido', 'nombre'] : ['nombre', 'apellido'];
+            return implode(', ', array_map(static fn($c) => "$c $d", $cols)) . ', id DESC';
+        case 'historia_clinica': return "historia_clinica $d, id DESC";
+        case 'edad': return "edad $d, id DESC";
+        case 'dni': return "dni $d, id DESC";
+        case 'tipo_seguro': return "tipo_seguro $d, id DESC";
+        default: return 'id DESC';
+    }
 }
 
 function pacientes_table_exists($conn, string $table): bool {
@@ -677,6 +693,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     // Filtro de búsqueda
     $busqueda = isset($_GET['busqueda']) ? trim($_GET['busqueda']) : '';
     [$where, $params, $types] = construir_filtro_busqueda_pacientes($busqueda);
+    $orderBy = pacientes_order_by($conn, (string)($_GET['orden'] ?? 'id'), (string)($_GET['dir'] ?? 'desc'));
 
     $selectContratoActivo = '0 AS contrato_activo';
     if (pacientes_table_exists($conn, 'contratos_paciente')) {
@@ -714,7 +731,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     // Obtener solo los pacientes de la página actual filtrados
     if ($where) {
         $selectCols = pacientes_select_columns($conn);
-        $sql = "SELECT $selectCols, $selectContratoActivo FROM pacientes $where ORDER BY id DESC LIMIT ? OFFSET ?";
+        $sql = "SELECT $selectCols, $selectContratoActivo FROM pacientes $where ORDER BY $orderBy LIMIT ? OFFSET ?";
         $stmt = $conn->prepare($sql);
         $params[] = $limit;
         $params[] = $offset;
@@ -724,7 +741,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $result = $stmt->get_result();
     } else {
         $selectCols = pacientes_select_columns($conn);
-        $stmt = $conn->prepare("SELECT $selectCols, $selectContratoActivo FROM pacientes ORDER BY id DESC LIMIT ? OFFSET ?");
+        $stmt = $conn->prepare("SELECT $selectCols, $selectContratoActivo FROM pacientes ORDER BY $orderBy LIMIT ? OFFSET ?");
         $stmt->bind_param('ii', $limit, $offset);
         $stmt->execute();
         $result = $stmt->get_result();

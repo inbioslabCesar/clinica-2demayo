@@ -418,11 +418,36 @@ export default function ConfigCampoPlantilla({ campo, onChange, fechas = [] }) {
       />
     );
   } else if (tipo === 'date') {
+    const comp = campo.computed;
     contenido = (
-      <label className="flex items-center gap-2 text-xs text-slate-700">
-        <input type="checkbox" checked={Boolean(campo.permite_no_recuerda)} onChange={(e) => onChange({ permite_no_recuerda: e.target.checked })} />
-        Permitir «No recuerda» (para la FUR u otra fecha que la paciente pueda no recordar)
-      </label>
+      <div className="space-y-2">
+        <label className="flex items-center gap-2 text-xs text-slate-700">
+          <input type="checkbox" checked={Boolean(campo.permite_no_recuerda)} onChange={(e) => onChange({ permite_no_recuerda: e.target.checked })} />
+          Permitir «No recuerda» (para la FUR u otra fecha que la paciente pueda no recordar)
+        </label>
+        <div className="grid grid-cols-12 items-end gap-2">
+          <div className="col-span-12 sm:col-span-6">
+            <label className={LBL}>Cálculo automático</label>
+            <select
+              value={comp?.tipo || ''}
+              onChange={(e) => onChange({ computed: e.target.value ? { tipo: e.target.value, fur: (fechas.find((f) => f.ref !== comp?.fur)?.ref) || fechas[0]?.ref || '' } : undefined })}
+              className={INP}
+            >
+              <option value="">Ninguno</option>
+              <option value="fecha_probable_parto">Fecha probable de parto (FUR + 280 días)</option>
+            </select>
+          </div>
+          {comp?.tipo === 'fecha_probable_parto' ? (
+            <div className="col-span-12 sm:col-span-6">
+              <label className={LBL}>Fecha de última regla</label>
+              <select value={comp.fur || ''} onChange={(e) => onChange({ computed: { ...comp, fur: e.target.value } })} className={INP}>
+                <option value="">— elegir campo Fecha —</option>
+                {fechas.map((f) => <option key={f.ref} value={f.ref}>{f.label}</option>)}
+              </select>
+            </div>
+          ) : null}
+        </div>
+      </div>
     );
   } else if (tipo === 'sentence') contenido = <ConfigFrase campo={campo} onChange={onChange} />;
   else if (tipo === 'checklist') contenido = <ConfigChecklist campo={campo} onChange={onChange} />;

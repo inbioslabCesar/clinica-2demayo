@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 
 import { useState } from "react";
 import { authFetch } from "../../utils/apiClient";
@@ -190,7 +191,7 @@ function PacienteListSearch({ onPacienteEncontrado, onNoEncontrado, onNuevaBusqu
           <ul className="space-y-2">
             {resultados.length === 1 ? (
               <li key={resultados[0].id} className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
-                {resultados[0].nombre} {resultados[0].apellido} | {tipoActual.label}: {resultados[0].dni} | HC: {resultados[0].historia_clinica}
+                {nombreCompletoPaciente(resultados[0])} | {tipoActual.label}: {resultados[0].dni} | HC: {resultados[0].historia_clinica}
               </li>
             ) : (
               resultados.map((p) => (
@@ -203,7 +204,7 @@ function PacienteListSearch({ onPacienteEncontrado, onNoEncontrado, onNuevaBusqu
                       onPacienteEncontrado(p);
                     }}
                   >
-                    {p.nombre} {p.apellido} | {tipoActual.label}: {p.dni} | HC: {p.historia_clinica}
+                    {nombreCompletoPaciente(p)} | {tipoActual.label}: {p.dni} | HC: {p.historia_clinica}
                   </button>
                 </li>
               ))

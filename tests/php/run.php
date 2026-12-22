@@ -21,6 +21,7 @@ function verdadero($cond, string $msg = 'se esperaba true'): void {
 }
 
 require_once $root . '/modules/AgendaMedicoRegla.php';
+require_once $root . '/modules/NombrePacienteModule.php';
 require_once $root . '/modules/EpisodioAtencionModule.php';
 require_once $root . '/modules/ConsultaClinicaModule.php';
 require_once $root . '/modules/ModulosInstalacion.php';
@@ -4552,6 +4553,40 @@ prueba('imagenologia: el texto largo imprime en negrita lo marcado con ** (pegad
     // El HTML del usuario se escapa.
     verdadero(strpos(img_texto_rico_html('**<script>alert(1)</script>**'), '<script>') === false);
     verdadero(strpos(img_texto_rico_html("Cabeza: <img src=x onerror=1>\nCuello: ok"), '<img') === false);
+});
+
+prueba('imagenologia: la fecha probable de parto calculada se conserva al normalizar y solo vale en campos Fecha', function () {
+    $norm = img_normalize_secciones([['id' => 's', 'nombre' => 'S', 'campos' => [
+        ['id' => 'fur', 'type' => 'date', 'label' => 'FUR'],
+        ['id' => 'fpp', 'type' => 'date', 'label' => 'FPP', 'computed' => ['tipo' => 'fecha_probable_parto', 'fur' => 's.fur']],
+        ['id' => 'x', 'type' => 'text', 'label' => 'X', 'computed' => ['tipo' => 'fecha_probable_parto', 'fur' => 's.fur']],
+        ['id' => 'y', 'type' => 'date', 'label' => 'Y', 'computed' => ['tipo' => 'fecha_probable_parto', 'fur' => 'sin referencia']],
+    ]]]);
+    iguales(['tipo' => 'fecha_probable_parto', 'fur' => 's.fur'], $norm[0]['campos'][1]['computed'] ?? null);
+    verdadero(!array_key_exists('computed', $norm[0]['campos'][2]), 'en un campo de texto no aplica');
+    verdadero(!array_key_exists('computed', $norm[0]['campos'][3]), 'una referencia invalida se descarta');
+});
+
+prueba('imagenologia: la escala de letra del PDF multiplica los font-size del cuerpo y no toca el encabezado', function () {
+    iguales('normal', img_normalize_pdf_font_scale('rara'));
+    iguales('grande', img_normalize_pdf_font_scale(' GRANDE '));
+    iguales(1.15, img_pdf_font_scale_factor('grande'));
+    iguales('font-size: 11.5px', img_pdf_escalar_fuentes('font-size:10px', 1.15));
+    iguales('font-size: 6px', img_pdf_escalar_fuentes('font-size: 5px', 0.9), 'minimo 6px');
+    $h = '<style>a{font-size: 10px}</style><!-- ENCABEZADO --><div style="font-size: 20px">x</div><!-- INFORMACIÓN DEL PACIENTE --><div style="font-size: 10px">y</div>';
+    $o = img_pdf_escalar_cuerpo($h, 1.3);
+    verdadero(strpos($o, 'a{font-size: 13px}') !== false, 'estilos escalados');
+    verdadero(strpos($o, 'font-size: 20px') !== false, 'encabezado intacto');
+    verdadero(strpos($o, '<div style="font-size: 13px">y') !== false, 'cuerpo escalado');
+    iguales($h, img_pdf_escalar_cuerpo($h, 1.0));
+});
+
+prueba('paciente: el nombre sigue el orden configurado por clinica', function () {
+    iguales('JUAN PEREZ', nombre_paciente_formatear('JUAN', 'PEREZ'));
+    iguales('PEREZ JUAN', nombre_paciente_formatear(' JUAN ', 'PEREZ', 'apellido_nombre'));
+    iguales('JUAN', nombre_paciente_formatear('JUAN', '', 'apellido_nombre'));
+    iguales('nombre_apellido', nombre_paciente_normalizar_orden('raro'));
+    iguales('apellido_nombre', nombre_paciente_normalizar_orden(' Apellido_Nombre '));
 });
 
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {

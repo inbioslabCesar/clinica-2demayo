@@ -24,6 +24,7 @@ require_once __DIR__ . '/modules/EpisodioAtencionModule.php';
 require_once __DIR__ . '/modules/LogoParaPdf.php';
 require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
 require_once __DIR__ . '/modules/ImagenologiaCamposModule.php';
+require_once __DIR__ . '/modules/NombrePacienteModule.php';
 require_once __DIR__ . '/modules/ImagenologiaEncabezadoModule.php';
 require_once __DIR__ . '/modules/ImagenologiaAssetsModule.php';
 
@@ -333,7 +334,7 @@ function normalizar_texto_archivo_pdf(string $texto): string {
 function construir_nombre_pdf_imagenologia(array $informe): string {
     $nombrePaciente = trim((string)($informe['nombre'] ?? ''));
     $apellidoPaciente = trim((string)($informe['apellido'] ?? ''));
-    $paciente = trim($nombrePaciente . ' ' . $apellidoPaciente);
+    $paciente = nombre_paciente_formatear($nombrePaciente, $apellidoPaciente, nombre_paciente_orden_config($GLOBALS['mysqli']));
 
     $servicioBase = trim((string)($informe['titulo'] ?? ''));
     if ($servicioBase === '') {
@@ -477,7 +478,7 @@ function calcular_edad_pdf_imagenologia(array $informe): string {
 // 4. Construir HTML para PDF
 // ═══════════════════════════════════════════════════════════════════════════
 // Mismo orden que el resto del sistema (nombre + apellido): cada clínica registra los nombres a su manera y aquí no se reordenan.
-$pacienteNombre = trim((string)($informe['nombre'] ?? '') . ' ' . (string)($informe['apellido'] ?? ''));
+$pacienteNombre = nombre_paciente_formatear($informe['nombre'] ?? '', $informe['apellido'] ?? '', nombre_paciente_orden_config($mysqli));
 $medicoNombreBase = trim(((string)($informe['medico_nombre'] ?? '')) . ' ' . ((string)($informe['medico_apellido'] ?? '')));
 $abreviaturaProfesional = trim((string)($informe['abreviatura_profesional'] ?? ''));
 $medicoNombre = trim(($abreviaturaProfesional !== '' ? ($abreviaturaProfesional . ' ') : '') . $medicoNombreBase);
@@ -533,6 +534,23 @@ if ($pdfLayoutMode !== 'compact') {
                     }
                 }
             }
+        }
+    }
+}
+
+// Tamaño de letra: manda el de la plantilla vigente (los informes ya creados lo heredan).
+$pdfFontScale = img_normalize_pdf_font_scale($plantillaJson['estructura_json']['pdf_font_scale'] ?? $plantillaJson['pdf_font_scale'] ?? 'normal');
+$templateIdEscala = (int)($plantillaJson['id'] ?? 0);
+if ($templateIdEscala > 0) {
+    $stmtEsc = $mysqli->prepare('SELECT estructura_json FROM imagenologia_plantillas WHERE id = ? LIMIT 1');
+    if ($stmtEsc) {
+        $stmtEsc->bind_param('i', $templateIdEscala);
+        $stmtEsc->execute();
+        $escRow = $stmtEsc->get_result()->fetch_assoc();
+        $stmtEsc->close();
+        $escStruct = $escRow && !empty($escRow['estructura_json']) ? json_decode((string)$escRow['estructura_json'], true) : null;
+        if (is_array($escStruct)) {
+            $pdfFontScale = img_normalize_pdf_font_scale($escStruct['pdf_font_scale'] ?? 'normal');
         }
     }
 }
@@ -1400,7 +1418,7 @@ try {
     $mpdf->SetHTMLFooter($footerHtml);
     
     // Escribir HTML
-    $mpdf->WriteHTML($html);
+    $mpdf->WriteHTML(img_pdf_escalar_cuerpo($html, img_pdf_font_scale_factor($pdfFontScale)));
     
     // Generar nombre de archivo
     $nombreArchivo = 'informe_imagenologia_' . $informeId . '_' . date('YmdHis') . '.pdf';

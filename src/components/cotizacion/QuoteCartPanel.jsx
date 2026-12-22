@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuoteCart } from "../../context/QuoteCartContext";
@@ -673,7 +674,7 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
 
         if (pacienteExistente?.id) {
           pacienteRegistradoId = Number(pacienteExistente.id || 0);
-          pacienteNombreParaPayload = `${String(pacienteExistente.nombre || "").trim()} ${String(pacienteExistente.apellido || "").trim()}`.trim() || pacienteNombreParaPayload;
+          pacienteNombreParaPayload = nombreCompletoPaciente(pacienteExistente) || pacienteNombreParaPayload;
           dni = limpiarSoloDigitos(pacienteExistente?.dni || dni);
         } else {
           if (!nombre || !apellido) {
@@ -704,7 +705,7 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
           }
 
           pacienteRegistradoId = Number(dataPaciente.paciente.id || 0);
-          pacienteNombreParaPayload = `${String(dataPaciente.paciente.nombre || "").trim()} ${String(dataPaciente.paciente.apellido || "").trim()}`.trim() || pacienteNombreParaPayload;
+          pacienteNombreParaPayload = nombreCompletoPaciente(dataPaciente.paciente) || pacienteNombreParaPayload;
         }
 
         // Una vez regularizado, el carrito deja de ser "Particular" y adopta el paciente real.

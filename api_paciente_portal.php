@@ -8,6 +8,7 @@
 //   GET  ?accion=descargar&tipo=laboratorio|imagenologia|archivo_externo|archivo_imagen&id=N
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/NombrePacienteModule.php';
 require_once __DIR__ . '/modules/ModulosInstalacion.php';
 require_once __DIR__ . '/modules/LimiteIntentos.php';
 require_once __DIR__ . '/modules/PortalPaciente.php';
@@ -116,7 +117,7 @@ function pp_login(mysqli $conn): void
     LimiteIntentos::limpiar('portal_paciente', 'doc:' . $documento);
     session_regenerate_id(true);
     $pacienteId = (int)$acceso['paciente_id'];
-    $nombre = trim($acceso['nombre'] . ' ' . $acceso['apellido']);
+    $nombre = nombre_paciente_formatear($acceso['nombre'], $acceso['apellido'], nombre_paciente_orden_config($GLOBALS['mysqli']));
     $_SESSION['paciente_portal'] = ['paciente_id' => $pacienteId, 'nombre' => $nombre, 'ultimo_acceso' => time()];
 
     $upd = $conn->prepare('UPDATE paciente_portal_accesos SET ultimo_login_at = NOW() WHERE id = ?');

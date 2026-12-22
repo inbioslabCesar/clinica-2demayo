@@ -7,6 +7,7 @@ if (!defined('SKIP_PDO_INIT')) {
 
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/NombrePacienteModule.php';
 require_once __DIR__ . '/db_ocupacional.php';
 require_once __DIR__ . '/modules/OcupacionalSesion.php';
 require_once __DIR__ . '/modules/OcupacionalEsquema.php';
@@ -1328,7 +1329,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 ],
                 'paciente' => [
                     'id' => (int)$resolved['paciente']['id'],
-                    'nombre_completo' => trim((string)$resolved['paciente']['nombre'] . ' ' . (string)$resolved['paciente']['apellido']),
+                    'nombre_completo' => nombre_paciente_formatear($resolved['paciente']['nombre'] ?? '', $resolved['paciente']['apellido'] ?? '', nombre_paciente_orden_config($GLOBALS['mysqli'])),
                     'sexo' => (string)($resolved['paciente']['sexo'] ?? ''),
                     'fecha_nacimiento' => (string)($resolved['paciente']['fecha_nacimiento'] ?? ''),
                     'edad' => calculate_age_orden($resolved['paciente']['fecha_nacimiento'] ?? ''),

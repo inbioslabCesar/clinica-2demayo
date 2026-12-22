@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import React from "react";
 
 function parseIsoDate(value) {
@@ -117,7 +118,7 @@ export default function DatosPaciente({ paciente }) {
   const fechaNacimientoDisplay = formatDate(paciente.fecha_nacimiento);
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 mb-4">
-      <div><b>Nombre:</b> {paciente.nombre} {paciente.apellido}</div>
+      <div><b>Nombre:</b> {nombreCompletoPaciente(paciente)}</div>
       <div><b>DNI:</b> {paciente.dni}</div>
       <div><b>Historia Clínica:</b> {paciente.historia_clinica}</div>
       <div><b>Fecha de Nacimiento:</b> {fechaNacimientoDisplay}</div>

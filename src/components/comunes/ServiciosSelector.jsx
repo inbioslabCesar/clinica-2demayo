@@ -1,4 +1,5 @@
-﻿import { useState } from "react";
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import CobroModuloFinal from "../cobro/CobroModuloFinal";
@@ -159,7 +160,7 @@ function ServiciosSelector({ paciente }) {
     <div className="mt-4 rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50 to-cyan-50 p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold text-blue-800">
-          Paso 3: Cotizar servicio para {paciente.nombre} {paciente.apellido}
+          Paso 3: Cotizar servicio para {nombreCompletoPaciente(paciente)}
         </h3>
         <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-blue-700 border border-blue-200">
           Acciones rapidas

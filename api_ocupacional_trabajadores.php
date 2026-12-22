@@ -125,12 +125,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         // El CONCAT solo hace falta cuando se busca "nombre apellido"; evita un LIKE extra sobre toda la tabla en búsquedas de una palabra.
         $buscaNombreCompleto = strpos($q, ' ') !== false;
         $sqlIdentitySearch = 'SELECT id FROM pacientes WHERE nombre LIKE ? OR apellido LIKE ?'
-            . ($buscaNombreCompleto ? ' OR CONCAT(TRIM(nombre), " ", TRIM(apellido)) LIKE ?' : '')
+            . ($buscaNombreCompleto ? ' OR CONCAT(TRIM(nombre), " ", TRIM(apellido)) LIKE ? OR CONCAT(TRIM(apellido), " ", TRIM(nombre)) LIKE ?' : '')
             . ' LIMIT 500';
         $stmtIdentitySearch = $mysqli->prepare($sqlIdentitySearch);
         if ($stmtIdentitySearch) {
             if ($buscaNombreCompleto) {
-                $stmtIdentitySearch->bind_param('sss', $term, $term, $term);
+                $stmtIdentitySearch->bind_param('ssss', $term, $term, $term, $term);
             } else {
                 $stmtIdentitySearch->bind_param('ss', $term, $term);
             }
@@ -151,7 +151,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $qConditions[] = 'p.nombres LIKE ?';
             $qConditions[] = 'p.apellidos LIKE ?';
             $qConditions[] = 'CONCAT(TRIM(p.nombres), " ", TRIM(p.apellidos)) LIKE ?';
-            $types .= 'sss';
+            $qConditions[] = 'CONCAT(TRIM(p.apellidos), " ", TRIM(p.nombres)) LIKE ?';
+            $types .= 'ssss';
+            $params[] = $term;
             $params[] = $term;
             $params[] = $term;
             $params[] = $term;

@@ -4,6 +4,7 @@ if (!defined('SKIP_PDO_INIT')) {
     define('SKIP_PDO_INIT', true);
 }
 require_once "config.php";
+require_once __DIR__ . '/modules/NombrePacienteModule.php';
 require_once "auth_check.php";
 require_once __DIR__ . '/modules/CotizacionSyncService.php';
 require_once __DIR__ . '/modules/ContratoModule.php';
@@ -8042,7 +8043,7 @@ function reporte_atenciones_detallado($conn) {
             $resumenMetodo = 'mixto';
         }
 
-        $pacienteNombre = trim((string)($cot['nombre'] ?? '') . ' ' . (string)($cot['apellido'] ?? ''));
+        $pacienteNombre = nombre_paciente_formatear($cot['nombre'] ?? '', $cot['apellido'] ?? '', nombre_paciente_orden_config($GLOBALS['mysqli']));
         if ($pacienteNombre === '') $pacienteNombre = 'Paciente sin nombre';
 
         foreach ($detallesActivos as $det) {

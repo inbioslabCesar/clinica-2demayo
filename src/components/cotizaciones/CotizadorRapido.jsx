@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { authFetch } from "../../utils/apiClient";
@@ -138,7 +139,7 @@ export default function CotizadorRapido() {
         <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-2">
           <div className="flex-1 bg-white rounded-lg border px-3 py-2 text-sm">
             <span className="font-semibold" style={{ color: "var(--color-primary-dark)" }}>
-              {paciente.nombre} {paciente.apellido}
+              {nombreCompletoPaciente(paciente)}
             </span>
             <span className="text-gray-500 ml-2 text-xs">
               DNI: {paciente.dni} | HC: {paciente.historia_clinica}

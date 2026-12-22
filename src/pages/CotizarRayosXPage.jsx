@@ -1,4 +1,5 @@
-﻿import { authFetch } from "../utils/apiClient";
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
+import { authFetch } from "../utils/apiClient";
 import React, { useEffect, useMemo, useState } from "react";
 import Swal from "sweetalert2";
 import withReactContent from "sweetalert2-react-content";
@@ -769,7 +770,7 @@ export default function CotizarRayosXPage() {
 
     const patientId = Number(pacienteId);
     const patientName = paciente
-      ? `${paciente.nombres || paciente.nombre || ''} ${paciente.apellidos || paciente.apellido || ''}`.trim()
+      ? nombreCompletoPaciente(paciente)
       : (nombrePacienteTemporal || `Paciente #${pacienteId}`);
     const nuevosItemsRayosX = detalles.map((d) => ({
       serviceType: 'rayosx',
@@ -1015,7 +1016,7 @@ export default function CotizarRayosXPage() {
           )}
       {paciente && (
         <div className="mb-4 p-2 bg-blue-50 rounded text-blue-800 text-sm">
-          <span className="font-bold">Paciente:</span> {paciente.nombres || paciente.nombre} {paciente.apellidos || paciente.apellido} (DNI: {paciente.dni})
+          <span className="font-bold">Paciente:</span> {nombreCompletoPaciente(paciente)} (DNI: {paciente.dni})
         </div>
       )}
       <div className={`grid grid-cols-1 gap-8 ${mostrarPanelDerecho ? 'md:grid-cols-2' : ''}`}>

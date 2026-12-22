@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -1043,7 +1044,7 @@ export default function CobrarCotizacionPage() {
           </span>
         </div>
         <div><b>{esCobroUnificado ? "Atenciones" : "Atención"}:</b> {cotizacionIds.map((id) => `#${id}`).join(", ")}</div>
-        <div><b>Paciente:</b> {paciente.nombre} {paciente.apellido}</div>
+        <div><b>Paciente:</b> {nombreCompletoPaciente(paciente)}</div>
         <div>
           <b>{usaLecturaComercialCambioPaquete ? "Saldo por diferencia de cambio a paquete:" : "Saldo actual:"}</b> S/ {Number(saldoPendiente).toFixed(2)}
         </div>

@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Swal from "sweetalert2";
 import { authFetch } from "../utils/apiClient";
@@ -927,7 +928,7 @@ export default function ContratosPage() {
                     className="w-full text-left px-3 py-2 hover:bg-slate-50 border-b last:border-b-0"
                     onClick={() => seleccionarPacienteContrato(p)}
                   >
-                    <div className="text-sm font-medium text-slate-800">{p.nombre} {p.apellido}</div>
+                    <div className="text-sm font-medium text-slate-800">{nombreCompletoPaciente(p)}</div>
                     <div className="text-xs text-slate-500">ID: {p.id} | DNI: {p.dni || "-"} | HC: {p.historia_clinica || "-"}</div>
                   </button>
                 ))}
@@ -984,7 +985,7 @@ export default function ContratosPage() {
 
         {pacienteSeleccionado && (
           <div className="mb-2 text-xs text-slate-600 bg-slate-50 border rounded px-3 py-2">
-            Paciente seleccionado: {pacienteSeleccionado.nombre} {pacienteSeleccionado.apellido} | ID: {pacienteSeleccionado.id} | DNI: {pacienteSeleccionado.dni || "-"} | HC: {pacienteSeleccionado.historia_clinica || "-"}
+            Paciente seleccionado: {nombreCompletoPaciente(pacienteSeleccionado)} | ID: {pacienteSeleccionado.id} | DNI: {pacienteSeleccionado.dni || "-"} | HC: {pacienteSeleccionado.historia_clinica || "-"}
           </div>
         )}
 

@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import React, { useEffect, useMemo, useState } from "react";
 import CobroModuloFinal from "../cobro/CobroModuloFinal";
 
@@ -75,7 +76,7 @@ function ResumenConsultaAgendada({ consultaCreada, pacienteInfo, detallesConsult
         <div className="text-sm text-blue-600">
           <p><strong>Médico:</strong> {consulta.medico_nombre} ({consulta.medico_especialidad})</p>
           <p><strong>Fecha:</strong> {consulta.fecha} - <strong>Hora:</strong> {consulta.hora}</p>
-          <p><strong>Paciente:</strong> {paciente.nombre} {paciente.apellido}</p>
+          <p><strong>Paciente:</strong> {nombreCompletoPaciente(paciente)}</p>
         </div>
       </div>
       <CobroModuloFinal

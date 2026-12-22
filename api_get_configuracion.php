@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/NombrePacienteModule.php';
 api_liberar_sesion_lectura();
 
 function cfg_normalize_paciente_sexo_default($value): string {
@@ -72,6 +73,7 @@ try {
             'agenda_inteligente_cotizacion_v1' => "ALTER TABLE configuracion_clinica ADD COLUMN agenda_inteligente_cotizacion_v1 TINYINT(1) NOT NULL DEFAULT 0",
             'duracion_slot_min' => "ALTER TABLE configuracion_clinica ADD COLUMN duracion_slot_min INT NOT NULL DEFAULT 30",
             'agenda_programacion_modo' => "ALTER TABLE configuracion_clinica ADD COLUMN agenda_programacion_modo VARCHAR(20) NOT NULL DEFAULT 'mixed'",
+            'orden_nombre_paciente' => "ALTER TABLE configuracion_clinica ADD COLUMN orden_nombre_paciente VARCHAR(20) NOT NULL DEFAULT 'nombre_apellido'",
         ];
         foreach ($late_columns as $col => $sql) {
             try {
@@ -156,6 +158,7 @@ try {
     }
 
     if (!$liteMode) {
+        $configuracion['orden_nombre_paciente'] = nombre_paciente_normalizar_orden($configuracion['orden_nombre_paciente'] ?? '');
         $configuracion['paciente_sexo_default'] = cfg_normalize_paciente_sexo_default($configuracion['paciente_sexo_default'] ?? 'M');
         $configuracion['agenda_inteligente_cotizacion_v1'] = (int)($configuracion['agenda_inteligente_cotizacion_v1'] ?? 0);
         $slot = (int)($configuracion['duracion_slot_min'] ?? 30);

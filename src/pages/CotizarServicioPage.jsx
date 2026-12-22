@@ -1,3 +1,4 @@
+import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import { authFetch } from "../utils/apiClient";
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -139,7 +140,7 @@ export default function CotizarServicioPage() {
 
     const confirm = await Swal.fire({
       title: "Registrar cotización",
-      text: `${paciente ? `${paciente.nombre || paciente.nombres || ""} ${paciente.apellido || paciente.apellidos || ""}`.trim() : `Paciente #${pacienteId}`} | ${detalles.length} item(s) | Total S/ ${total.toFixed(2)}`,
+      text: `${paciente ? nombreCompletoPaciente(paciente) : `Paciente #${pacienteId}`} | ${detalles.length} item(s) | Total S/ ${total.toFixed(2)}`,
       icon: "question",
       showCancelButton: true,
       confirmButtonText: "Registrar",
@@ -199,7 +200,7 @@ export default function CotizarServicioPage() {
               <h2 className="text-2xl md:text-3xl font-bold">Cotización de {titulo}</h2>
             </div>
             <div className="text-sm text-emerald-100">
-              {paciente ? `${paciente.nombre || paciente.nombres || ""} ${paciente.apellido || paciente.apellidos || ""}`.trim() : `Paciente #${pacienteId}`}
+              {paciente ? nombreCompletoPaciente(paciente) : `Paciente #${pacienteId}`}
             </div>
           </div>
         </div>
@@ -209,7 +210,7 @@ export default function CotizarServicioPage() {
             <div className="mb-4 rounded-2xl bg-slate-50 border border-slate-200 p-4">
               <div className="text-sm font-semibold text-slate-700 mb-1">Paciente</div>
               <div className="text-slate-900 font-medium">
-                {paciente ? `${paciente.nombre || paciente.nombres || ""} ${paciente.apellido || paciente.apellidos || ""}`.trim() : `ID ${pacienteId}`}
+                {paciente ? nombreCompletoPaciente(paciente) : `ID ${pacienteId}`}
               </div>
               <div className="text-xs text-slate-500 mt-1">Servicio: {titulo}</div>
             </div>
