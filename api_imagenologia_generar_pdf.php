@@ -911,6 +911,10 @@ if (isset($plantilla['sections']) && is_array($plantilla['sections'])) {
 }
 
 if (!empty($plantillaSections)) {
+    $plantillaSections = img_pdf_aplicar_disposicion(
+        $plantillaSections,
+        img_pdf_secciones_vigentes($mysqli, trim((string)($informe['titulo'] ?? '')), strtolower(trim((string)($informe['tipo_examen'] ?? 'ecografia'))))
+    );
     foreach ($plantillaSections as $section) {
         $sectionId = (string)($section['id'] ?? '');
         $sectionNombre = (string)($section['nombre'] ?? $sectionId);

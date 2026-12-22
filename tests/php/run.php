@@ -4483,6 +4483,28 @@ prueba('imagenologia: una seccion puede imprimir sus frases en columnas o el tex
     iguales('texto_imagen', $norm[2]['disposicion'] ?? null);
 });
 
+prueba('imagenologia: un informe ya creado hereda de la plantilla vigente solo el diseno del PDF (columnas y texto + imagen), sin tocar su contenido', function () {
+    $copia = [
+        ['id' => 'carac', 'nombre' => 'Caracteristicas', 'campos' => [['id' => 'a', 'type' => 'sentence']]],
+        ['id' => 'det', 'nombre' => 'Detalles', 'campos' => [['id' => 'x', 'type' => 'textarea']]],
+        ['id' => 'otra', 'nombre' => 'Otra', 'columnas' => 2, 'campos' => [['id' => 'y', 'type' => 'sentence']]],
+    ];
+    $vigentes = [
+        ['id' => 'carac', 'columnas' => 3, 'campos' => [['id' => 'nuevo']]],
+        ['id' => 'det', 'disposicion' => 'texto_imagen'],
+        ['id' => 'otra', 'columnas' => 4],
+        ['id' => 'inexistente', 'columnas' => 2],
+    ];
+    $r = img_pdf_aplicar_disposicion($copia, $vigentes);
+    iguales(3, $r[0]['columnas']);
+    iguales('texto_imagen', $r[1]['disposicion']);
+    iguales(2, $r[2]['columnas'], 'lo que la copia ya tenia no se pisa');
+    iguales(1, count($r[0]['campos']), 'los campos de la copia no cambian');
+    iguales('a', $r[0]['campos'][0]['id']);
+    iguales(3, count($r));
+    iguales($copia, img_pdf_aplicar_disposicion($copia, []), 'sin plantilla vigente no cambia nada');
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));
