@@ -4652,6 +4652,81 @@ prueba('ocupacional (BD): la evaluacion medica valida anamnesis, hallazgos descr
 }, true);
 
 
+prueba('ocupacional (BD): trabajadores aislados: el trabajador nuevo no crea paciente clinico, su identidad sale en la orden y el modo apagado exige paciente', function () {
+    global $mysqli;
+    $col = $mysqli->query("SHOW COLUMNS FROM pacientes_ocupacionales LIKE 'nombres'");
+    $cfg = $mysqli->query("SHOW TABLES LIKE 'ocupacional_configuracion'");
+    if (!$col || $col->num_rows === 0 || !$cfg || $cfg->num_rows === 0) {
+        return; // migraciones sql/2026-12-23 y 2026-12-24 no aplicadas en esta base
+    }
+    $E = 980021; $TIPO = 980021; $P = 980021; $O = 980021;
+    $limpiar = function () use ($mysqli, $E, $TIPO, $P, $O) {
+        $mysqli->query("DELETE FROM ocupacional_orden_eventos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_detalle WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_ordenes WHERE id = $O");
+        $mysqli->query("DELETE FROM pacientes_ocupacionales WHERE empresa_id = $E");
+        $mysqli->query("DELETE FROM ocupacional_protocolos_empresa WHERE id = $P");
+        $mysqli->query("DELETE FROM ocupacional_tipos_evaluacion WHERE id = $TIPO");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE id = $E");
+    };
+    $limpiar();
+    $original = $mysqli->query("SELECT valor FROM ocupacional_configuracion WHERE clave='trabajadores_aislados'")->fetch_row()[0] ?? null;
+    $setAislados = fn($v) => $mysqli->query("INSERT INTO ocupacional_configuracion (clave, valor) VALUES ('trabajadores_aislados', '$v') ON DUPLICATE KEY UPDATE valor = '$v'");
+    $pacientesAntes = (int)$mysqli->query('SELECT COUNT(*) FROM pacientes')->fetch_row()[0];
+    $payload = fn(array $p) => json_encode(array_merge(['empresa_id' => $E, 'documento_tipo' => 'DNI', 'documento_numero' => '98002101', 'puesto_trabajo' => 'Operario', 'fecha_fingreso' => '', 'fecha_ingreso' => date('Y-m-d')], $p));
+    try {
+        $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc) VALUES ($E, 'phptest aislados', '20980021001')");
+        $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPA', 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
+
+        // Modo apagado (por defecto): sigue exigiendo el paciente clinico.
+        $setAislados('0');
+        $r = ejecutarApi('api_ocupacional_trabajadores.php', 'POST', $payload(['nombres' => 'Rosa', 'apellidos' => 'Prueba Diaz', 'sexo' => 'F', 'fecha_nacimiento' => '1990-05-10']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'external_patient_id') !== false, json_encode($r));
+
+        // Modo aislado: se registra sin paciente clinico.
+        $setAislados('1');
+        $info = ejecutarApi('api_ocupacional_consultar_identidad.php', 'GET', 'info=1');
+        iguales('propia', $info['data']['modo_identidad'] ?? '');
+        $r = ejecutarApi('api_ocupacional_trabajadores.php', 'POST', $payload(['nombres' => 'Rosa', 'apellidos' => 'Prueba Diaz']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'sexo') !== false, json_encode($r));
+        $r = ejecutarApi('api_ocupacional_trabajadores.php', 'POST', $payload(['nombres' => 'Rosa', 'apellidos' => 'Prueba Diaz', 'sexo' => 'F', 'fecha_nacimiento' => '1990-05-10']));
+        verdadero(!empty($r['success']), json_encode($r));
+        $trabId = (int)$r['data']['id'];
+        iguales('OC' . str_pad((string)$trabId, 6, '0', STR_PAD_LEFT), $r['data']['historia_clinica'] ?? '');
+        iguales($pacientesAntes, (int)$mysqli->query('SELECT COUNT(*) FROM pacientes')->fetch_row()[0], 'no debe crear pacientes en la clinica');
+        $r2 = ejecutarApi('api_ocupacional_trabajadores.php', 'POST', $payload(['nombres' => 'Rosa', 'apellidos' => 'Prueba Diaz', 'sexo' => 'F', 'fecha_nacimiento' => '1990-05-10']));
+        iguales(409, null === ($r2['success'] ?? null) ? 0 : 409, 'segundo registro activo debe rechazarse');
+        verdadero(empty($r2['success']), json_encode($r2));
+
+        // La consulta de identidad usa solo el registro ocupacional.
+        $q = ejecutarApi('api_ocupacional_consultar_identidad.php', 'GET', 'documento_tipo=DNI&documento_numero=98002101');
+        iguales('Rosa', $q['data']['nombre'] ?? '');
+        $q = ejecutarApi('api_ocupacional_consultar_identidad.php', 'GET', 'documento_tipo=DNI&documento_numero=98009999');
+        verdadero(empty($q['success']), 'un documento desconocido no se busca en la clinica');
+
+        // El listado y el detalle de la orden muestran la identidad propia.
+        $l = ejecutarApi('api_ocupacional_trabajadores.php', 'GET', "empresa_id=$E&estado=todos&q=Rosa");
+        iguales('Rosa Prueba Diaz', $l['data'][0]['nombre_completo'] ?? '');
+        $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, estado) VALUES ($O, 'PHPA-1', $E, $trabId, $P, $TIPO, CURDATE(), 'emitida')");
+        $mysqli->query("INSERT INTO ocupacional_orden_detalle (orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES ($O, 1, 980021, 'X', 'Examen X', 10)");
+        $d = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=detalle_orden&id=$O");
+        iguales('Rosa Prueba Diaz', $d['data']['paciente_nombre_completo'] ?? '', json_encode($d['data']['paciente_nombre_completo'] ?? $d));
+        iguales('F', $d['data']['paciente_sexo'] ?? '');
+        iguales('OC' . str_pad((string)$trabId, 6, '0', STR_PAD_LEFT), $d['data']['paciente_historia_clinica'] ?? '');
+        $lo = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=listar_ordenes&empresa_id=$E");
+        verdadero(in_array('Rosa Prueba Diaz', array_column($lo['data'] ?? [], 'paciente_nombre_completo'), true), 'el listado de ordenes debe traer el nombre');
+    } finally {
+        if ($original === null) {
+            $mysqli->query("DELETE FROM ocupacional_configuracion WHERE clave = 'trabajadores_aislados'");
+        } else {
+            $setAislados($original);
+        }
+        $limpiar();
+    }
+}, true);
+
+
 if ($conBd) {
     ob_start();
     define('SKIP_PDO_INIT', true);

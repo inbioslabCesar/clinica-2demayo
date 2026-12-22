@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   listarCatalogosLaboralesEmpresa,
   listarEmpresasOcupacionales,
+  obtenerModoIdentidadTrabajadores,
   registrarTrabajadorOcupacional,
   verificarIdentidadClinica,
 } from "../../api/ocupacionalApi";
@@ -55,7 +56,14 @@ export default function FormTrabajador({ onCreated }) {
   const [serverMessage, setServerMessage] = useState("");
   const [serverError, setServerError] = useState("");
   const [showCrearPaciente, setShowCrearPaciente] = useState(false);
+  // «propia»: el trabajador se registra solo en Salud Ocupacional (aislado de los pacientes de la clínica).
+  const [modoIdentidad, setModoIdentidad] = useState("clinica");
+  const [identidadManual, setIdentidadManual] = useState({ nombres: "", apellidos: "", sexo: "", fecha_nacimiento: "" });
   const [modalPacienteOpen, setModalPacienteOpen] = useState(false);
+
+  useEffect(() => {
+    obtenerModoIdentidadTrabajadores().then(setModoIdentidad).catch(() => setModoIdentidad("clinica"));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -190,9 +198,13 @@ export default function FormTrabajador({ onCreated }) {
         documentoTipo,
         documentoNumero: documentoNumero.trim().toUpperCase(),
       });
-      setIdentidad(data);
+      setIdentidad(modoIdentidad === "propia" ? { ...data, id: -1 } : data);
     } catch (error) {
       const msg = error.message || "No se encontro identidad para el documento.";
+      if (modoIdentidad === "propia" && msg.toLowerCase().includes("no encontrado")) {
+        setShowCrearPaciente(true);
+        return;
+      }
       setIdentidadError(msg);
       if (msg.toLowerCase().includes("paciente no encontrado")) {
         setShowCrearPaciente(true);
@@ -226,7 +238,9 @@ export default function FormTrabajador({ onCreated }) {
     try {
       const registered = await registrarTrabajadorOcupacional({
         empresa_id: Number(laborData.empresa_id),
-        external_patient_id: Number(identidad.id),
+        ...(modoIdentidad === "propia"
+          ? { nombres: identidad.nombre, apellidos: identidad.apellidos, sexo: identidad.sexo, fecha_nacimiento: identidad.fecha_nacimiento }
+          : { external_patient_id: Number(identidad.id) }),
         documento_tipo: identidad.documento_tipo || documentoTipo,
         documento_numero: (identidad.documento_numero || documentoNumero).toUpperCase(),
         puesto_trabajo: laborData.puesto_trabajo.trim(),
@@ -293,7 +307,38 @@ export default function FormTrabajador({ onCreated }) {
 
       {identidadError ? <p className="mt-2 text-sm text-red-600">{identidadError}</p> : null}
 
-      {!identidad?.id && showCrearPaciente ? (
+      {!identidad?.id && showCrearPaciente && modoIdentidad === "propia" ? (
+        <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4">
+          <h3 className="text-sm font-semibold text-amber-900">Trabajador nuevo</h3>
+          <p className="mt-1 text-xs text-amber-800">No está en el registro ocupacional. Ingrese sus datos; se guardan solo en Salud Ocupacional, no en los pacientes de la clínica.</p>
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-4">
+            <input className="rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="Nombres" value={identidadManual.nombres} onChange={(e) => setIdentidadManual((p) => ({ ...p, nombres: e.target.value }))} />
+            <input className="rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="Apellidos" value={identidadManual.apellidos} onChange={(e) => setIdentidadManual((p) => ({ ...p, apellidos: e.target.value }))} />
+            <select className="rounded-md border border-slate-300 px-3 py-2 text-sm" value={identidadManual.sexo} onChange={(e) => setIdentidadManual((p) => ({ ...p, sexo: e.target.value }))}>
+              <option value="">Sexo</option>
+              <option value="M">Masculino</option>
+              <option value="F">Femenino</option>
+            </select>
+            <input type="date" className="rounded-md border border-slate-300 px-3 py-2 text-sm" value={identidadManual.fecha_nacimiento} onChange={(e) => setIdentidadManual((p) => ({ ...p, fecha_nacimiento: e.target.value }))} />
+          </div>
+          <div className="mt-3 flex justify-end">
+            <button
+              type="button"
+              disabled={!identidadManual.nombres.trim() || !identidadManual.apellidos.trim() || !identidadManual.sexo || !identidadManual.fecha_nacimiento}
+              onClick={() => {
+                setIdentidad({ id: -1, nombre: identidadManual.nombres.trim(), apellidos: identidadManual.apellidos.trim(), sexo: identidadManual.sexo, fecha_nacimiento: identidadManual.fecha_nacimiento, documento_tipo: documentoTipo, documento_numero: documentoNumero.trim().toUpperCase() });
+                setShowCrearPaciente(false);
+                setIdentidadError("");
+              }}
+              className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:bg-slate-400"
+            >
+              Usar estos datos
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {!identidad?.id && showCrearPaciente && modoIdentidad !== "propia" ? (
         <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4">
           <h3 className="text-sm font-semibold text-amber-900">Paciente no encontrado</h3>
           <p className="mt-1 text-xs text-amber-800">Puede registrar el paciente con el formulario completo (todos los campos) sin salir de esta pantalla.</p>

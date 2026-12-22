@@ -357,6 +357,12 @@ export async function verificarIdentidadClinica({ documentoTipo, documentoNumero
   return payload.data;
 }
 
+export async function obtenerModoIdentidadTrabajadores() {
+  const response = await fetch(`${BASE_URL}api_ocupacional_consultar_identidad.php?info=1`);
+  const payload = await parseJsonOrThrow(response);
+  return payload.data?.modo_identidad === "propia" ? "propia" : "clinica";
+}
+
 export async function registrarTrabajadorOcupacional(data) {
   const response = await fetch(`${BASE_URL}api_ocupacional_trabajadores.php`, {
     method: "POST",

@@ -3,6 +3,8 @@ require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/db_ocupacional.php';
 require_once __DIR__ . '/modules/OcupacionalEsquema.php';
+require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
+require_once __DIR__ . '/modules/OcupacionalTrabajadorIdentidad.php';
 // El portal exige además su propio módulo (db_ocupacional.php ya exigió 'ocupacional').
 ModulosInstalacion::exigir($mysqli ?? ($pdo ?? null), 'portal_empresas');
 
@@ -489,6 +491,7 @@ if ($accion === 'listar') {
                     o.restriccion_final,
                     o.recomendacion_final,
                     o.monto_total,
+                    o.trabajador_id,
                     t.documento_numero,
                     t.puesto_trabajo,
                     t.external_patient_id,
@@ -561,30 +564,20 @@ if ($accion === 'listar') {
             'certificado_emitido' => ((int)($r['total_certificados'] ?? 0)) > 0,
             'certificado_emitido_at' => (string)($r['ultimo_certificado_at'] ?? ''),
             '_external_patient_id' => $externalPatientId,
+            '_trabajador_id' => (int)($r['trabajador_id'] ?? 0),
         ];
     }
     $stmtRows->close();
 
-    $pacienteNombreById = [];
-    $ids = array_keys($pacienteIds);
-    if (!empty($ids)) {
-        $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        $stmtPac = $mysqli->prepare('SELECT id, nombre, apellido FROM pacientes WHERE id IN (' . $placeholders . ')');
-        if ($stmtPac) {
-            bind_dynamic_empresa_portal($stmtPac, str_repeat('i', count($ids)), $ids);
-            $stmtPac->execute();
-            $resPac = $stmtPac->get_result();
-            while ($p = $resPac->fetch_assoc()) {
-                $pacienteNombreById[(int)$p['id']] = trim((string)($p['nombre'] ?? '') . ' ' . (string)($p['apellido'] ?? ''));
-            }
-            $stmtPac->close();
-        }
+    $paresIdent = [];
+    foreach ($rows as $rowIdent) {
+        $paresIdent[(int)$rowIdent['_trabajador_id']] = (int)$rowIdent['_external_patient_id'];
     }
+    $identidades = OcupacionalTrabajadorIdentidad::mapa($mysqliOcup, $mysqli, $paresIdent);
 
     foreach ($rows as &$row) {
-        $externalId = (int)($row['_external_patient_id'] ?? 0);
-        $row['paciente_nombre_completo'] = (string)($pacienteNombreById[$externalId] ?? '');
-        unset($row['_external_patient_id']);
+        $row['paciente_nombre_completo'] = OcupacionalTrabajadorIdentidad::nombreCompleto($identidades[(int)$row['_trabajador_id']] ?? []);
+        unset($row['_external_patient_id'], $row['_trabajador_id']);
     }
     unset($row);
 
@@ -630,6 +623,7 @@ if ($accion === 'certificado_data') {
         o.medico_rna_snapshot,
         o.medico_firma_snapshot,
         e.razon_social AS empresa,
+        o.trabajador_id,
         t.external_patient_id,
         t.documento_numero,
         t.puesto_trabajo,
@@ -673,21 +667,15 @@ if ($accion === 'certificado_data') {
         'edad' => null,
     ];
 
-    if ($externalPatientId > 0) {
-        $stmtPac = $mysqli->prepare('SELECT nombre, apellido, historia_clinica, sexo, fecha_nacimiento FROM pacientes WHERE id = ? LIMIT 1');
-        if ($stmtPac) {
-            $stmtPac->bind_param('i', $externalPatientId);
-            $stmtPac->execute();
-            $rowPac = $stmtPac->get_result()->fetch_assoc();
-            $stmtPac->close();
-            if ($rowPac) {
-                $paciente['nombre_completo'] = trim((string)($rowPac['nombre'] ?? '') . ' ' . (string)($rowPac['apellido'] ?? ''));
-                $paciente['historia_clinica'] = trim((string)($rowPac['historia_clinica'] ?? ''));
-                $paciente['sexo'] = trim((string)($rowPac['sexo'] ?? ''));
-                $paciente['fecha_nacimiento'] = trim((string)($rowPac['fecha_nacimiento'] ?? ''));
-                $paciente['edad'] = calculate_age_empresa_portal($paciente['fecha_nacimiento']);
-            }
-        }
+    $trabajadorIdCab = (int)($cab['trabajador_id'] ?? 0);
+    $identCab = OcupacionalTrabajadorIdentidad::mapa($mysqliOcup, $mysqli, [$trabajadorIdCab => $externalPatientId]);
+    $rowPac = $identCab[$trabajadorIdCab] ?? null;
+    if ($rowPac && OcupacionalTrabajadorIdentidad::nombreCompleto($rowPac) !== '') {
+        $paciente['nombre_completo'] = OcupacionalTrabajadorIdentidad::nombreCompleto($rowPac);
+        $paciente['historia_clinica'] = $rowPac['historia_clinica'];
+        $paciente['sexo'] = $rowPac['sexo'];
+        $paciente['fecha_nacimiento'] = $rowPac['fecha_nacimiento'];
+        $paciente['edad'] = calculate_age_empresa_portal($paciente['fecha_nacimiento']);
     }
 
     $medico = [
