@@ -1,5 +1,6 @@
 import DiagnosticoCIE10Selector from "../diagnostico/DiagnosticoCIE10Selector";
 import { EVAL_MED_SISTEMAS } from "../../utils/evaluacionMedicaOcupacional";
+import { OFT_ANTECEDENTES, OFT_AV_OPCIONES, OFT_HALLAZGOS } from "../../utils/oftalmologiaOcupacional";
 
 function CampoClinico({ label, value, onChange, type = "text", unit = "", multiline = false, disabled = false }) {
   return (
@@ -242,6 +243,103 @@ export default function FormatoClinicoCampos({ templateCode, datos, onChange, on
               {field("antecedentes_personales", "Antecedentes personales (anterior)", { multiline: true })}
               {field("examen_fisico", "Examen físico (anterior)", { multiline: true })}
               {field("diagnostico", "Diagnóstico (anterior)", { multiline: true })}
+            </div>
+          </SeccionClinica>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (templateCode === "oftalmologia_basica") {
+    const legacyData = ["agudeza_visual_od", "agudeza_visual_oi", "vision_colores", "impresion"].some((value) => String(safeDatos[value] || "").trim() !== "");
+    const opcionesAv = (conVacio) => [...(conVacio ? [["", "—"]] : []), ...OFT_AV_OPCIONES.map((v) => [v, v])];
+    const siNo = (key, label) => (
+      <div key={key} className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2 py-1.5 text-xs">
+        <span className="font-medium text-slate-700">{label}</span>
+        <span className="flex gap-3">
+          <label className="flex items-center gap-1"><input type="radio" name={key} checked={String(safeDatos[key]) === "1"} onChange={() => onChange(key, "1")} disabled={disabled} />Sí</label>
+          <label className="flex items-center gap-1"><input type="radio" name={key} checked={String(safeDatos[key]) !== "1"} onChange={() => onChange(key, "0")} disabled={disabled} />No</label>
+        </span>
+      </div>
+    );
+    const par = (base, label, options = {}) => (
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {field(`${base}_od`, `${label} — OD`, options)}
+        {field(`${base}_oi`, `${label} — OI`, options)}
+      </div>
+    );
+    return (
+      <div className="space-y-3 rounded border border-slate-200 bg-slate-50 p-3">
+        <SeccionClinica title="Evaluador">{field("evaluador", "Evaluado por")}</SeccionClinica>
+        <SeccionClinica title="Antecedentes oculares">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+            {OFT_ANTECEDENTES.map(([key, label]) => siNo(key, label))}
+          </div>
+          {String(safeDatos.a_otros) === "1" ? <div className="mt-2">{field("a_otros_desc", "Especifique «Otros»")}</div> : null}
+        </SeccionClinica>
+        <SeccionClinica title="Agudeza visual">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {[["viscer", "Visión de cerca"], ["vislej", "Visión de lejos"]].map(([k, titulo]) => (
+              <div key={k} className="rounded border border-slate-200 bg-white p-2">
+                <p className="mb-2 text-xs font-bold uppercase text-slate-600">{titulo}</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <SeleccionClinica label="Sin correctores — OD" value={safeDatos[`av_${k}_sc_od`]} options={opcionesAv(false)} onChange={(v) => onChange(`av_${k}_sc_od`, v)} disabled={disabled} />
+                  <SeleccionClinica label="Sin correctores — OI" value={safeDatos[`av_${k}_sc_oi`]} options={opcionesAv(false)} onChange={(v) => onChange(`av_${k}_sc_oi`, v)} disabled={disabled} />
+                  <SeleccionClinica label="Con correctores — OD" value={safeDatos[`av_${k}_cc_od`]} options={opcionesAv(true)} onChange={(v) => onChange(`av_${k}_cc_od`, v)} disabled={disabled} />
+                  <SeleccionClinica label="Con correctores — OI" value={safeDatos[`av_${k}_cc_oi`]} options={opcionesAv(true)} onChange={(v) => onChange(`av_${k}_cc_oi`, v)} disabled={disabled} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </SeccionClinica>
+        <SeccionClinica title="Hallazgos (marcar los presentes)">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead><tr className="text-left text-slate-500"><th className="py-1">Hallazgo</th><th className="w-16 text-center">OD</th><th className="w-16 text-center">OI</th></tr></thead>
+              <tbody>
+                {OFT_HALLAZGOS.map(([k, label]) => (
+                  <tr key={k} className="border-t border-slate-200">
+                    <td className="py-1 font-medium text-slate-700">{label}</td>
+                    {["od", "oi"].map((ojo) => (
+                      <td key={ojo} className="text-center"><input type="checkbox" checked={String(safeDatos[`h_${k}_${ojo}`]) === "1"} onChange={(e) => onChange(`h_${k}_${ojo}`, e.target.checked ? "1" : "0")} disabled={disabled} /></td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {String(safeDatos.h_otros_od) === "1" || String(safeDatos.h_otros_oi) === "1" ? <div className="mt-2">{field("h_otros_desc", "Especifique «Otros»")}</div> : null}
+        </SeccionClinica>
+        <SeccionClinica title="Pruebas complementarias">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {par("cp", "Campimetría por confrontación")}
+            {par("t", "Tonometría", { unit: "mmHg" })}
+            {field("vp", "Visión de profundidad")}
+            {field("vc_vn", "Visión nocturna")}
+            {par("vc", "Visión de colores (Ishihara)")}
+          </div>
+        </SeccionClinica>
+        <SeccionClinica title="Fondo de ojo">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {par("fo_rcd", "R.C.D.")}
+            {par("fo_av", "A.V.")}
+            {par("fo_macula", "Mácula")}
+          </div>
+        </SeccionClinica>
+        <SeccionClinica title="Diagnóstico">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {field("d_od", "Ojo derecho", { multiline: true })}
+            {field("d_oi", "Ojo izquierdo", { multiline: true })}
+            <div className="md:col-span-2">{field("obs", "Observaciones", { multiline: true })}</div>
+          </div>
+        </SeccionClinica>
+        {legacyData ? (
+          <SeccionClinica title="Información del formato anterior">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {field("agudeza_visual_od", "Agudeza visual OD (anterior)")}
+              {field("agudeza_visual_oi", "Agudeza visual OI (anterior)")}
+              {field("vision_colores", "Visión de colores (anterior)")}
+              {field("impresion", "Impresión (anterior)", { multiline: true })}
             </div>
           </SeccionClinica>
         ) : null}
