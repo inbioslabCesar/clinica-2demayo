@@ -799,6 +799,47 @@ function img_normalize_pdf_layout_mode($value): string {
     return $mode === 'compact' ? 'compact' : 'normal';
 }
 
+/** Tamaño de letra del PDF de la plantilla: pequena | normal | grande | muy_grande. */
+function img_normalize_pdf_font_scale($value): string {
+    $v = strtolower(trim((string)$value));
+    return in_array($v, ['pequena', 'grande', 'muy_grande'], true) ? $v : 'normal';
+}
+
+function img_pdf_font_scale_factor(string $escala): float {
+    $mapa = ['pequena' => 0.9, 'normal' => 1.0, 'grande' => 1.15, 'muy_grande' => 1.3];
+    return $mapa[img_normalize_pdf_font_scale($escala)] ?? 1.0;
+}
+
+/** Multiplica cada «font-size: Npx» del HTML por el factor (mínimo 6px). */
+function img_pdf_escalar_fuentes(string $html, float $factor): string {
+    if ($factor <= 0 || abs($factor - 1.0) < 0.001) {
+        return $html;
+    }
+    return (string)preg_replace_callback(
+        '/font-size\s*:\s*(\d+(?:\.\d+)?)px/i',
+        static function ($m) use ($factor) {
+            $px = max(6.0, round(((float)$m[1]) * $factor, 1));
+            return 'font-size: ' . rtrim(rtrim(number_format($px, 1, '.', ''), '0'), '.') . 'px';
+        },
+        $html
+    );
+}
+
+/**
+ * Escala la letra del cuerpo del informe (estilos + datos del paciente + secciones),
+ * sin tocar el encabezado de la clínica.
+ */
+function img_pdf_escalar_cuerpo(string $html, float $factor): string {
+    $ini = strpos($html, '<!-- ENCABEZADO -->');
+    $fin = strpos($html, '<!-- INFORMACIÓN DEL PACIENTE -->');
+    if ($ini === false || $fin === false || $fin < $ini) {
+        return img_pdf_escalar_fuentes($html, $factor);
+    }
+    return img_pdf_escalar_fuentes(substr($html, 0, $ini), $factor)
+        . substr($html, $ini, $fin - $ini)
+        . img_pdf_escalar_fuentes(substr($html, $fin), $factor);
+}
+
 function img_validate_structure_ids(array $sections): string {
     $sectionIds = [];
     foreach ($sections as $section) {

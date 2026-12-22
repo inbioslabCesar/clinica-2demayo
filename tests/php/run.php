@@ -4566,6 +4566,20 @@ prueba('imagenologia: la fecha probable de parto calculada se conserva al normal
     verdadero(!array_key_exists('computed', $norm[0]['campos'][3]), 'una referencia invalida se descarta');
 });
 
+prueba('imagenologia: la escala de letra del PDF multiplica los font-size del cuerpo y no toca el encabezado', function () {
+    iguales('normal', img_normalize_pdf_font_scale('rara'));
+    iguales('grande', img_normalize_pdf_font_scale(' GRANDE '));
+    iguales(1.15, img_pdf_font_scale_factor('grande'));
+    iguales('font-size: 11.5px', img_pdf_escalar_fuentes('font-size:10px', 1.15));
+    iguales('font-size: 6px', img_pdf_escalar_fuentes('font-size: 5px', 0.9), 'minimo 6px');
+    $h = '<style>a{font-size: 10px}</style><!-- ENCABEZADO --><div style="font-size: 20px">x</div><!-- INFORMACIÓN DEL PACIENTE --><div style="font-size: 10px">y</div>';
+    $o = img_pdf_escalar_cuerpo($h, 1.3);
+    verdadero(strpos($o, 'a{font-size: 13px}') !== false, 'estilos escalados');
+    verdadero(strpos($o, 'font-size: 20px') !== false, 'encabezado intacto');
+    verdadero(strpos($o, '<div style="font-size: 13px">y') !== false, 'cuerpo escalado');
+    iguales($h, img_pdf_escalar_cuerpo($h, 1.0));
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));

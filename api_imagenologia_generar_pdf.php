@@ -537,6 +537,23 @@ if ($pdfLayoutMode !== 'compact') {
     }
 }
 
+// Tamaño de letra: manda el de la plantilla vigente (los informes ya creados lo heredan).
+$pdfFontScale = img_normalize_pdf_font_scale($plantillaJson['estructura_json']['pdf_font_scale'] ?? $plantillaJson['pdf_font_scale'] ?? 'normal');
+$templateIdEscala = (int)($plantillaJson['id'] ?? 0);
+if ($templateIdEscala > 0) {
+    $stmtEsc = $mysqli->prepare('SELECT estructura_json FROM imagenologia_plantillas WHERE id = ? LIMIT 1');
+    if ($stmtEsc) {
+        $stmtEsc->bind_param('i', $templateIdEscala);
+        $stmtEsc->execute();
+        $escRow = $stmtEsc->get_result()->fetch_assoc();
+        $stmtEsc->close();
+        $escStruct = $escRow && !empty($escRow['estructura_json']) ? json_decode((string)$escRow['estructura_json'], true) : null;
+        if (is_array($escStruct)) {
+            $pdfFontScale = img_normalize_pdf_font_scale($escStruct['pdf_font_scale'] ?? 'normal');
+        }
+    }
+}
+
 $isCompactLayout = ($pdfLayoutMode === 'compact');
 $bodyLayoutClass = $isCompactLayout ? 'compact-layout' : 'standard-layout';
 
@@ -1400,7 +1417,7 @@ try {
     $mpdf->SetHTMLFooter($footerHtml);
     
     // Escribir HTML
-    $mpdf->WriteHTML($html);
+    $mpdf->WriteHTML(img_pdf_escalar_cuerpo($html, img_pdf_font_scale_factor($pdfFontScale)));
     
     // Generar nombre de archivo
     $nombreArchivo = 'informe_imagenologia_' . $informeId . '_' . date('YmdHis') . '.pdf';

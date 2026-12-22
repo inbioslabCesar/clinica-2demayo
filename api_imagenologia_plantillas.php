@@ -184,6 +184,7 @@ function img_decode_row(array $row): array {
 
     if (is_array($row['estructura_json'])) {
         $row['estructura_json']['pdf_layout_mode'] = img_normalize_pdf_layout_mode($row['estructura_json']['pdf_layout_mode'] ?? 'normal');
+        $row['estructura_json']['pdf_font_scale'] = img_normalize_pdf_font_scale($row['estructura_json']['pdf_font_scale'] ?? 'normal');
     }
 
     if (isset($row['estructura_json']['sections']) && is_array($row['estructura_json']['sections'])) {
@@ -361,6 +362,7 @@ if ($method === 'POST') {
 
     $estructura = [
         'pdf_layout_mode' => $pdfLayoutMode,
+        'pdf_font_scale' => img_normalize_pdf_font_scale($input['estructura_json']['pdf_font_scale'] ?? $input['pdf_font_scale'] ?? 'normal'),
         'sections' => $sections,
     ];
     // Encabezado «estilo Dorcas» (opcional): solo se guarda si la plantilla lo usa.

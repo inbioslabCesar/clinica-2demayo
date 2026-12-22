@@ -114,6 +114,18 @@ function createSeccion(nombre = "Nueva sección", usedIds = new Set()) {
   return { _id: nextId("s"), id: ensureUniqueId(slugify(nombre), usedIds), nombre, campos: [createCampo()] };
 }
 
+const ESCALAS_LETRA_PDF = [
+  { value: "pequena", label: "Pequeña" },
+  { value: "normal", label: "Normal" },
+  { value: "grande", label: "Grande" },
+  { value: "muy_grande", label: "Muy grande" },
+];
+
+function normalizarEscalaLetra(v) {
+  const s = String(v || "").trim().toLowerCase();
+  return ESCALAS_LETRA_PDF.some((e) => e.value === s) ? s : "normal";
+}
+
 function estructuraToBuilder(estructura) {
   const sections = Array.isArray(estructura?.sections) ? estructura.sections : [];
   const pdfLayoutMode = String(estructura?.pdf_layout_mode || "normal").trim().toLowerCase() === "compact"
@@ -121,6 +133,7 @@ function estructuraToBuilder(estructura) {
     : "normal";
   return {
     pdf_layout_mode: pdfLayoutMode,
+    pdf_font_scale: normalizarEscalaLetra(estructura?.pdf_font_scale),
     encabezado: encabezadoDesdeEstructura(estructura?.encabezado_pdf),
     secciones: sections.map((s) => ({
     _id: nextId("s"),
@@ -146,13 +159,14 @@ function estructuraToBuilder(estructura) {
   };
 }
 
-function builderToEstructura(secciones, pdfLayoutMode = "normal", encabezado = null) {
+function builderToEstructura(secciones, pdfLayoutMode = "normal", encabezado = null, pdfFontScale = "normal") {
   const safePdfLayoutMode = String(pdfLayoutMode || "normal").trim().toLowerCase() === "compact"
     ? "compact"
     : "normal";
   const encabezadoPdf = encabezadoParaEstructura(encabezado);
   return {
     pdf_layout_mode: safePdfLayoutMode,
+    pdf_font_scale: normalizarEscalaLetra(pdfFontScale),
     ...(encabezadoPdf ? { encabezado_pdf: encabezadoPdf } : {}),
     sections: secciones.map((s) => ({
       id: s.id || slugify(s.nombre),
@@ -194,6 +208,7 @@ function emptyForm(tipo = "ecografia") {
     descripcion: "",
     es_activa: 1,
     pdf_layout_mode: "normal",
+    pdf_font_scale: "normal",
     encabezado: encabezadoVacio(),
     secciones: [
       createSeccion("Hallazgos"),
@@ -252,6 +267,7 @@ export default function PlantillasImagenologiaPage() {
           descripcion: p.descripcion || "",
           es_activa: Number(p.es_activa ?? 1),
           pdf_layout_mode: parsedBuilder.pdf_layout_mode,
+          pdf_font_scale: parsedBuilder.pdf_font_scale,
           encabezado: parsedBuilder.encabezado,
           secciones: parsedBuilder.secciones,
         });
@@ -290,7 +306,7 @@ export default function PlantillasImagenologiaPage() {
         tipo_examen: form.tipo_examen,
         descripcion: form.descripcion.trim(),
         es_activa: form.es_activa,
-        estructura_json: builderToEstructura(form.secciones, form.pdf_layout_mode, form.encabezado),
+        estructura_json: builderToEstructura(form.secciones, form.pdf_layout_mode, form.encabezado, form.pdf_font_scale),
       };
       const res = await authFetch("api_imagenologia_plantillas.php", {
         method: "POST",
@@ -405,7 +421,7 @@ export default function PlantillasImagenologiaPage() {
   const guardarEnBiblioteca = async (sec) => {
     const nombre = window.prompt("Nombre para guardar la sección en la biblioteca:", sec.nombre || "");
     if (!nombre || !nombre.trim()) return;
-    const [seccion] = builderToEstructura([sec], form.pdf_layout_mode).sections;
+    const [seccion] = builderToEstructura([sec], form.pdf_layout_mode, null, form.pdf_font_scale).sections;
     try {
       const res = await authFetch("api_imagenologia_biblioteca.php", {
         method: "POST",
@@ -743,6 +759,20 @@ export default function PlantillasImagenologiaPage() {
                     </label>
                     <p className="mt-1 text-xs text-slate-500">
                       Si está desactivado, el PDF usa espaciado estándar para no afectar formatos clásicos.
+                    </p>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-sm font-medium text-slate-700 mb-1">Tamaño de letra del PDF</label>
+                    <select
+                      value={normalizarEscalaLetra(form.pdf_font_scale)}
+                      onChange={(e) => setForm((f) => ({ ...f, pdf_font_scale: e.target.value }))}
+                      className="w-full sm:w-64 px-3 py-2 border border-slate-200 rounded-xl text-sm"
+                    >
+                      {ESCALAS_LETRA_PDF.map((e) => <option key={e.value} value={e.value}>{e.label}</option>)}
+                    </select>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Agranda o reduce todas las letras del informe (no el encabezado ni el pie). Afecta también a los informes ya creados con esta plantilla.
                     </p>
                   </div>
                 </div>
