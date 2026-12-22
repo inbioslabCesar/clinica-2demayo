@@ -2,6 +2,7 @@ import DiagnosticoCIE10Selector from "../diagnostico/DiagnosticoCIE10Selector";
 import { EVAL_MED_SISTEMAS } from "../../utils/evaluacionMedicaOcupacional";
 import { OFT_ANTECEDENTES, OFT_AV_OPCIONES, OFT_HALLAZGOS } from "../../utils/oftalmologiaOcupacional";
 import { EKG_IMAGEN_MAX_CHARS, EKG_PARAMETROS } from "../../utils/ekgOcupacional";
+import { DERMATO_DECLARACION, DERMATO_PREGUNTAS_MEDICO, DERMATO_PREGUNTAS_TRABAJADOR } from "../../utils/dermatologicoOcupacional";
 import { AUD_ANTECEDENTES, AUD_APRECIACION, AUD_FRECUENCIAS, AUD_SERIES, audPuntos } from "../../utils/audiometriaOcupacional";
 
 function CampoClinico({ label, value, onChange, type = "text", unit = "", multiline = false, disabled = false }) {
@@ -560,6 +561,34 @@ export default function FormatoClinicoCampos({ templateCode, datos, onChange, on
             </div>
           </SeccionClinica>
         ) : null}
+      </div>
+    );
+  }
+
+  if (templateCode === "dermatologico_tamizaje") {
+    const preguntaSiNo = (key, label, index) => (
+      <div key={key} className="grid grid-cols-1 items-center gap-2 rounded border border-slate-200 bg-white p-2 md:grid-cols-[1fr_150px]">
+        <p className="text-xs font-medium text-slate-700">{index}. {label}</p>
+        <span className="flex gap-4 text-xs">
+          <label className="flex items-center gap-1"><input type="radio" name={key} checked={String(safeDatos[key]).toUpperCase() === "SI"} onChange={() => onChange(key, "SI")} disabled={disabled} />SI</label>
+          <label className="flex items-center gap-1"><input type="radio" name={key} checked={String(safeDatos[key]).toUpperCase() !== "SI"} onChange={() => onChange(key, "NO")} disabled={disabled} />NO</label>
+        </span>
+      </div>
+    );
+    return (
+      <div className="space-y-3 rounded border border-slate-200 bg-slate-50 p-3">
+        <SeccionClinica title="I. Para el trabajador">
+          <div className="space-y-2">{DERMATO_PREGUNTAS_TRABAJADOR.map(([key, label], i) => preguntaSiNo(key, label, i + 1))}</div>
+        </SeccionClinica>
+        <SeccionClinica title="II. Describa en caso de tener alguna respuesta positiva">
+          {field("respuesta", "Descripción", { multiline: true })}
+        </SeccionClinica>
+        <SeccionClinica title="III. Declaración del trabajador">
+          <p className="text-xs text-slate-700">{DERMATO_DECLARACION}</p>
+        </SeccionClinica>
+        <SeccionClinica title="IV. Para el médico">
+          <div className="space-y-2">{DERMATO_PREGUNTAS_MEDICO.map(([key, label], i) => preguntaSiNo(key, label, i + 1))}</div>
+        </SeccionClinica>
       </div>
     );
   }

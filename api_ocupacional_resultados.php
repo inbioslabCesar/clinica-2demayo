@@ -481,6 +481,9 @@ function build_template_codigo_ocup($codigo, $descripcion, $grupo = '', $subgrup
     if (strpos($text, 'triaje') !== false || strpos($text, 'triage') !== false || strpos($text, 'signos vitales') !== false) {
         return 'triaje_clinico';
     }
+    if (strpos($text, 'dermat') !== false) {
+        return 'dermatologico_tamizaje';
+    }
     if (strpos($text, 'hemograma') !== false || strpos($text, 'lab') !== false || strpos($text, 'laboratorio') !== false) {
         return 'lab_basico';
     }
@@ -788,6 +791,17 @@ function build_audiometria_defaults_result_ocup()
     ];
 }
 
+// Ficha de tamizaje dermatologico: p1-p11 las responde el trabajador, p12-p13 el medico; todo «NO» por defecto como el original.
+function build_dermatologico_defaults_result_ocup()
+{
+    $d = [];
+    for ($i = 1; $i <= 13; $i++) {
+        $d['p' . $i] = 'NO';
+    }
+    $d['respuesta'] = '';
+    return $d;
+}
+
 function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDescripcion = '', $valoresNormales = '', $labSnapshotJson = '')
 {
     switch ($templateCode) {
@@ -894,6 +908,8 @@ function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDesc
             ];
         case 'ekg_basico':
             return build_ekg_defaults_result_ocup();
+        case 'dermatologico_tamizaje':
+            return build_dermatologico_defaults_result_ocup();
         default:
             return [
                 'motivo' => '',
@@ -969,6 +985,23 @@ function validate_finalized_data_result_ocup($templateCode, $data)
         require_text_result_ocup($data, 'da_oi', 'Diagnostico audiometrico OI');
         require_text_result_ocup($data, 'do_od', 'Diagnostico ocupacional OD');
         require_text_result_ocup($data, 'do_oi', 'Diagnostico ocupacional OI');
+        return;
+    }
+
+    if ($templateCode === 'dermatologico_tamizaje') {
+        $positivas = false;
+        for ($i = 1; $i <= 13; $i++) {
+            $v = strtoupper(trim((string)($data['p' . $i] ?? '')));
+            if (!in_array($v, ['SI', 'NO'], true)) {
+                out_result_ocup(422, ['success' => false, 'error' => 'Responda todas las preguntas de la ficha (SI o NO)']);
+            }
+            if ($i <= 11 && $v === 'SI') {
+                $positivas = true;
+            }
+        }
+        if ($positivas) {
+            require_text_result_ocup($data, 'respuesta', 'Descripcion de las respuestas positivas');
+        }
         return;
     }
 
