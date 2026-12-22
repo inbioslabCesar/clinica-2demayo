@@ -5186,6 +5186,187 @@
                 }
             },
             "fks": []
+        },
+        "ocupacional_avisos": {
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columnas": {
+                "id": {
+                    "orden": 1,
+                    "tipo": "int unsigned",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "auto_increment",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "orden_id": {
+                    "orden": 2,
+                    "tipo": "int unsigned",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "trabajador_id": {
+                    "orden": 3,
+                    "tipo": "bigint unsigned",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "empresa_id": {
+                    "orden": 4,
+                    "tipo": "bigint unsigned",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "tipo": {
+                    "orden": 5,
+                    "tipo": "enum('vencimiento')",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": "vencimiento"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "canal": {
+                    "orden": 6,
+                    "tipo": "enum('whatsapp')",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": "whatsapp"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "destino": {
+                    "orden": 7,
+                    "tipo": "varchar(30)",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": ""
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "mensaje": {
+                    "orden": 8,
+                    "tipo": "text",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "created_by": {
+                    "orden": 9,
+                    "tipo": "int unsigned",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "created_at": {
+                    "orden": 10,
+                    "tipo": "timestamp",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "expr",
+                        "v": "CURRENT_TIMESTAMP"
+                    },
+                    "extra": "DEFAULT_GENERATED",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                }
+            },
+            "indices": {
+                "idx_ocup_aviso_empresa": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "empresa_id",
+                            "sub": null
+                        }
+                    ]
+                },
+                "idx_ocup_aviso_orden": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "orden_id",
+                            "sub": null
+                        }
+                    ]
+                },
+                "idx_ocup_aviso_trabajador": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "trabajador_id",
+                            "sub": null
+                        },
+                        {
+                            "c": "created_at",
+                            "sub": null
+                        }
+                    ]
+                },
+                "PRIMARY": {
+                    "unico": true,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "id",
+                            "sub": null
+                        }
+                    ]
+                }
+            },
+            "fks": []
         }
     },
     "semillas": []
