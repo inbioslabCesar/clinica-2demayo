@@ -32,7 +32,8 @@ export const RECEPCION_PERMISOS = [
   { key: "access_salud_ocupacional", label: "Acceso Salud Ocupacional", modulo: "ocupacional" },
   { key: "gestionar_empresas_ocupacional", label: "Gestionar Empresas Ocupacional", modulo: "ocupacional" },
   { key: "registrar_trabajadores_ocupacional", label: "Registrar Trabajadores Ocupacional", modulo: "ocupacional" },
-  { key: "baja_trabajadores_ocupacional", label: "Baja de Trabajadores Ocupacional", modulo: "ocupacional" }
+  { key: "baja_trabajadores_ocupacional", label: "Baja de Trabajadores Ocupacional", modulo: "ocupacional" },
+  { key: "autorizar_exoneraciones_ocupacional", label: "Exonerar exámenes ocupacionales", modulo: "ocupacional" }
 ];
 
 // Los permisos de un módulo solo se ofrecen si la instalación lo tiene activo.

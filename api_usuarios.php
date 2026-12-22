@@ -39,6 +39,7 @@ function permisosPermitidosRecepcion() {
         'gestionar_empresas_ocupacional',
         'registrar_trabajadores_ocupacional',
         'baja_trabajadores_ocupacional',
+        'autorizar_exoneraciones_ocupacional',
     ];
 }
 

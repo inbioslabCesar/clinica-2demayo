@@ -9,6 +9,7 @@ import {
   copiarConfiguracionProtocoloOcupacional,
   listarMatrizProtocoloOcupacional,
   guardarMontoProtocoloOcupacional,
+  guardarObligatorioProtocoloOcupacional,
   listarPuestosOcupacionalesEmpresa,
   listarCondicionesProtocoloOcupacional,
   guardarCondicionProtocoloOcupacional,
@@ -429,6 +430,7 @@ export default function ProtocolosOcupacionalesPage() {
             montos: {
               ...r.montos,
               [String(tipoId)]: {
+                ...(r.montos?.[String(tipoId)] || {}),
                 valor: saved.monto || "",
                 origen: saved.origen || (saved.monto ? "protocolo" : "protocolo_excluido"),
               },
@@ -476,6 +478,19 @@ export default function ProtocolosOcupacionalesPage() {
         };
       })
     );
+  };
+
+  const onObligatorioChange = async (row, tipoId, obligatorio) => {
+    setError("");
+    try {
+      await guardarObligatorioProtocoloOcupacional({ protocoloId, catalogoId: row.catalogo_id, tipoEvaluacionId: tipoId, obligatorio });
+      setRows((prev) => prev.map((r) => (Number(r.catalogo_id) !== Number(row.catalogo_id) ? r : {
+        ...r,
+        montos: { ...r.montos, [String(tipoId)]: { ...(r.montos?.[String(tipoId)] || {}), obligatorio } },
+      })));
+    } catch (err) {
+      setError(err.message || "No se pudo guardar la obligatoriedad");
+    }
   };
 
   const onQuitarMonto = async (row, tipoId) => {
@@ -1301,6 +1316,17 @@ export default function ProtocolosOcupacionalesPage() {
                           <span className={`text-[10px] font-semibold ${origenMonto === "protocolo" ? "text-violet-700" : "text-amber-700"}`}>
                             {isPersonalizado ? "Configurado" : isExcluido ? "Excluido" : "Sin configurar"}
                           </span>
+                          {isPersonalizado ? (
+                            <label className="flex items-center gap-1 text-[10px] text-slate-600" title="Si no es obligatorio, la orden puede cerrarse sin este examen">
+                              <input
+                                type="checkbox"
+                                checked={montoMeta?.obligatorio !== false}
+                                onChange={(e) => onObligatorioChange(row, t.id, e.target.checked)}
+                                disabled={!protocoloId || busy}
+                              />
+                              Obligatorio
+                            </label>
+                          ) : null}
                           {(isPersonalizado || isExcluido) ? (
                             <button
                               type="button"

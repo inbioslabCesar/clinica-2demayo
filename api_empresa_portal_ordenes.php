@@ -17,6 +17,24 @@ function out_empresa_portal($code, $payload)
     exit;
 }
 
+// Confidencialidad del portal: las llaves viven en ocupacional_configuracion. Sin llave (o sin la migracion) rige el
+// comportamiento de siempre ('1' = permitido) hasta que la clinica lo cambie desde Configuracion ocupacional.
+function portal_regla_permitida($conn, $clave)
+{
+    if (!OcupacionalCacheEsquema::tablaExiste($conn, 'ocupacional_configuracion')) {
+        return true;
+    }
+    $stmt = $conn->prepare('SELECT valor FROM ocupacional_configuracion WHERE clave = ? LIMIT 1');
+    if (!$stmt) {
+        return true;
+    }
+    $stmt->bind_param('s', $clave);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return !$row || trim((string)$row['valor']) !== '0';
+}
+
 function bind_dynamic_empresa_portal($stmt, $types, $params)
 {
     if ($types === '' || empty($params)) {
@@ -264,6 +282,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 
 $accion = trim((string)($_GET['accion'] ?? 'listar'));
 
+if (in_array($accion, ['interconsulta_descarga_info', 'interconsulta_descargar'], true)
+    && !portal_regla_permitida($mysqliOcup, 'portal_descargar_interconsulta')) {
+    if ($accion === 'interconsulta_descarga_info') {
+        out_empresa_portal(200, ['success' => true, 'data' => ['disponible' => false, 'total_documentos' => 0]]);
+    }
+    out_empresa_portal(403, ['success' => false, 'error' => 'La descarga de documentos clinicos no esta habilitada para el portal']);
+}
+
 if ($accion === 'interconsulta_descarga_info') {
     $ordenId = (int)($_GET['orden_id'] ?? 0);
     if ($ordenId <= 0) {
@@ -397,6 +423,7 @@ if ($accion === 'listar') {
 
     $whereSql = ' WHERE ' . implode(' AND ', $where);
 
+    $portalMostrarMonto = portal_regla_permitida($mysqliOcup, 'portal_mostrar_monto');
     $hasInterconsultasListado = column_exists_empresa_portal($mysqliOcup, 'ocupacional_interconsultas', 'id');
     $hasInterconsultasDocumento = $hasInterconsultasListado && column_exists_empresa_portal($mysqliOcup, 'ocupacional_interconsultas', 'respuesta_documento');
     $exprConteoDocumentos = $hasInterconsultasDocumento
@@ -518,7 +545,7 @@ if ($accion === 'listar') {
             'aptitud_final' => (string)($r['aptitud_final'] ?? ''),
             'restriccion_final' => (string)($r['restriccion_final'] ?? ''),
             'recomendacion_final' => (string)($r['recomendacion_final'] ?? ''),
-            'monto_total' => number_format((float)($r['monto_total'] ?? 0), 2, '.', ''),
+            'monto_total' => $portalMostrarMonto ? number_format((float)($r['monto_total'] ?? 0), 2, '.', '') : null,
             'documento_numero' => (string)($r['documento_numero'] ?? ''),
             'puesto_trabajo' => (string)($r['puesto_trabajo'] ?? ''),
             'protocolo_descripcion' => (string)($r['protocolo_descripcion'] ?? ''),

@@ -1241,41 +1241,31 @@ function resolve_branding_for_pdf_result_ocup($pdoMain, $areaCode)
 
 function sync_estado_orden_por_detalle_result_ocup($mysqliOcup, $ordenId, $usuarioId)
 {
-    $stmt = $mysqliOcup->prepare('SELECT
-                                    COUNT(*) AS total,
-                                                                        SUM(CASE WHEN d.estado_ejecucion = "pendiente" THEN 1 ELSE 0 END) AS pendientes,
-                                                                        SUM(CASE WHEN d.estado_ejecucion = "realizado"
-                                                                                            AND EXISTS (
-                                                                                                    SELECT 1
-                                                                                                    FROM ocupacional_resultados_clinicos rc
-                                                                                                    WHERE rc.orden_detalle_id = d.id
-                                                                                                        AND rc.estado = "finalizado"
-                                                                                            )
-                                                                                         THEN 1 ELSE 0 END) AS completados
-                                                                    FROM ocupacional_orden_detalle d
-                                                                    WHERE d.orden_id = ?');
+    // Mismo criterio que sync_estado_orden_por_detalle de api_ocupacional_ordenes.php: la decide la clase pura de la regla
+    // (exámenes obligatorios, estados finales nuevos, convalidado con documento). «observada», «cerrada» y «anulada» no se tocan.
+    require_once __DIR__ . '/modules/OcupacionalReglaAptitud.php';
+    $colObl = column_exists_result_ocup($mysqliOcup, 'ocupacional_orden_detalle', 'obligatorio') ? 'd.obligatorio' : '1';
+    $colDoc = table_exists_result_ocup($mysqliOcup, 'ocupacional_detalle_externo')
+        ? ', (CASE WHEN d.estado_ejecucion = "convalidado" THEN (CASE WHEN EXISTS (SELECT 1 FROM ocupacional_detalle_externo x WHERE x.orden_detalle_id = d.id AND COALESCE(x.documento_path, "") <> "") THEN 1 ELSE 0 END) ELSE NULL END) AS tiene_documento'
+        : '';
+    $stmt = $mysqliOcup->prepare('SELECT d.id, d.examen_descripcion, d.estado_ejecucion, ' . $colObl . ' AS obligatorio,
+                                         (CASE WHEN d.estado_ejecucion = "realizado"
+                                               THEN (CASE WHEN EXISTS (SELECT 1 FROM ocupacional_resultados_clinicos rc WHERE rc.orden_detalle_id = d.id AND rc.estado = "finalizado") THEN 1 ELSE 0 END)
+                                               ELSE NULL END) AS resultado_finalizado' . $colDoc . '
+                                  FROM ocupacional_orden_detalle d WHERE d.orden_id = ?');
     if (!$stmt) {
         return;
     }
     $stmt->bind_param('i', $ordenId);
     $stmt->execute();
-    $agg = $stmt->get_result()->fetch_assoc();
+    $detalles = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
 
-    $total = (int)($agg['total'] ?? 0);
-    $pendientes = (int)($agg['pendientes'] ?? 0);
-    $completados = (int)($agg['completados'] ?? 0);
-
-    $nuevoEstado = 'emitida';
-    if ($total > 0 && $completados >= $total) {
-        $nuevoEstado = 'completada';
-    } elseif (($total - $pendientes) > 0) {
-        $nuevoEstado = 'en_proceso';
-    }
+    $nuevoEstado = OcupacionalReglaAptitud::estadoOrdenSugerido($detalles);
 
     $stmtUp = $mysqliOcup->prepare('UPDATE ocupacional_ordenes
                                     SET estado = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
-                                    WHERE id = ? AND estado NOT IN ("anulada", "cerrada") LIMIT 1');
+                                    WHERE id = ? AND estado NOT IN ("anulada", "cerrada", "observada") LIMIT 1');
     if (!$stmtUp) {
         return;
     }

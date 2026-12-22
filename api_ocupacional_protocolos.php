@@ -569,7 +569,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $typesDet = 'i' . str_repeat('i', count($catalogoIds));
             $paramsDet = array_merge([$protocoloId], $catalogoIds);
 
-            $sqlDet = 'SELECT catalogo_id, tipo_evaluacion_id, monto
+            $colOblRes = $mysqliOcup->query("SHOW COLUMNS FROM ocupacional_protocolo_detalle LIKE 'obligatorio'");
+            $tieneObl = $colOblRes && $colOblRes->num_rows > 0;
+            $sqlDet = 'SELECT catalogo_id, tipo_evaluacion_id, monto' . ($tieneObl ? ', obligatorio' : '') . '
                        FROM ocupacional_protocolo_detalle
                        WHERE protocolo_id = ? AND catalogo_id IN (' . $placeholders . ')';
             $stmtDet = $mysqliOcup->prepare($sqlDet);
@@ -585,6 +587,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                         $items[$cId]['montos'][(string)$tId] = [
                             'valor' => $montoValor > 0 ? number_format($montoValor, 2, '.', '') : '',
                             'origen' => $montoValor > 0 ? 'protocolo' : 'protocolo_excluido',
+                            'obligatorio' => $tieneObl ? ((int)$d['obligatorio'] === 1) : true,
                         ];
                     }
                 }
@@ -1127,6 +1130,46 @@ if ($accion === 'guardar_monto') {
             'tipo_evaluacion_id' => $tipoEvaluacionId,
             'monto' => number_format($monto, 2, '.', ''),
             'origen' => 'protocolo',
+        ],
+    ]);
+}
+
+if ($accion === 'guardar_obligatorio') {
+    $protocoloId = (int)($payload['protocolo_id'] ?? 0);
+    $catalogoId = (int)($payload['catalogo_id'] ?? 0);
+    $tipoEvaluacionId = (int)($payload['tipo_evaluacion_id'] ?? 0);
+    $obligatorio = parse_bool_proto($payload['obligatorio'] ?? true) ? 1 : 0;
+
+    if ($protocoloId <= 0 || $catalogoId <= 0 || $tipoEvaluacionId <= 0) {
+        out_proto(422, ['success' => false, 'error' => 'protocolo_id, catalogo_id y tipo_evaluacion_id son obligatorios']);
+    }
+    $colObl = $mysqliOcup->query("SHOW COLUMNS FROM ocupacional_protocolo_detalle LIKE 'obligatorio'");
+    if (!$colObl || $colObl->num_rows === 0) {
+        out_proto(409, ['success' => false, 'code' => 'ESQUEMA_DESACTUALIZADO', 'error' => 'Falta aplicar la migracion de obligatoriedad']);
+    }
+    $stmtOb = $mysqliOcup->prepare('UPDATE ocupacional_protocolo_detalle SET obligatorio = ?, updated_by = ?, updated_at = NOW() WHERE protocolo_id = ? AND catalogo_id = ? AND tipo_evaluacion_id = ?');
+    if (!$stmtOb) {
+        out_proto(500, ['success' => false, 'error' => 'No se pudo guardar obligatoriedad']);
+    }
+    $stmtOb->bind_param('iiiii', $obligatorio, $usuarioId, $protocoloId, $catalogoId, $tipoEvaluacionId);
+    $stmtOb->execute();
+    $stmtOb->close();
+    $chk = $mysqliOcup->prepare('SELECT 1 FROM ocupacional_protocolo_detalle WHERE protocolo_id = ? AND catalogo_id = ? AND tipo_evaluacion_id = ? LIMIT 1');
+    $chk->bind_param('iii', $protocoloId, $catalogoId, $tipoEvaluacionId);
+    $chk->execute();
+    $hay = $chk->get_result()->num_rows > 0;
+    $chk->close();
+    if (!$hay) {
+        out_proto(422, ['success' => false, 'error' => 'Configure primero el monto de este examen para el tipo de evaluacion']);
+    }
+
+    out_proto(200, [
+        'success' => true,
+        'data' => [
+            'protocolo_id' => $protocoloId,
+            'catalogo_id' => $catalogoId,
+            'tipo_evaluacion_id' => $tipoEvaluacionId,
+            'obligatorio' => $obligatorio === 1,
         ],
     ]);
 }

@@ -14,6 +14,7 @@ const ENLACES = [
   { to: "/salud-ocupacional/grupos-examenes", permiso: GESTION, icono: "BulletedTreeList", texto: "Grupo Exámenes", color: "teal", hover: "hover:to-cyan-100" },
   { to: "/salud-ocupacional/catalogo-examenes", permiso: GESTION, icono: "Switch", texto: "Catálogo por Empresa", color: "violet", hover: "hover:to-fuchsia-100" },
   { to: "/salud-ocupacional/protocolos", permiso: GESTION, icono: "BulletedTreeList", texto: "Protocolos", color: "rose", hover: "hover:to-orange-100" },
+  { to: "/salud-ocupacional/configuracion", permiso: GESTION, icono: "Settings", texto: "Configuración", color: "blue", hover: "hover:to-indigo-100" },
   { to: "/salud-ocupacional/ordenes", permiso: REGISTRO, icono: "BulletedTreeList", texto: "Ordenes", color: "amber", hover: "hover:to-yellow-100" },
   { to: "/salud-ocupacional/evaluacion-medica", permiso: REGISTRO, icono: "Medical", texto: "Evaluación Médica", color: "cyan", hover: "hover:to-emerald-100" },
 ];

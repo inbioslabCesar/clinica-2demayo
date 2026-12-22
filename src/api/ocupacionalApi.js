@@ -829,6 +829,22 @@ export async function guardarMontoProtocoloOcupacional({
   return payload.data;
 }
 
+export async function guardarObligatorioProtocoloOcupacional({ protocoloId, catalogoId, tipoEvaluacionId, obligatorio } = {}) {
+  const response = await fetch(`${BASE_URL}api_ocupacional_protocolos.php`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      accion: "guardar_obligatorio",
+      protocolo_id: Number(protocoloId),
+      catalogo_id: Number(catalogoId),
+      tipo_evaluacion_id: Number(tipoEvaluacionId),
+      obligatorio: Boolean(obligatorio),
+    }),
+  });
+  const payload = await parseJsonOrThrow(response);
+  return payload.data;
+}
+
 export async function listarPuestosOcupacionalesEmpresa(empresaId) {
   const params = new URLSearchParams({
     accion: "listar_puestos",
@@ -1324,12 +1340,14 @@ export async function guardarAptitudOrdenOcupacional({
   medicoResponsableId,
   certificadoFechaEvaluacion,
   certificadoFechaEmision,
+  motivoPendientes = "",
 } = {}) {
   const response = await fetch(`${BASE_URL}api_ocupacional_ordenes.php`, {
     method: "POST",
     headers: jsonHeaders,
     body: JSON.stringify({
       accion: "guardar_aptitud_orden",
+      motivo_pendientes: String(motivoPendientes || "").trim(),
       id: Number(id),
       aptitud_final: String(aptitudFinal || "").trim(),
       restriccion_final: String(restriccionFinal || "").trim(),
@@ -1339,7 +1357,18 @@ export async function guardarAptitudOrdenOcupacional({
       certificado_fecha_emision: String(certificadoFechaEmision || "").trim(),
     }),
   });
-  const payload = await parseJsonOrThrow(response);
+  return parseAptitudResponse(response);
+}
+
+async function parseAptitudResponse(response) {
+  const raw = await response.text();
+  const payload = parseJsonLenient(raw);
+  if (!response.ok || !payloadIsSuccess(payload)) {
+    const err = new Error(payload?.error || payload?.message || `Error HTTP ${response.status}`);
+    err.codigo = payload?.codigo || "";
+    err.regla = payload?.regla || null;
+    throw err;
+  }
   return payload.data;
 }
 
@@ -1364,6 +1393,7 @@ export async function actualizarDetalleOrdenOcupacional({
   detalleId,
   estadoEjecucion,
   observacionEjecucion,
+  datosEstado = {},
 } = {}) {
   const response = await fetch(`${BASE_URL}api_ocupacional_ordenes.php`, {
     method: "POST",
@@ -1373,7 +1403,60 @@ export async function actualizarDetalleOrdenOcupacional({
       detalle_id: Number(detalleId),
       estado_ejecucion: String(estadoEjecucion || "").trim(),
       observacion_ejecucion: String(observacionEjecucion || "").trim(),
+      centro: String(datosEstado.centro || "").trim(),
+      motivo: String(datosEstado.motivo || "").trim(),
+      fecha_evento: String(datosEstado.fechaEvento || "").trim(),
+      fecha_limite: String(datosEstado.fechaLimite || "").trim(),
     }),
+  });
+  const payload = await parseJsonOrThrow(response);
+  return payload.data;
+}
+
+export async function obtenerConfiguracionOcupacional() {
+  const response = await fetch(`${BASE_URL}api_ocupacional_configuracion.php`);
+  const payload = await parseJsonOrThrow(response);
+  return payload.data;
+}
+
+export async function guardarConfiguracionOcupacional(configuracion) {
+  const response = await fetch(`${BASE_URL}api_ocupacional_configuracion.php`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ configuracion }),
+  });
+  const payload = await parseJsonOrThrow(response);
+  return payload.data;
+}
+
+export async function subirDocumentoExamenExterno({ detalleId, archivo } = {}) {
+  const formData = new FormData();
+  formData.append("detalle_id", String(Number(detalleId)));
+  formData.append("archivo", archivo);
+  const response = await fetch(`${BASE_URL}api_ocupacional_documento_externo.php`, { method: "POST", body: formData });
+  const payload = await parseJsonOrThrow(response);
+  return payload.data;
+}
+
+export function urlDocumentoExamenExterno(detalleId) {
+  return `${BASE_URL}api_ocupacional_documento_externo.php?detalle_id=${Number(detalleId)}`;
+}
+
+export async function observarOrdenOcupacional({ id, motivo } = {}) {
+  const response = await fetch(`${BASE_URL}api_ocupacional_ordenes.php`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ accion: "observar_orden", id: Number(id), motivo: String(motivo || "").trim() }),
+  });
+  const payload = await parseJsonOrThrow(response);
+  return payload.data;
+}
+
+export async function resolverObservacionOrdenOcupacional({ id, resultado, observacion } = {}) {
+  const response = await fetch(`${BASE_URL}api_ocupacional_ordenes.php`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ accion: "resolver_observacion", id: Number(id), resultado: String(resultado || "").trim(), observacion: String(observacion || "").trim() }),
   });
   const payload = await parseJsonOrThrow(response);
   return payload.data;

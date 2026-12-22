@@ -793,6 +793,303 @@
                 }
             }
         },
+        "ocupacional_configuracion": {
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columnas": {
+                "clave": {
+                    "orden": 1,
+                    "tipo": "varchar(60)",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "valor": {
+                    "orden": 2,
+                    "tipo": "varchar(255)",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": ""
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "updated_by": {
+                    "orden": 3,
+                    "tipo": "int unsigned",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "updated_at": {
+                    "orden": 4,
+                    "tipo": "timestamp",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "expr",
+                        "v": "CURRENT_TIMESTAMP"
+                    },
+                    "extra": "DEFAULT_GENERATED on update CURRENT_TIMESTAMP",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                }
+            },
+            "indices": {
+                "PRIMARY": {
+                    "unico": true,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "clave",
+                            "sub": null
+                        }
+                    ]
+                }
+            },
+            "fks": []
+        },
+        "ocupacional_detalle_externo": {
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columnas": {
+                "id": {
+                    "orden": 1,
+                    "tipo": "int unsigned",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "auto_increment",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "orden_detalle_id": {
+                    "orden": 2,
+                    "tipo": "int unsigned",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "tipo": {
+                    "orden": 3,
+                    "tipo": "enum('referido','convalidado','exonerado')",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "centro": {
+                    "orden": 4,
+                    "tipo": "varchar(160)",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": ""
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "fecha_evento": {
+                    "orden": 5,
+                    "tipo": "date",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "fecha_limite": {
+                    "orden": 6,
+                    "tipo": "date",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "motivo": {
+                    "orden": 7,
+                    "tipo": "varchar(255)",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": ""
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "documento_path": {
+                    "orden": 8,
+                    "tipo": "varchar(255)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "documento_nombre": {
+                    "orden": 9,
+                    "tipo": "varchar(255)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "documento_mime": {
+                    "orden": 10,
+                    "tipo": "varchar(100)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "documento_bytes": {
+                    "orden": 11,
+                    "tipo": "int unsigned",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "autorizado_by": {
+                    "orden": 12,
+                    "tipo": "int unsigned",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "created_by": {
+                    "orden": 13,
+                    "tipo": "int unsigned",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "created_at": {
+                    "orden": 14,
+                    "tipo": "timestamp",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "expr",
+                        "v": "CURRENT_TIMESTAMP"
+                    },
+                    "extra": "DEFAULT_GENERATED",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "updated_by": {
+                    "orden": 15,
+                    "tipo": "int unsigned",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "updated_at": {
+                    "orden": 16,
+                    "tipo": "timestamp",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "expr",
+                        "v": "CURRENT_TIMESTAMP"
+                    },
+                    "extra": "DEFAULT_GENERATED on update CURRENT_TIMESTAMP",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                }
+            },
+            "indices": {
+                "PRIMARY": {
+                    "unico": true,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "id",
+                            "sub": null
+                        }
+                    ]
+                },
+                "uq_ocup_detalle_externo_detalle": {
+                    "unico": true,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "orden_detalle_id",
+                            "sub": null
+                        }
+                    ]
+                }
+            },
+            "fks": []
+        },
         "ocupacional_empresas_portal_usuarios": {
             "engine": "InnoDB",
             "collation": "utf8mb4_0900_ai_ci",
@@ -2472,7 +2769,7 @@
                 },
                 "estado_ejecucion": {
                     "orden": 13,
-                    "tipo": "enum('pendiente','en_proceso','realizado','observado')",
+                    "tipo": "enum('pendiente','en_proceso','realizado','observado','referido','convalidado','exonerado','no_aplica')",
                     "nulo": false,
                     "defecto": {
                         "t": "literal",
@@ -2544,9 +2841,33 @@
                     "collation": null,
                     "comentario": "",
                     "generada": false
+                },
+                "obligatorio": {
+                    "orden": 19,
+                    "tipo": "tinyint(1)",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": "1"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
                 }
             },
             "indices": {
+                "idx_ocup_detalle_orden_id": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "orden_id",
+                            "sub": null
+                        }
+                    ]
+                },
                 "idx_ocup_orden_detalle_catalogo": {
                     "unico": false,
                     "tipo": "BTREE",
@@ -2922,7 +3243,7 @@
                 },
                 "estado": {
                     "orden": 15,
-                    "tipo": "enum('emitida','en_proceso','completada','cerrada','anulada')",
+                    "tipo": "enum('emitida','en_proceso','completada','cerrada','anulada','observada')",
                     "nulo": false,
                     "defecto": {
                         "t": "literal",
@@ -3813,6 +4134,19 @@
                         "v": "CURRENT_TIMESTAMP"
                     },
                     "extra": "DEFAULT_GENERATED on update CURRENT_TIMESTAMP",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "obligatorio": {
+                    "orden": 10,
+                    "tipo": "tinyint(1)",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": "1"
+                    },
+                    "extra": "",
                     "collation": null,
                     "comentario": "",
                     "generada": false
