@@ -26,6 +26,7 @@ import { BASE_URL } from "../../config/config";
 import { authFetch } from "../../utils/apiClient";
 import { formatColegiatura, formatProfesionalName } from "../../utils/profesionalDisplay";
 import { dibujarEvaluacionMedicaPdf } from "../../utils/pdfEvaluacionMedicaOcupacional";
+import { dibujarOftalmologiaPdf } from "../../utils/pdfOftalmologiaOcupacional";
 
 const RESULTADO_ESTADOS = {
   pendiente: { label: "Sin atender", icon: FiAlertCircle, className: "border-red-200 bg-red-50 text-red-700" },
@@ -789,7 +790,7 @@ export default function FormatoClinicoExamenPage() {
     try {
       await registrarEmisionPdfResultadoClinicoOcupacional({ ordenDetalleId: detalleId, formatoCodigo: form.formatoCodigo });
 
-      if (templateCode !== "psicologia_basica" && templateCode !== "evaluacion_medica_ocupacional") {
+      if (!["psicologia_basica", "evaluacion_medica_ocupacional", "oftalmologia_basica"].includes(templateCode)) {
         window.print();
         return;
       }
@@ -803,7 +804,7 @@ export default function FormatoClinicoExamenPage() {
       const logoUrl = resolveAssetUrl(configuracionClinica?.logo_ocupacional_url || configuracionClinica?.logo_url || "");
       const logoSelloUrl = resolveAssetUrl(configuracionClinica?.logo_url || configuracionClinica?.logo_ocupacional_url || "");
       let firmaRaw = String(responsableProfesionalFirma?.firma || "").trim();
-      if (!firmaRaw && templateCode === "evaluacion_medica_ocupacional") {
+      if (!firmaRaw && ["evaluacion_medica_ocupacional", "oftalmologia_basica"].includes(templateCode)) {
         firmaRaw = String(orden?.medico_firma_snapshot || "").trim();
       }
       if (!firmaRaw) {
@@ -844,6 +845,12 @@ export default function FormatoClinicoExamenPage() {
         });
         const ordenSegura = String(orden?.codigo || `orden_${ordenId}`).replace(/[^A-Za-z0-9_-]/g, "_");
         doc.save(`evaluacion_medica_${ordenSegura}.pdf`);
+        return;
+      }
+      if (templateCode === "oftalmologia_basica") {
+        dibujarOftalmologiaPdf(doc, { orden, datos, logoDataUrl, firmaDataUrl, formatoImagen: inferDataUrlImageFormat });
+        const ordenSegura = String(orden?.codigo || `orden_${ordenId}`).replace(/[^A-Za-z0-9_-]/g, "_");
+        doc.save(`evaluacion_oftalmologica_${ordenSegura}.pdf`);
         return;
       }
       const responsable = normalizePsicoValue(datos.responsable_evaluacion || responsableNombreVisible, "No consignado");

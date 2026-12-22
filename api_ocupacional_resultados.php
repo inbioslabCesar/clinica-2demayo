@@ -681,6 +681,9 @@ function conclusiones_otros_examenes_result_ocup($conn, $ordenId, $detalleIdActu
             continue;
         }
         $partes = [];
+        if (trim((string)($datos['d_od'] ?? '')) !== '' || trim((string)($datos['d_oi'] ?? '')) !== '') {
+            $partes[] = 'OD: ' . trim((string)($datos['d_od'] ?? '-')) . ' / OI: ' . trim((string)($datos['d_oi'] ?? '-'));
+        }
         foreach (['conclusion', 'impresion', 'conclusion_cognitiva', 'conclusion_emocional', 'hallazgos'] as $k) {
             $v = trim((string)($datos[$k] ?? ''));
             if ($v !== '' && !in_array($v, $partes, true)) {
@@ -697,6 +700,43 @@ function conclusiones_otros_examenes_result_ocup($conn, $ordenId, $detalleIdActu
     }
     $stmt->close();
     return $out;
+}
+
+// Evaluacion oftalmologica (OFT_0001 del sistema original). Defaults = examen normal, como la normalizacion del original.
+function oftalmologia_hallazgos_claves_result_ocup()
+{
+    return ['ptosis', 'pterigium', 'blefaritis', 'chalazion', 'dermatocalasia', 'estrabismo', 'conjuntivitis', 'otros'];
+}
+
+function oftalmologia_antecedentes_claves_result_ocup()
+{
+    return ['a_hta', 'a_glaucoma', 'a_sus_qui', 'a_diabetes', 'a_traumatismo', 'a_radiaciones', 'a_hip_ocu', 'a_soldadura', 'a_otros'];
+}
+
+function build_oftalmologia_defaults_result_ocup()
+{
+    $d = ['evaluador' => ''];
+    foreach (oftalmologia_antecedentes_claves_result_ocup() as $k) {
+        $d[$k] = '0';
+    }
+    $d['a_otros_desc'] = '';
+    foreach (['viscer', 'vislej'] as $dist) {
+        foreach (['od', 'oi'] as $ojo) {
+            $d['av_' . $dist . '_sc_' . $ojo] = '20/20';
+            $d['av_' . $dist . '_cc_' . $ojo] = '';
+        }
+    }
+    foreach (oftalmologia_hallazgos_claves_result_ocup() as $k) {
+        $d['h_' . $k . '_od'] = '0';
+        $d['h_' . $k . '_oi'] = '0';
+    }
+    $d['h_otros_desc'] = '';
+    return $d + [
+        'cp_od' => 'NORMAL', 'cp_oi' => 'NORMAL', 't_od' => '', 't_oi' => '', 'vp' => 'NORMAL',
+        'vc_od' => '17/17', 'vc_oi' => '17/17', 'vc_vn' => 'NORMAL',
+        'fo_rcd_od' => '-', 'fo_rcd_oi' => '-', 'fo_av_od' => '-', 'fo_av_oi' => '-', 'fo_macula_od' => '-', 'fo_macula_oi' => '-',
+        'd_od' => 'EMETROPE', 'd_oi' => 'EMETROPE', 'obs' => '',
+    ];
 }
 
 function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDescripcion = '', $valoresNormales = '', $labSnapshotJson = '')
@@ -746,13 +786,7 @@ function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDesc
                 'recomendaciones' => '',
             ];
         case 'oftalmologia_basica':
-            return [
-                'agudeza_visual_od' => '',
-                'agudeza_visual_oi' => '',
-                'vision_colores' => '',
-                'impresion' => '',
-                'recomendaciones' => '',
-            ];
+            return build_oftalmologia_defaults_result_ocup();
         case 'psicologia_basica':
             return [
                 'responsable_evaluacion' => '',
@@ -886,9 +920,24 @@ function validate_finalized_data_result_ocup($templateCode, $data)
     }
 
     if ($templateCode === 'oftalmologia_basica') {
-        require_text_result_ocup($data, 'agudeza_visual_od', 'Agudeza visual OD');
-        require_text_result_ocup($data, 'agudeza_visual_oi', 'Agudeza visual OI');
-        require_text_result_ocup($data, 'impresion', 'Impresion oftalmologica');
+        // Formato anterior (agudeza_visual_* + impresion) sigue siendo valido.
+        $legacy = trim((string)($data['agudeza_visual_od'] ?? '')) !== '' && trim((string)($data['impresion'] ?? '')) !== '' && !array_key_exists('av_viscer_sc_od', $data);
+        if ($legacy) {
+            return;
+        }
+        foreach (['viscer' => 'cerca', 'vislej' => 'lejos'] as $dist => $etqDist) {
+            foreach (['od', 'oi'] as $ojo) {
+                require_text_result_ocup($data, 'av_' . $dist . '_sc_' . $ojo, 'Agudeza visual de ' . $etqDist . ' sin correccion (' . strtoupper($ojo) . ')');
+            }
+        }
+        if (trim((string)($data['a_otros'] ?? '0')) === '1') {
+            require_text_result_ocup($data, 'a_otros_desc', 'Especificacion del antecedente Otros');
+        }
+        if (trim((string)($data['h_otros_od'] ?? '0')) === '1' || trim((string)($data['h_otros_oi'] ?? '0')) === '1') {
+            require_text_result_ocup($data, 'h_otros_desc', 'Especificacion del hallazgo Otros');
+        }
+        require_text_result_ocup($data, 'd_od', 'Diagnostico del ojo derecho');
+        require_text_result_ocup($data, 'd_oi', 'Diagnostico del ojo izquierdo');
         return;
     }
 
