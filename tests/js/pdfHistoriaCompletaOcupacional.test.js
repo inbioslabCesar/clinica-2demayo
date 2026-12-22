@@ -55,3 +55,19 @@ test("sin certificado ni consentimiento solo salen los formatos", async () => {
   assert.deepEqual(incluidas, ["RX"]);
   assert.equal(doc.getNumberOfPages(), 1);
 });
+
+test("un nombre muy largo se reduce para no invadir el campo de la edad en los datos generales", async () => {
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const tamanos = [];
+  const fs = doc.setFontSize.bind(doc);
+  const t = doc.text.bind(doc);
+  let tam = 0;
+  doc.setFontSize = (n) => { tam = n; return fs(n); };
+  doc.text = (s, ...r) => { if (String(s).startsWith("JEAN")) tamanos.push(tam); return t(s, ...r); };
+  await construirHistoriaCompleta(doc, {
+    orden: { paciente_nombre_completo: "JEAN PIERRE ANTONY PORTUGUEZ BENANCIO DE LA CRUZ MONTENEGRO LLANOS", codigo: "OO1", documento_numero: "1" },
+    resultados: [{ detalle_id: 1, examen_descripcion: "RX", template_code: "general_basico", datos: { conclusion: "Normal" } }],
+    incluirConsentimiento: false,
+  });
+  assert.ok(tamanos.length > 0 && tamanos[0] < 8.6, `el nombre largo debe usar letra menor a 8.6 (uso ${tamanos[0]})`);
+});

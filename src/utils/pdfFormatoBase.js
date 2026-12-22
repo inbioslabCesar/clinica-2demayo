@@ -60,7 +60,16 @@ export function crearLienzo(doc, { formatoImagen = () => "PNG" } = {}) {
     doc.setFontSize(8.6);
     doc.text(`${etiqueta}:`, x, lienzo.y);
     doc.setFont("helvetica", "normal");
-    doc.text(texto(valor), x + doc.getTextWidth(`${etiqueta}: `) + 0.5, lienzo.y);
+    const xValor = x + doc.getTextWidth(`${etiqueta}: `) + 0.5;
+    // Un valor largo (p. ej. un nombre con varios apellidos) se reduce hasta que quepa en su casilla en vez de montarse sobre el campo vecino.
+    let tam = 8.6;
+    doc.setFontSize(tam);
+    while (tam > 5.8 && xValor + doc.getTextWidth(texto(valor)) > x + ancho) {
+      tam -= 0.4;
+      doc.setFontSize(tam);
+    }
+    doc.text(texto(valor), xValor, lienzo.y);
+    doc.setFontSize(8.6);
     doc.line(x, lienzo.y + 0.9, x + ancho, lienzo.y + 0.9);
   };
 
