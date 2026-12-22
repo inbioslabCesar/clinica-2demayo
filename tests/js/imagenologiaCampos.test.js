@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   textoAOpciones, textoAItems, textoADefs, defsATexto, slotsDeFrase, sincronizarSlots,
   valorInicialCampo, textoLegibleCampo, calcularVolumenCc, calcularEdadGestacional,
-  aplicarCalculos, campoParaEstructura, textoAFilasFicha, filasFichaATexto, textoAFilasTabla, filasTablaATexto,
+  aplicarCalculos, campoParaEstructura, textoAFilasFicha, filasFichaATexto, textoAFilasTabla, filasTablaATexto, completarCamposNuevos,
 } from "../../src/utils/imagenologiaCampos.js";
 
 test("opciones: una por línea, sin vacías ni repetidas", () => {
@@ -187,4 +187,21 @@ test("tabla: valores prellenados por fila (solo algunas filas llevan «Adecuado�
   const ini = JSON.parse(valorInicialCampo({ type: "table", columns: cols, rows: filas }));
   assert.equal(ini[filas[1].id].percentil, "Adecuado");
   assert.equal(ini[filas[2].id].percentil, undefined);
+});
+
+test("un informe o borrador de una versión anterior de la plantilla recibe el texto base de los campos nuevos, sin pisar nada", () => {
+  const secciones = [{ id: "pelvico", campos: [
+    { id: "dictamen", type: "text", valor_base: "El estudio ultrasonográfico muestra:" },
+    { id: "se_sugiere", type: "text", valor_base: "Control ecográfico 1 año." },
+    { id: "ficha", type: "ficha", filas: textoAFilasFicha("CERVIX: :: {{v|text|Canal cervical lineal.}}") },
+  ] }, { id: "nueva", campos: [{ id: "hallazgos", type: "textarea", valor_base: "Ninguno" }] }];
+  // el informe viejo tenía "dictamen" (editado) y "se_sugiere" borrado a propósito; los demás campos no existían
+  const viejo = { pelvico: { dictamen: "Mi texto", se_sugiere: "" } };
+  const r = completarCamposNuevos(viejo, secciones);
+  assert.equal(r.pelvico.dictamen, "Mi texto", "lo escrito no se toca");
+  assert.equal(r.pelvico.se_sugiere, "", "lo que el médico borró a propósito sigue vacío");
+  assert.equal(JSON.parse(r.pelvico.ficha)[secciones[0].campos[2].filas[0].id].v, "Canal cervical lineal.", "campo nuevo con su texto");
+  assert.equal(r.nueva.hallazgos, "Ninguno", "sección nueva completa");
+  assert.equal(viejo.pelvico.ficha, undefined, "no modifica el original");
+  assert.equal(completarCamposNuevos(r, secciones), r, "si no falta nada devuelve el mismo objeto");
 });

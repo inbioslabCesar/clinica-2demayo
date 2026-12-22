@@ -623,3 +623,25 @@ export function textoAItemsChecklist(texto, previos = [], opciones = []) {
 export function itemsChecklistATexto(items) {
   return (Array.isArray(items) ? items : []).map((i) => (i.grupo ? `# ${i.label}` : i.default ? `${i.label} | ${i.default}` : i.label)).join('\n');
 }
+
+/**
+ * Completa con su texto base los campos que NO existen en el contenido guardado (informe o borrador
+ * hecho con una versión anterior de la plantilla). No toca lo ya escrito ni los campos que el médico
+ * dejó vacíos a propósito (esos sí existen en el contenido, con valor ''). Devuelve el mismo objeto si no hay nada que añadir.
+ */
+export function completarCamposNuevos(contenido, secciones) {
+  const base = contenido && typeof contenido === 'object' ? contenido : {};
+  let resultado = base;
+  (secciones || []).forEach((sec) => {
+    if (!sec?.id) return;
+    const actual = base[sec.id] && typeof base[sec.id] === 'object' ? base[sec.id] : {};
+    let nueva = null;
+    (sec.campos || []).forEach((campo) => {
+      if (!campo?.id || Object.prototype.hasOwnProperty.call(actual, campo.id)) return;
+      nueva = nueva || { ...actual };
+      nueva[campo.id] = valorInicialCampo(campo);
+    });
+    if (nueva) resultado = { ...resultado, [sec.id]: nueva };
+  });
+  return resultado;
+}

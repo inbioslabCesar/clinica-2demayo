@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import CampoInformeImagenologia from './CampoInformeImagenologia';
-import { valorInicialCampo, aplicarCalculos, TIPOS_CON_COMPONENTE } from '../../utils/imagenologiaCampos';
+import { valorInicialCampo, aplicarCalculos, completarCamposNuevos, TIPOS_CON_COMPONENTE } from '../../utils/imagenologiaCampos';
 import { createPortal } from 'react-dom';
 import { FiX, FiDownload, FiSave, FiLoader } from 'react-icons/fi';
 import Swal from 'sweetalert2';
@@ -446,12 +446,18 @@ export default function ModalInformeImagenologia({
           setTituloEditadoManual(Boolean(draft?.titulo || inf?.titulo));
           setEstado(draft?.estado ?? inf.estado ?? 'borrador');
           const contenidoExistente = inf.contenido_json || {};
+          // Un informe o borrador hecho con una versión anterior de la plantilla no trae los campos nuevos:
+          // se completan con su texto base (sin tocar lo escrito ni lo que se dejó vacío a propósito).
           const contenidoHibrido = hasAnyContenidoValue(contenidoExistente)
-            ? contenidoExistente
+            ? completarCamposNuevos(contenidoExistente, templateSections(plantillaFinal))
             : mergeContenidoWithPlantilla(contenidoExistente, plantillaFinal);
-          setContenido(draft?.contenido ?? contenidoHibrido);
+          setContenido(draft?.contenido
+            ? completarCamposNuevos(draft.contenido, templateSections(plantillaFinal))
+            : contenidoHibrido);
         } else {
-          setContenido(draft?.contenido ?? buildContenidoFromPlantilla(plantillaFinal));
+          setContenido(draft?.contenido
+            ? completarCamposNuevos(draft.contenido, templateSections(plantillaFinal))
+            : buildContenidoFromPlantilla(plantillaFinal));
           setTitulo(draft?.titulo ?? plantillaFinal?.nombre ?? '');
           setTituloEditadoManual(Boolean(draft?.titulo));
           setEstado(draft?.estado ?? 'borrador');
