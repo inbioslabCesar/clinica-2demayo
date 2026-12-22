@@ -940,10 +940,10 @@ if (!empty($plantillaSections)) {
             $sectionBase = $section;
             $sectionContenidoBase = $sectionContenido;
             // Disposiciones especiales (columnas / texto + imagen): se imprimen como un bloque y no por renglones.
-            $bloqueEspecial = img_pdf_seccion_especial_html($section, $sectionContenidoBase, $mysqli);
+            $bloqueEspecial = img_pdf_seccion_especial_html($section, $sectionContenidoBase, $mysqli, $tituloHtml);
             if ($bloqueEspecial !== null) {
                 if ($bloqueEspecial !== '') {
-                    $html .= '<div style="page-break-inside:avoid;">' . $tituloHtml . $bloqueEspecial . '</div>';
+                    $html .= $bloqueEspecial;
                 }
                 continue;
             }
