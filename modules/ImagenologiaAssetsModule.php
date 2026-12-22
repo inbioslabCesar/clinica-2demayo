@@ -43,10 +43,15 @@ function img_assets_ruta_absoluta(string $relativa): string {
     return img_assets_dir() . '/' . $relativa;
 }
 
+/**
+ * Fila de una imagen por id. NO filtra por es_activo: «desactivada» solo la oculta de la biblioteca para plantillas nuevas, pero los
+ * informes y plantillas que ya la usan deben seguir mostrándola (p. ej. al recargar las plantillas se sube una versión nueva de la
+ * imagen y se desactiva la anterior; los informes ya redactados apuntan a la anterior).
+ */
 function img_assets_fila(mysqli $db, int $id): ?array {
     if ($id <= 0) return null;
     try {
-        $st = $db->prepare('SELECT * FROM imagenologia_plantilla_assets WHERE id = ? AND es_activo = 1 LIMIT 1');
+        $st = $db->prepare('SELECT * FROM imagenologia_plantilla_assets WHERE id = ? LIMIT 1');
         if (!$st) return null;
         $st->bind_param('i', $id);
         $st->execute();

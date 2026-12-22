@@ -4495,6 +4495,65 @@ prueba('imagenologia: una fecha puede admitir «No recuerda» (FUR); se conserva
     verdadero(strpos(img_campos_html($c, '2026-03-05', null), '05/03/2026') !== false, 'una fecha normal se sigue imprimiendo dd/mm/aaaa');
 });
 
+prueba('imagenologia: un informe ya creado hereda de la plantilla vigente solo el diseno del PDF (columnas y texto + imagen), sin tocar su contenido', function () {
+    $copia = [
+        ['id' => 'carac', 'nombre' => 'Caracteristicas', 'campos' => [['id' => 'a', 'type' => 'sentence']]],
+        ['id' => 'det', 'nombre' => 'Detalles', 'campos' => [['id' => 'x', 'type' => 'textarea']]],
+        ['id' => 'otra', 'nombre' => 'Otra', 'columnas' => 2, 'campos' => [['id' => 'y', 'type' => 'sentence']]],
+    ];
+    $vigentes = [
+        ['id' => 'carac', 'columnas' => 3, 'campos' => [['id' => 'nuevo']]],
+        ['id' => 'det', 'disposicion' => 'texto_imagen'],
+        ['id' => 'otra', 'columnas' => 4],
+        ['id' => 'inexistente', 'columnas' => 2],
+    ];
+    $r = img_pdf_aplicar_disposicion($copia, $vigentes);
+    iguales(3, $r[0]['columnas']);
+    iguales('texto_imagen', $r[1]['disposicion']);
+    iguales(2, $r[2]['columnas'], 'lo que la copia ya tenia no se pisa');
+    iguales(1, count($r[0]['campos']), 'los campos de la copia no cambian');
+    iguales('a', $r[0]['campos'][0]['id']);
+    iguales(3, count($r));
+    iguales($copia, img_pdf_aplicar_disposicion($copia, []), 'sin plantilla vigente no cambia nada');
+
+    // Texto + imagen: el ancho de la imagen vigente tambien se hereda (para que el bloque quepa en la hoja).
+    $conImagen = [['id' => 'det', 'nombre' => 'Detalles', 'campos' => [['id' => 'img', 'type' => 'image', 'ancho_mm' => 75, 'asset_id' => 5], ['id' => 'txt', 'type' => 'textarea']]]];
+    $vigImg = [['id' => 'det', 'disposicion' => 'texto_imagen', 'campos' => [['id' => 'img', 'type' => 'image', 'ancho_mm' => 62], ['id' => 'txt', 'type' => 'textarea']]]];
+    $rImg = img_pdf_aplicar_disposicion($conImagen, $vigImg);
+    iguales(62, $rImg[0]['campos'][0]['ancho_mm']);
+    iguales(5, $rImg[0]['campos'][0]['asset_id'], 'el recurso de la imagen del informe no cambia');
+
+    // El titulo viaja dentro de la tabla (primera fila) para no quedar huerfano en la hoja anterior.
+    $frase = ['id' => 'a', 'type' => 'sentence', 'template' => 'Peso {{v}}', 'slots' => [['id' => 'v', 'type' => 'text']]];
+    $conTitulo = img_pdf_seccion_especial_html(['campos' => [$frase], 'columnas' => 2], ['a' => ['v' => '60']], null, '<div class="section-title">Maternas</div>');
+    verdadero(strpos($conTitulo, '<tr><td colspan="2"') !== false && strpos($conTitulo, 'Maternas') < strpos($conTitulo, 'Peso') && strpos($conTitulo, 'page-break-inside:avoid') !== false, $conTitulo);
+});
+
+prueba('imagenologia: el texto largo imprime en negrita lo marcado con ** (pegado desde Word) y resalta solos los rotulos tipo «Cabeza:», sin dejar pasar HTML', function () {
+    $b = '<b style="color:#0b2a63;">';
+    // Marcas explicitas.
+    iguales($b . 'Cabeza:</b> normal', img_texto_rico_html('**Cabeza:** normal'));
+    // Rotulos automaticos (2 o mas), incluso tras un punto sin espacio y en lineas nuevas.
+    $auto = img_texto_rico_html("Cabeza: Craneo integro.\nCuello: Forma normal.Corazón: Situs solitus.");
+    iguales(3, substr_count($auto, '<b '), $auto);
+    verdadero(strpos($auto, $b . 'Cabeza:</b> Craneo') !== false && strpos($auto, $b . 'Corazón:</b> Situs') !== false, $auto);
+    verdadero(strpos($auto, '<br />') !== false, 'conserva los saltos de linea');
+    // Un rotulo que venia pegado a la frase anterior pasa a su propia linea (los rotulos quedan alineados a la izquierda).
+    verdadero(preg_match('/Forma normal\.<br \/>\s*<b style="color:#0b2a63;">Corazón:<\/b>/u', $auto) === 1, $auto);
+    $pegado = img_texto_rico_html('Columna: alineada e integra.Corazón: Situs solitus. Tórax: normal.');
+    verdadero(strpos($pegado, 'integra.<br />') !== false && strpos($pegado, 'solitus.<br />') !== false, $pegado);
+    // Un solo rotulo, una hora o un texto normal NO se tocan.
+    iguales('Hallazgo: normal', img_texto_rico_html('Hallazgo: normal'));
+    iguales('A las 10:30 horas', img_texto_rico_html('A las 10:30 horas'));
+    iguales('Texto sin rotulos.', img_texto_rico_html('Texto sin rotulos.'));
+    // Con marcas explicitas no se resaltan rotulos automaticos (lo decide el medico).
+    $mixto = img_texto_rico_html("**Cabeza:** ok\nCuello: ok");
+    iguales(1, substr_count($mixto, '<b '), $mixto);
+    // El HTML del usuario se escapa.
+    verdadero(strpos(img_texto_rico_html('**<script>alert(1)</script>**'), '<script>') === false);
+    verdadero(strpos(img_texto_rico_html("Cabeza: <img src=x onerror=1>\nCuello: ok"), '<img') === false);
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));
@@ -4971,6 +5030,31 @@ prueba('ocupacional (BD): la lista, el resumen y el reporte de ordenes aceptan f
     verdadero(!empty($c['success']), json_encode($c));
     $d = ejecutarApi('api_ocupacional_ordenes.php', 'GET', 'accion=listar_ordenes&estado=inventado');
     verdadero(empty($d['success']), 'un estado inventado se sigue rechazando');
+}, true);
+
+
+prueba('imagenologia (BD): una imagen desactivada de la biblioteca sigue imprimiendose en los informes que ya la usan', function () {
+    global $mysqli, $marcador;
+    img_assets_asegurar_tabla($mysqli);
+    $tmp = tempnam(sys_get_temp_dir(), 'im');
+    $im = imagecreatetruecolor(400, 300);
+    imagefill($im, 0, 0, imagecolorallocate($im, 10, 120, 140));
+    imagepng($im, $tmp);
+    $r = img_assets_guardar($mysqli, ['error' => UPLOAD_ERR_OK, 'tmp_name' => $tmp, 'size' => filesize($tmp), 'name' => 'x.png'], $marcador . ' diagrama', 0);
+    @unlink($tmp);
+    verdadero($r['ok'], json_encode($r));
+    $id = (int)$r['id'];
+    $ruta = img_assets_ruta_absoluta(img_assets_fila($mysqli, $id)['archivo_path']);
+    try {
+        $mysqli->query('UPDATE imagenologia_plantilla_assets SET es_activo = 0 WHERE id = ' . $id);
+        $fila = img_assets_fila($mysqli, $id);
+        verdadero($fila !== null, 'la fila desactivada debe poder leerse');
+        $html = img_campos_html(['type' => 'image', 'asset_id' => $id, 'ancho_mm' => 60], '', $mysqli);
+        verdadero(strpos($html, 'data:image/jpeg;base64,') !== false, 'el informe debe seguir mostrando la imagen aunque se haya desactivado');
+    } finally {
+        @unlink($ruta);
+        $mysqli->query('DELETE FROM imagenologia_plantilla_assets WHERE id = ' . $id . " AND nombre LIKE '%" . $mysqli->real_escape_string($marcador) . "%'");
+    }
 }, true);
 
 

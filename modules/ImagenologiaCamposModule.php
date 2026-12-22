@@ -590,12 +590,84 @@ function img_pdf_runs_campos(array $section): array {
 }
 
 /**
+ * Los informes guardan una COPIA de la plantilla con la que se redactaron. Los ajustes de diseño del PDF (columnas, texto + imagen)
+ * se toman de la plantilla vigente para que también los informes ya creados (borradores) salgan con el diseño nuevo; solo se
+ * copian esos dos ajustes de las secciones con el mismo id, nunca contenido ni campos.
+ */
+/**
+ * Texto de un campo de texto largo para el PDF, con formato ligero:
+ *  - `**texto**` se imprime en negrita y azul oscuro (así se conservan las negritas al pegar desde Word).
+ *  - Si el texto trae dos o más rótulos del tipo «Cabeza:», «Cuello:» (inicio de línea o después de un punto) y no tiene
+ *    marcas `**`, esos rótulos se resaltan solos, como en el formato original del doctor.
+ * Todo lo demás se escapa igual que antes (nunca se imprime HTML del usuario).
+ */
+function img_texto_rico_html(string $texto): string {
+    $t = htmlspecialchars($texto, ENT_QUOTES, 'UTF-8');
+    if (strpos($t, '**') !== false) {
+        $t = (string)preg_replace('/\*\*(.+?)\*\*/su', '<b style="color:#0b2a63;">$1</b>', $t);
+        return nl2br($t);
+    }
+    $re = '/(^|\n|[.;]\s*)(\p{Lu}[\p{L}\/\-]*(?:\s[\p{L}\/\-()]+){0,4}):(?=\s|$)/u';
+    if (preg_match_all($re, $t) >= 2) {
+        // Cada rotulo empieza en su propia linea, pegado a la izquierda: si venia a continuacion de una frase («…integra.Corazon:»)
+        // se corta la linea antes del rotulo.
+        $t = (string)preg_replace_callback($re, static function (array $m): string {
+            $antes = $m[1] !== '' && $m[1] !== "\n" ? rtrim($m[1]) . "\n" : $m[1];
+            return $antes . '<b style="color:#0b2a63;">' . $m[2] . ':</b>';
+        }, $t);
+    }
+    return nl2br($t);
+}
+
+function img_pdf_aplicar_disposicion(array $sections, array $vigentes): array {
+    $porId = [];
+    foreach ($vigentes as $v) {
+        $id = (string)($v['id'] ?? '');
+        if ($id !== '') $porId[$id] = $v;
+    }
+    foreach ($sections as $i => $s) {
+        $v = $porId[(string)($s['id'] ?? '')] ?? null;
+        if (!$v) continue;
+        if (!isset($s['columnas']) && !empty($v['columnas'])) $sections[$i]['columnas'] = (int)$v['columnas'];
+        if (!isset($s['disposicion']) && !empty($v['disposicion'])) $sections[$i]['disposicion'] = (string)$v['disposicion'];
+        // En «texto + imagen» el tamano de la imagen tambien es parte del diseno (debe caber junto al texto).
+        if (($sections[$i]['disposicion'] ?? '') === 'texto_imagen') {
+            $anchos = [];
+            foreach ((array)($v['campos'] ?? []) as $cv) {
+                if (strtolower((string)($cv['type'] ?? '')) === 'image' && !empty($cv['ancho_mm'])) $anchos[(string)($cv['id'] ?? '')] = (int)$cv['ancho_mm'];
+            }
+            foreach ((array)($sections[$i]['campos'] ?? []) as $k => $c) {
+                if (strtolower((string)($c['type'] ?? '')) === 'image' && isset($anchos[(string)($c['id'] ?? '')])) $sections[$i]['campos'][$k]['ancho_mm'] = $anchos[(string)$c['id']];
+            }
+        }
+    }
+    return $sections;
+}
+
+function img_pdf_secciones_vigentes(mysqli $db, string $titulo, string $tipoExamen): array {
+    try {
+        $st = $db->prepare('SELECT estructura_json FROM imagenologia_plantillas WHERE nombre = ? AND tipo_examen = ? AND es_activa = 1 ORDER BY updated_at DESC, id DESC LIMIT 1');
+        if (!$st) return [];
+        $st->bind_param('ss', $titulo, $tipoExamen);
+        $st->execute();
+        $row = $st->get_result()->fetch_assoc();
+        $st->close();
+        $j = $row ? json_decode((string)$row['estructura_json'], true) : null;
+        return is_array($j['sections'] ?? null) ? $j['sections'] : [];
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/**
  * Disposiciones especiales de una sección en el PDF (opcionales, por plantilla):
  *  - `columnas` (2 a 4): las frases de la sección se reparten en columnas en lugar de una por renglón.
  *  - `disposicion` = 'texto_imagen': el texto a la izquierda y la imagen a la derecha (como el formato original del doctor).
  * Devuelve null si la sección no usa ninguna (se imprime como siempre), '' si no hay nada que imprimir, o el HTML del bloque.
  */
-function img_pdf_seccion_especial_html(array $section, array $contenido, ?mysqli $db = null): ?string {
+function img_pdf_seccion_especial_html(array $section, array $contenido, ?mysqli $db = null, string $tituloHtml = ''): ?string {
+    // El titulo viaja DENTRO de la tabla (primera fila): si el bloque no cabe en la hoja se pasa entero y el titulo no queda huerfano.
+    $filaTitulo = static fn(int $cols): string => $tituloHtml === '' ? '' : '<tr><td colspan="' . $cols . '" style="padding:0;">' . $tituloHtml . '</td></tr>';
     $campos = array_values((array)($section['campos'] ?? []));
     if (!$campos) return null;
     $disposicion = (string)($section['disposicion'] ?? '');
@@ -628,7 +700,7 @@ function img_pdf_seccion_especial_html(array $section, array $contenido, ?mysqli
                 $valor = trim((string)($c['valor_base'] ?? ''));
             }
             if ($valor !== '') {
-                $izq .= '<div class="content">' . nl2br(htmlspecialchars($valor, ENT_QUOTES, 'UTF-8')) . '</div>';
+                $izq .= '<div class="content">' . img_texto_rico_html($valor) . '</div>';
             }
         }
         $der = img_campos_html($imagen, $contenido[(string)($imagen['id'] ?? '')] ?? '', $db);
@@ -636,7 +708,7 @@ function img_pdf_seccion_especial_html(array $section, array $contenido, ?mysqli
         $celdaIzq = trim(strip_tags($izq)) === ''
             ? ''
             : '<div style="background:#f1f3f5;padding:8px 10px;border-radius:12px;font-size:9.5px;line-height:1.35;">' . $izq . '</div>';
-        return '<table style="width:100%;border-collapse:collapse;margin:3px 0 6px 0;"><tr>'
+        return '<table style="width:100%;border-collapse:collapse;margin:3px 0 6px 0;page-break-inside:avoid;">' . $filaTitulo(2) . '<tr>'
             . '<td style="width:56%;vertical-align:top;padding-right:8px;">' . $celdaIzq . '</td>'
             . '<td style="width:44%;vertical-align:top;text-align:center;">' . $der . '</td>'
             . '</tr></table>';
@@ -651,7 +723,7 @@ function img_pdf_seccion_especial_html(array $section, array $contenido, ?mysqli
         }
         if (!$celdas) return '';
         $ancho = floor(100 / $columnas);
-        $html = '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;">';
+        $html = '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;page-break-inside:avoid;">' . $filaTitulo($columnas);
         foreach (array_chunk($celdas, $columnas) as $fila) {
             $html .= '<tr>';
             for ($i = 0; $i < $columnas; $i++) {

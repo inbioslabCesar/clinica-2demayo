@@ -363,7 +363,7 @@
             "type": "image",
             "width": "full",
             "asset_archivo": "assets/diagrama_primer_trimestre.png",
-            "ancho_mm": 75,
+            "ancho_mm": 56,
             "alineacion": "center",
             "leyenda": "",
             "marcas_editables": false

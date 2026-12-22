@@ -911,6 +911,10 @@ if (isset($plantilla['sections']) && is_array($plantilla['sections'])) {
 }
 
 if (!empty($plantillaSections)) {
+    $plantillaSections = img_pdf_aplicar_disposicion(
+        $plantillaSections,
+        img_pdf_secciones_vigentes($mysqli, trim((string)($informe['titulo'] ?? '')), strtolower(trim((string)($informe['tipo_examen'] ?? 'ecografia'))))
+    );
     foreach ($plantillaSections as $section) {
         $sectionId = (string)($section['id'] ?? '');
         $sectionNombre = (string)($section['nombre'] ?? $sectionId);
@@ -936,10 +940,10 @@ if (!empty($plantillaSections)) {
             $sectionBase = $section;
             $sectionContenidoBase = $sectionContenido;
             // Disposiciones especiales (columnas / texto + imagen): se imprimen como un bloque y no por renglones.
-            $bloqueEspecial = img_pdf_seccion_especial_html($section, $sectionContenidoBase, $mysqli);
+            $bloqueEspecial = img_pdf_seccion_especial_html($section, $sectionContenidoBase, $mysqli, $tituloHtml);
             if ($bloqueEspecial !== null) {
                 if ($bloqueEspecial !== '') {
-                    $html .= '<div style="page-break-inside:avoid;">' . $tituloHtml . $bloqueEspecial . '</div>';
+                    $html .= $bloqueEspecial;
                 }
                 continue;
             }
@@ -1164,7 +1168,7 @@ if (!empty($plantillaSections)) {
                                 $html .= '<div class="field-inline"><strong>' . htmlspecialchars((string)$item['label']) . ':</strong> ' . nl2br(htmlspecialchars((string)$item['text'])) . '</div>';
                             } else {
                                 $html .= '<span class="field-name">' . htmlspecialchars((string)$item['label']) . '</span>';
-                                $html .= '<div class="content">' . nl2br(htmlspecialchars((string)$item['text'])) . '</div>';
+                                $html .= '<div class="content">' . (strtolower((string)($item['type'] ?? '')) === 'textarea' ? img_texto_rico_html((string)$item['text']) : nl2br(htmlspecialchars((string)$item['text']))) . '</div>';
                             }
                             $html .= '</td>';
                         }
@@ -1226,7 +1230,7 @@ if (!empty($plantillaSections)) {
 
                         $html .= '<div class="field-row">';
                         $html .= '<span class="field-name">' . htmlspecialchars($fieldLabel) . '</span>';
-                        $html .= '<div class="content">' . nl2br(htmlspecialchars($fieldValueText)) . '</div>';
+                        $html .= '<div class="content">' . ($fieldType === 'textarea' ? img_texto_rico_html($fieldValueText) : nl2br(htmlspecialchars($fieldValueText))) . '</div>';
                         $html .= '</div>';
                     }
                 }

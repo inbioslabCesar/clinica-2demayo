@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { FiX, FiDownload, FiSave, FiLoader } from 'react-icons/fi';
 import Swal from 'sweetalert2';
 import { authFetch, resolveAppUrl } from '../../utils/apiClient';
+import { pegarConNegritas } from '../../utils/textoRico';
 import useUsuarioLogueado from '../../hooks/useUsuarioLogueado';
 import { asignarMedicoServicioFlujo, puedeAsignarMedicoServicio } from '../../utils/asignarMedicoServicio';
 
@@ -920,7 +921,13 @@ export default function ModalInformeImagenologia({
                                   e.target.value
                                 )
                               }
+                              onPaste={(e) =>
+                                pegarConNegritas(e, contenido[section.id]?.[campo.id] || '', (v) =>
+                                  handleFieldChange(section.id, campo.id, v)
+                                )
+                              }
                               placeholder={campo.placeholder || ''}
+                              title="Pegar desde Word conserva las negritas (se ven como **texto**). También puede escribir **texto** para ponerlo en negrita en el PDF."
                               className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-purple-500 outline-none"
                               rows={4}
                             />
