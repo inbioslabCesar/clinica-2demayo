@@ -92,7 +92,25 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -p "$SSH_PORT" "$SSH_HOST" >> ~/.ssh/known_hosts
+          # Un secreto con espacio o salto de linea al final rompe el puerto/host: se limpian.
+          SSH_PORT="$(printf '%s' "$SSH_PORT" | tr -d '[:space:]')"
+          SSH_HOST="$(printf '%s' "$SSH_HOST" | tr -d '[:space:]')"
+          # Hostinger a veces tarda en responder o limita conexiones nuevas: se reintenta con espera y se muestra el motivo real.
+          ok=0
+          for intento in 1 2 3 4 5 6; do
+            if ssh-keyscan -T 15 -p "$SSH_PORT" "$SSH_HOST" > /tmp/hostkeys.txt 2> /tmp/hostkeys.err && [ -s /tmp/hostkeys.txt ]; then
+              ok=1
+              break
+            fi
+            echo "ssh-keyscan intento $intento/6 sin respuesta. Detalle: $(tr '\n' ' ' < /tmp/hostkeys.err)"
+            sleep $((intento * 10))
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::No se pudo leer la llave del servidor SSH (host y puerto vienen de los secrets SSH_HOST y SSH_PORT del environment elegido)."
+            echo "Revise: 1) que SSH_HOST sea el host/IP que responde por SSH (un dominio detras de proxy no responde en el puerto SSH); 2) que SSH_PORT sea solo el numero; 3) que Hostinger no este bloqueando temporalmente la IP del runner (esperar unos minutos y reintentar)."
+            exit 1
+          fi
+          cat /tmp/hostkeys.txt >> ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
 
       - name: Instalar utilidades de sincronizacion
