@@ -4865,6 +4865,53 @@ prueba('ocupacional (BD): el detalle de la orden trae las conclusiones de la eva
 }, true);
 
 
+prueba('ocupacional (BD): el expediente devuelve los resultados finalizados de la orden con su formato', function () {
+    global $mysqli;
+    $col = $mysqli->query("SHOW COLUMNS FROM ocupacional_orden_detalle LIKE 'obligatorio'");
+    if (!$col || $col->num_rows === 0) {
+        return;
+    }
+    $E = 980051; $T = 980051; $TIPO = 980051; $P = 980051; $O = 980051;
+    $limpiar = function () use ($mysqli, $E, $T, $TIPO, $P, $O) {
+        $mysqli->query("DELETE FROM ocupacional_resultados_clinicos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_eventos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_detalle WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_ordenes WHERE id = $O");
+        $mysqli->query("DELETE FROM ocupacional_protocolos_empresa WHERE id = $P");
+        $mysqli->query("DELETE FROM ocupacional_tipos_evaluacion WHERE id = $TIPO");
+        $mysqli->query("DELETE FROM pacientes_ocupacionales WHERE id = $T");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE id = $E");
+    };
+    $limpiar();
+    try {
+        $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc) VALUES ($E, 'phptest expediente', '20980051001')");
+        $mysqli->query("INSERT INTO pacientes_ocupacionales (id, empresa_id, external_patient_id, documento_numero, fecha_ingreso, puesto_trabajo) VALUES ($T, $E, 980051, '98005101', CURDATE(), 'x')");
+        $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPX', 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, estado) VALUES ($O, 'PHPX-1', $E, $T, $P, $TIPO, CURDATE(), 'emitida')");
+        $mysqli->query("INSERT INTO ocupacional_orden_detalle (id, orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES (980051, $O, 1, 980051, 'EKG', 'Electrocardiograma', 10), (980052, $O, 1, 980052, 'RXT', 'Rayos X de torax', 10), (980053, $O, 1, 980053, 'AUDIO', 'Audiometria', 10)");
+        $r = ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => 980051, 'estado' => 'finalizado', 'datos_json' => ['ritmo' => 'SINUSAL', 'conclusion' => 'EKG normal', 'f_auricular' => '-']]));
+        verdadero(!empty($r['success']), json_encode($r));
+        $r = ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => 980052, 'estado' => 'finalizado', 'datos_json' => ['hallazgos' => 'Sin alteraciones', 'conclusion' => 'Normal']]));
+        verdadero(!empty($r['success']), json_encode($r));
+        // El tercero queda en borrador: no debe aparecer.
+        ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => 980053, 'estado' => 'borrador', 'datos_json' => ['impresion' => 'x']]));
+
+        $e = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=expediente&orden_id=$O");
+        verdadero(!empty($e['success']), json_encode($e));
+        $plantillas = array_column($e['data'], 'template_code');
+        sort($plantillas);
+        iguales(['ekg_basico', 'general_basico'], $plantillas);
+        $ekg = array_values(array_filter($e['data'], fn($x) => $x['template_code'] === 'ekg_basico'))[0];
+        iguales('SINUSAL', $ekg['datos']['ritmo'] ?? '');
+        $sin = ejecutarApi('api_ocupacional_resultados.php', 'GET', 'accion=expediente');
+        verdadero(empty($sin['success']), 'orden_id es obligatorio');
+    } finally {
+        $limpiar();
+    }
+}, true);
+
+
 if ($conBd) {
     ob_start();
     define('SKIP_PDO_INIT', true);

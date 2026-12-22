@@ -54,6 +54,8 @@ $claves = [
     // Certificado de retiro en el portal: por defecto SIN diagnosticos ni recomendaciones (datos clinicos).
     'portal_certificado_retiro_conclusiones' => ['0', fn($v) => in_array($v, ['0', '1'], true)],
     // Ciudad que se imprime en los documentos legales de apoyo.
+    // Consentimientos de VIH y hCG beta: solo las clinicas que hacen esas pruebas los activan.
+    'documentos_vih_hcg' => ['0', fn($v) => in_array($v, ['0', '1'], true)],
     'documentos_ciudad' => ['', fn($v) => mb_strlen($v, 'UTF-8') <= 60],
     'trabajadores_aislados' => ['0', fn($v) => in_array($v, ['0', '1'], true)],
 ];

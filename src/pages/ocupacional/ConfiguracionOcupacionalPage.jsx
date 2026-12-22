@@ -104,6 +104,10 @@ export default function ConfiguracionOcupacionalPage() {
         <label className="mb-4 block text-sm">Ciudad que se imprime junto a la fecha
           <input className="mt-1 w-full max-w-xs rounded border border-slate-300 px-2 py-1.5" maxLength={60} placeholder="Ej.: Pucallpa" value={cfg.documentos_ciudad ?? ""} onChange={(e) => setCfg((p) => ({ ...p, documentos_ciudad: e.target.value }))} />
         </label>
+        <label className="mb-4 flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={cfg.documentos_vih_hcg === "1"} onChange={(e) => setCfg((p) => ({ ...p, documentos_vih_hcg: e.target.checked ? "1" : "0" }))} />
+          <span>Ofrecer los consentimientos de VIH y hCG beta<br /><span className="text-xs text-slate-500">Actívelo solo si la clínica realiza esas pruebas.</span></span>
+        </label>
         <h2 className="text-base font-semibold text-slate-900">Trabajadores</h2>
         <p className="mb-3 text-xs text-slate-500">Dónde se guarda la identidad de los trabajadores.</p>
         <label className="flex items-start gap-2 text-sm">

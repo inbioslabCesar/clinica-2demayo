@@ -48,6 +48,7 @@ import {
   cerrarOrdenOcupacional,
   guardarAptitudOrdenOcupacional,
   observarOrdenOcupacional,
+  obtenerExpedienteResultadosOcupacional,
   subirDocumentoExamenExterno,
   urlDocumentoExamenExterno,
   resolverObservacionOrdenOcupacional,
@@ -743,6 +744,7 @@ export default function OrdenesOcupacionalesPage() {
   const [observarMotivo, setObservarMotivo] = useState("");
   const [resolverObs, setResolverObs] = useState({ resultado: "favorable", observacion: "" });
   const [savingObservada, setSavingObservada] = useState(false);
+  const [historiaCompletaId, setHistoriaCompletaId] = useState(0);
   const [certificandoId, setCertificandoId] = useState(0);
   const [interconsultas, setInterconsultas] = useState([]);
   const [interconsultasLoading, setInterconsultasLoading] = useState(false);
@@ -2034,12 +2036,15 @@ export default function OrdenesOcupacionalesPage() {
     }
   };
 
-  const onEmitirCertificado = async (ordenId) => {
-    setCertificandoId(Number(ordenId));
-    setError("");
-    setMessage("");
+  // Con `docBase` el certificado se AÑADE como una hoja más a ese PDF (historia clinica completa) en vez de descargarse solo.
+  const onEmitirCertificado = async (ordenId, { docBase = null, detBase = null } = {}) => {
+    if (!docBase) {
+      setCertificandoId(Number(ordenId));
+      setError("");
+      setMessage("");
+    }
     try {
-      const det = await obtenerDetalleOrdenOcupacional(ordenId);
+      const det = detBase || await obtenerDetalleOrdenOcupacional(ordenId);
       if (String(det.estado) === "anulada") {
         throw new Error("No se puede emitir certificado para una orden anulada");
       }
@@ -2052,7 +2057,7 @@ export default function OrdenesOcupacionalesPage() {
         fetchConfiguracionClinica(),
       ]);
       const jsPDF = jsPDFModule.default;
-      const doc = new jsPDF({ unit: "mm", format: "a4" });
+      const doc = docBase || new jsPDF({ unit: "mm", format: "a4" });
 
       const logoUrl = resolveAssetUrl(configuracionClinica?.logo_ocupacional_url || configuracionClinica?.logo_url || "");
       const logoSelloUrl = resolveAssetUrl(configuracionClinica?.logo_url || "");
@@ -2259,6 +2264,7 @@ export default function OrdenesOcupacionalesPage() {
       doc.setFontSize(6.5);
       doc.text("Segun referencia R.M. 312-2011", x + 1, y + 14);
 
+      if (docBase) return;
       const safeCode = String(det.codigo || `orden_${ordenId}`).replace(/[^A-Za-z0-9_-]/g, "_");
       doc.save(`${esRetiro ? "certificado_retiro" : "certificado_aptitud"}_${safeCode}.pdf`);
 
@@ -2274,9 +2280,51 @@ export default function OrdenesOcupacionalesPage() {
       await recargarListadoYResumen();
       setMessage(`Certificado emitido: ${safeCode}`);
     } catch (err) {
+      if (docBase) throw err;
       setError(err.message || "No se pudo emitir certificado");
     } finally {
-      setCertificandoId(0);
+      if (!docBase) setCertificandoId(0);
+    }
+  };
+
+  const onHistoriaCompleta = async (ordenId) => {
+    setError("");
+    setMessage("");
+    setHistoriaCompletaId(Number(ordenId));
+    try {
+      const [det, resultados, jsPDFModule, modulo, configuracionClinica] = await Promise.all([
+        obtenerDetalleOrdenOcupacional(ordenId),
+        obtenerExpedienteResultadosOcupacional(ordenId),
+        import("jspdf"),
+        import("../../utils/pdfHistoriaCompletaOcupacional"),
+        fetchConfiguracionClinica(),
+      ]);
+      if (String(det.estado) === "anulada") throw new Error("La orden esta anulada");
+      if (!resultados.length && !String(det.aptitud_final || "").trim()) throw new Error("La orden aun no tiene resultados finalizados ni aptitud");
+      const logoUrl = resolveAssetUrl(configuracionClinica?.logo_ocupacional_url || configuracionClinica?.logo_url || "");
+      const logoRaw = logoUrl ? await loadImageAsDataUrl(logoUrl).catch(() => "") : "";
+      const logoDataUrl = logoRaw ? await cropImageWhitespaceDataUrl(logoRaw).catch(() => logoRaw) : "";
+      const firmaRaw = String(det.medico_firma_snapshot || "").trim();
+      const firmaUrl = /^(data:|https?:\/\/|blob:|uploads\/|\/uploads\/)/i.test(firmaRaw) ? resolveAssetUrl(firmaRaw) : "";
+      const firmaCargada = firmaUrl ? await loadImageAsDataUrl(firmaUrl).catch(() => "") : "";
+      const firmaDataUrl = firmaCargada ? await cropImageWhitespaceDataUrl(firmaCargada).catch(() => firmaCargada) : "";
+      const doc = new jsPDFModule.default({ unit: "mm", format: "a4" });
+      const incluidas = await modulo.construirHistoriaCompleta(doc, {
+        orden: det,
+        resultados,
+        clinica: { nombre: String(configuracionClinica?.nombre_clinica || "").trim(), ciudad: String(det.documentos_ciudad || "").trim() },
+        logoDataUrl,
+        firmaDataUrl,
+        formatoImagen: inferDataUrlImageFormat,
+        dibujarCertificado: String(det.aptitud_final || "").trim() ? (d) => onEmitirCertificado(ordenId, { docBase: d, detBase: det }) : null,
+      });
+      const safeCode = String(det.codigo || `orden_${ordenId}`).replace(/[^A-Za-z0-9_-]/g, "_");
+      doc.save(`historia_clinica_completa_${safeCode}.pdf`);
+      setMessage(`Historia clinica completa generada (${incluidas.length} secciones): ${safeCode}`);
+    } catch (err) {
+      setError(err.message || "No se pudo generar la historia clinica completa");
+    } finally {
+      setHistoriaCompletaId(0);
     }
   };
 
@@ -2612,6 +2660,8 @@ export default function OrdenesOcupacionalesPage() {
         consentimiento: modulo.dibujarDeclaracionConsentimientoPdf,
         firma: modulo.dibujarAutorizacionFirmaPdf,
         exoneracion_rx: modulo.dibujarExoneracionRxPdf,
+        consentimiento_vih: modulo.dibujarConsentimientoVihPdf,
+        consentimiento_hcg: modulo.dibujarConsentimientoHcgPdf,
       }[clave];
       dibujar(doc, {
         orden: det,
@@ -3611,7 +3661,13 @@ export default function OrdenesOcupacionalesPage() {
                 disabled={!selectedOrder || selectedOrder.estado === "anulada" || pdfId === selectedOrder.id}
                 onClick={() => onDescargarPdf(selectedOrder.id)}
               />
-              {DOCUMENTOS_LEGALES.map((docLegal) => (
+              <ActionIconButton
+                icon={FiFileText}
+                label={historiaCompletaId === selectedOrder?.id ? "Generando historia clinica..." : "Historia clinica completa (PDF)"}
+                disabled={!selectedOrder || selectedOrder.estado === "anulada" || historiaCompletaId > 0}
+                onClick={() => onHistoriaCompleta(selectedOrder.id)}
+              />
+              {DOCUMENTOS_LEGALES.filter((docLegal) => !docLegal.opcional || resumen?.documentos_vih_hcg).map((docLegal) => (
                 <ActionIconButton
                   key={docLegal.clave}
                   icon={FiFileText}

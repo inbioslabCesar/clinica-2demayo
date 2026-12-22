@@ -1930,6 +1930,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         out_orden(200, [
             'success' => true,
             'data' => [
+                'documentos_vih_hcg' => config_valor_orden($mysqliOcup, 'documentos_vih_hcg', '0') === '1',
                 'total' => (int)($r['total'] ?? 0),
                 'monto_total' => number_format((float)($r['monto_total'] ?? 0), 2, '.', ''),
                 'emitida' => (int)($r['emitida'] ?? 0),
@@ -2485,6 +2486,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 // Conclusiones de la evaluacion medica (diagnosticos CIE-10 y recomendaciones): las usa el certificado de retiro.
                 // Ciudad que se imprime en los documentos legales (declaracion jurada, autorizacion, exoneracion de RX).
                 'documentos_ciudad' => config_valor_orden($mysqliOcup, 'documentos_ciudad', ''),
+                'documentos_vih_hcg' => config_valor_orden($mysqliOcup, 'documentos_vih_hcg', '0') === '1',
                 'conclusiones_evaluacion' => OcupacionalConclusiones::deOrden($mysqliOcup, $ordenId),
                 'regla_aptitud' => evaluar_regla_orden($mysqliOcup, $ordenId, orden_created_at_regla($mysqliOcup, $ordenId)),
                 'triaje' => $triajeResumen,

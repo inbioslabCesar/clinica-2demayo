@@ -376,6 +376,13 @@ export async function registrarAvisoVigenciaOcupacional({ ordenId, destino, mens
   return payload.data;
 }
 
+export async function obtenerExpedienteResultadosOcupacional(ordenId) {
+  const params = new URLSearchParams({ accion: "expediente", orden_id: String(Number(ordenId)) });
+  const response = await fetch(`${BASE_URL}api_ocupacional_resultados.php?${params.toString()}`);
+  const payload = await parseJsonOrThrow(response);
+  return payload.data || [];
+}
+
 export async function obtenerModoIdentidadTrabajadores() {
   const response = await fetch(`${BASE_URL}api_ocupacional_consultar_identidad.php?info=1`);
   const payload = await parseJsonOrThrow(response);
