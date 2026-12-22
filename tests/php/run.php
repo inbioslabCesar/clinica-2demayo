@@ -4554,6 +4554,18 @@ prueba('imagenologia: el texto largo imprime en negrita lo marcado con ** (pegad
     verdadero(strpos(img_texto_rico_html("Cabeza: <img src=x onerror=1>\nCuello: ok"), '<img') === false);
 });
 
+prueba('imagenologia: la fecha probable de parto calculada se conserva al normalizar y solo vale en campos Fecha', function () {
+    $norm = img_normalize_secciones([['id' => 's', 'nombre' => 'S', 'campos' => [
+        ['id' => 'fur', 'type' => 'date', 'label' => 'FUR'],
+        ['id' => 'fpp', 'type' => 'date', 'label' => 'FPP', 'computed' => ['tipo' => 'fecha_probable_parto', 'fur' => 's.fur']],
+        ['id' => 'x', 'type' => 'text', 'label' => 'X', 'computed' => ['tipo' => 'fecha_probable_parto', 'fur' => 's.fur']],
+        ['id' => 'y', 'type' => 'date', 'label' => 'Y', 'computed' => ['tipo' => 'fecha_probable_parto', 'fur' => 'sin referencia']],
+    ]]]);
+    iguales(['tipo' => 'fecha_probable_parto', 'fur' => 's.fur'], $norm[0]['campos'][1]['computed'] ?? null);
+    verdadero(!array_key_exists('computed', $norm[0]['campos'][2]), 'en un campo de texto no aplica');
+    verdadero(!array_key_exists('computed', $norm[0]['campos'][3]), 'una referencia invalida se descarta');
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));

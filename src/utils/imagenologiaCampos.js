@@ -348,6 +348,15 @@ export function calcularEdadGestacional(furIso, alIso) {
   return `${sem} semanas ${d} días`;
 }
 
+/** Fecha probable de parto = FUR + 280 días (40 semanas), en formato ISO; '' si la FUR no es una fecha válida (p. ej. «No recuerda»). */
+export function calcularFechaProbableParto(furIso) {
+  const fur = parseIso(furIso);
+  if (fur == null) return '';
+  const d = new Date(fur + 280 * 86400000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
+}
+
 export function hoyIso(ahora = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `${ahora.getFullYear()}-${p(ahora.getMonth() + 1)}-${p(ahora.getDate())}`;
@@ -377,13 +386,17 @@ export function aplicarCalculos(secciones, contenido, auto = {}, ahora = new Dat
 
   (secciones || []).forEach((sec) => {
     (sec.campos || []).forEach((campo) => {
+      const leer = (ref) => {
+        if (ref === 'hoy') return hoyIso(ahora);
+        const [s, c] = String(ref || '').split('.');
+        return cont?.[s]?.[c];
+      };
+      // Fecha probable de parto: FUR + 280 días (no pisa lo que el médico escribió)
+      if (campo.computed?.tipo === 'fecha_probable_parto') {
+        escribir(sec.id, campo.id, calcularFechaProbableParto(leer(campo.computed.fur)), `${sec.id}.${campo.id}`);
+      }
       // Edad gestacional (campo simple con computed)
       if (campo.computed?.tipo === 'edad_gestacional') {
-        const leer = (ref) => {
-          if (ref === 'hoy') return hoyIso(ahora);
-          const [s, c] = String(ref || '').split('.');
-          return cont?.[s]?.[c];
-        };
         const eg = calcularEdadGestacional(leer(campo.computed.fur), leer(campo.computed.al || 'hoy'));
         escribir(sec.id, campo.id, eg, `${sec.id}.${campo.id}`);
       }

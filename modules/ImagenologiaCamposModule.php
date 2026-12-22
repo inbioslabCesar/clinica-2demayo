@@ -240,6 +240,13 @@ function img_campos_config_tipo(array $c, string $tipo): array {
         $extra['imprimir_sin_marcas'] = array_key_exists('imprimir_sin_marcas', $c) ? (bool)$c['imprimir_sin_marcas'] : true;
     }
     $comp = $c['computed'] ?? null;
+    // Fecha probable de parto: se calcula sola (FUR + 280 dias) en un campo de tipo Fecha.
+    if (is_array($comp) && ($comp['tipo'] ?? '') === 'fecha_probable_parto' && $tipo === 'date') {
+        $furFpp = trim((string)($comp['fur'] ?? ''));
+        if (preg_match('/^[a-z0-9_]+\.[a-z0-9_]+$/', $furFpp)) {
+            $extra['computed'] = ['tipo' => 'fecha_probable_parto', 'fur' => $furFpp];
+        }
+    }
     if (is_array($comp) && ($comp['tipo'] ?? '') === 'edad_gestacional' && in_array($tipo, ['text', 'number'], true)) {
         $ref = function ($v): string {
             $v = trim((string)$v);
