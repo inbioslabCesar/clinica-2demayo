@@ -47,6 +47,8 @@ import {
   anularOrdenOcupacional,
   cerrarOrdenOcupacional,
   guardarAptitudOrdenOcupacional,
+  observarOrdenOcupacional,
+  resolverObservacionOrdenOcupacional,
   registrarEmisionCertificadoOrdenOcupacional,
   registrarOrdenOcupacional,
 } from "../../api/ocupacionalApi";
@@ -59,6 +61,14 @@ const APTITUD_LABELS = {
   APTO_CON_RESTRICCIONES: "Apto con restricciones",
   NO_APTO: "No apto",
 };
+
+const ESTADOS_EXAMEN_EXTERNOS = [
+  { value: "referido", label: "referido (se hara fuera)" },
+  { value: "convalidado", label: "convalidado (trae resultado)" },
+  { value: "exonerado", label: "exonerado (con motivo)" },
+  { value: "no_aplica", label: "no aplica (con motivo)" },
+];
+const ESTADOS_EXAMEN_FINALES_UI = ["realizado", "convalidado", "exonerado", "no_aplica"];
 
 const LEGACY_APTITUD_OPTIONS = [
   "APTO",
@@ -724,6 +734,10 @@ export default function OrdenesOcupacionalesPage() {
     certificadoFechaEmision: "",
   });
   const [savingAptitud, setSavingAptitud] = useState(false);
+  const [motivoPendientes, setMotivoPendientes] = useState("");
+  const [observarMotivo, setObservarMotivo] = useState("");
+  const [resolverObs, setResolverObs] = useState({ resultado: "favorable", observacion: "" });
+  const [savingObservada, setSavingObservada] = useState(false);
   const [certificandoId, setCertificandoId] = useState(0);
   const [interconsultas, setInterconsultas] = useState([]);
   const [interconsultasLoading, setInterconsultasLoading] = useState(false);
@@ -1922,6 +1936,11 @@ export default function OrdenesOcupacionalesPage() {
       setDetalleModalError("Ingrese una fecha de emision valida o deje el campo vacio");
       return;
     }
+    const reglaActual = detalleModalData.regla_aptitud;
+    if (reglaActual?.requiere_motivo && String(motivoPendientes || "").trim().length < 10) {
+      setDetalleModalError("Hay examenes obligatorios sin resolver: escriba el motivo (minimo 10 caracteres) para continuar");
+      return;
+    }
     setSavingAptitud(true);
     setDetalleModalError("");
     setError("");
@@ -1935,7 +1954,9 @@ export default function OrdenesOcupacionalesPage() {
         medicoResponsableId: aptitudForm.medicoId,
         certificadoFechaEvaluacion: aptitudForm.certificadoFechaEvaluacion,
         certificadoFechaEmision: aptitudForm.certificadoFechaEmision,
+        motivoPendientes,
       });
+      setMotivoPendientes("");
       await recargarDetalleModal(detalleModalData.id);
       await recargarListadoYResumen();
       setMessage(
@@ -1947,6 +1968,48 @@ export default function OrdenesOcupacionalesPage() {
       setDetalleModalError(err.message || "No se pudo guardar aptitud final");
     } finally {
       setSavingAptitud(false);
+    }
+  };
+
+  const onObservarOrden = async () => {
+    if (!detalleModalData?.id) return;
+    if (String(observarMotivo || "").trim().length < 10) {
+      setDetalleModalError("Escriba el motivo de la observacion (minimo 10 caracteres)");
+      return;
+    }
+    setSavingObservada(true);
+    setDetalleModalError("");
+    try {
+      await observarOrdenOcupacional({ id: detalleModalData.id, motivo: observarMotivo });
+      setObservarMotivo("");
+      await recargarDetalleModal(detalleModalData.id);
+      await recargarListadoYResumen();
+      setMessage("Orden marcada como observada");
+    } catch (err) {
+      setDetalleModalError(err.message || "No se pudo observar la orden");
+    } finally {
+      setSavingObservada(false);
+    }
+  };
+
+  const onResolverObservacion = async () => {
+    if (!detalleModalData?.id) return;
+    if (!String(resolverObs.observacion || "").trim()) {
+      setDetalleModalError("Escriba la observacion con la que se resuelve");
+      return;
+    }
+    setSavingObservada(true);
+    setDetalleModalError("");
+    try {
+      await resolverObservacionOrdenOcupacional({ id: detalleModalData.id, resultado: resolverObs.resultado, observacion: resolverObs.observacion });
+      setResolverObs({ resultado: "favorable", observacion: "" });
+      await recargarDetalleModal(detalleModalData.id);
+      await recargarListadoYResumen();
+      setMessage("Observacion resuelta");
+    } catch (err) {
+      setDetalleModalError(err.message || "No se pudo resolver la observacion");
+    } finally {
+      setSavingObservada(false);
     }
   };
 
@@ -2267,6 +2330,18 @@ export default function OrdenesOcupacionalesPage() {
       setDetalleModalError("Ingrese el motivo para marcar el examen como observado");
       return;
     }
+    if (["referido", "convalidado"].includes(form.estado) && !String(form.centro || "").trim()) {
+      setDetalleModalError("Indique el centro donde se realiza o se realizo el examen");
+      return;
+    }
+    if (form.estado === "convalidado" && !isIsoDateString(form.fechaEvento)) {
+      setDetalleModalError("Indique la fecha del examen convalidado");
+      return;
+    }
+    if (["exonerado", "no_aplica"].includes(form.estado) && String(form.observacion || "").trim().length < 10) {
+      setDetalleModalError("Escriba el motivo (minimo 10 caracteres) para exonerar o marcar como no aplica");
+      return;
+    }
 
     setSavingDetalleId(Number(itemId));
     setDetalleModalError("");
@@ -2277,6 +2352,12 @@ export default function OrdenesOcupacionalesPage() {
         detalleId: itemId,
         estadoEjecucion: form.estado,
         observacionEjecucion: form.observacion,
+        datosEstado: {
+          centro: form.centro,
+          motivo: form.observacion,
+          fechaEvento: form.fechaEvento,
+          fechaLimite: form.fechaLimite,
+        },
       });
       await recargarDetalleModal(detalleModalData.id);
       await recargarListadoYResumen();
@@ -3354,6 +3435,7 @@ export default function OrdenesOcupacionalesPage() {
             <option value="emitida">emitida</option>
             <option value="en_proceso">en_proceso</option>
             <option value="completada">completada</option>
+            <option value="observada">observada</option>
             <option value="cerrada">cerrada</option>
             <option value="anulada">anulada</option>
           </select>
@@ -3416,6 +3498,7 @@ export default function OrdenesOcupacionalesPage() {
           <div className="rounded border border-emerald-200 bg-emerald-50 p-2 text-xs">Emitida: <strong>{resumen?.emitida || 0}</strong></div>
           <div className="rounded border border-amber-200 bg-amber-50 p-2 text-xs">En proceso: <strong>{resumen?.en_proceso || 0}</strong></div>
           <div className="rounded border border-blue-200 bg-blue-50 p-2 text-xs">Completada: <strong>{resumen?.completada || 0}</strong></div>
+          <div className="rounded border border-rose-200 bg-rose-50 p-2 text-xs">Observada: <strong>{resumen?.observada || 0}</strong></div>
           <div className="rounded border border-slate-300 bg-slate-100 p-2 text-xs">Cerrada: <strong>{resumen?.cerrada || 0}</strong></div>
           <div className="rounded border border-red-200 bg-red-50 p-2 text-xs">Anulada: <strong>{resumen?.anulada || 0}</strong></div>
           <div className="rounded border border-cyan-200 bg-cyan-50 p-2 text-xs">Monto total: <strong>S/ {resumen?.monto_total || "0.00"}</strong></div>
@@ -3689,7 +3772,10 @@ export default function OrdenesOcupacionalesPage() {
                           {(detalleModalData.items || []).map((it) => (
                             <tr key={it.id} className="border-b last:border-0 align-top">
                               <td className="py-2 pr-3">{it.examen_codigo}</td>
-                              <td className="py-2 pr-3">{it.examen_descripcion}</td>
+                              <td className="py-2 pr-3">
+                                {it.examen_descripcion}
+                                {it.obligatorio === false ? <span className="ml-1 rounded bg-slate-100 px-1 text-[10px] text-slate-600">opcional</span> : null}
+                              </td>
                               <td className="py-2 pr-3">
                                 <select
                                   className="rounded border border-slate-300 px-2 py-1 text-xs"
@@ -3707,6 +3793,9 @@ export default function OrdenesOcupacionalesPage() {
                                   <option value="en_proceso">en_proceso</option>
                                   <option value="realizado" disabled>realizado (desde formato)</option>
                                   <option value="observado">observado</option>
+                                  {ESTADOS_EXAMEN_EXTERNOS.map((op) => (
+                                    <option key={op.value} value={op.value}>{op.label}</option>
+                                  ))}
                                 </select>
                               </td>
                               <td className="py-2 pr-3">
@@ -3720,9 +3809,27 @@ export default function OrdenesOcupacionalesPage() {
                                       observacion: e.target.value,
                                     },
                                   }))}
-                                  placeholder="Observacion"
+                                  placeholder={["exonerado", "no_aplica"].includes(detalleForms[it.id]?.estado) ? "Motivo (obligatorio)" : "Observacion"}
                                   disabled={detalleModalData.estado === "anulada" || detalleModalData.estado === "cerrada" || it.estado_ejecucion === "realizado"}
                                 />
+                                {["referido", "convalidado"].includes(detalleForms[it.id]?.estado) ? (
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    <input
+                                      className="w-40 rounded border border-slate-300 px-2 py-1 text-xs"
+                                      value={detalleForms[it.id]?.centro || ""}
+                                      onChange={(e) => setDetalleForms((prev) => ({ ...prev, [it.id]: { ...(prev[it.id] || {}), centro: e.target.value } }))}
+                                      placeholder="Centro / laboratorio"
+                                    />
+                                    <label className="text-[11px] text-slate-500">{detalleForms[it.id]?.estado === "convalidado" ? "Fecha del examen" : "Realizar hasta"}
+                                      <input
+                                        type="date"
+                                        className="ml-1 rounded border border-slate-300 px-1 py-1 text-xs"
+                                        value={(detalleForms[it.id]?.estado === "convalidado" ? detalleForms[it.id]?.fechaEvento : detalleForms[it.id]?.fechaLimite) || ""}
+                                        onChange={(e) => setDetalleForms((prev) => ({ ...prev, [it.id]: { ...(prev[it.id] || {}), [prev[it.id]?.estado === "convalidado" ? "fechaEvento" : "fechaLimite"]: e.target.value } }))}
+                                      />
+                                    </label>
+                                  </div>
+                                ) : null}
                               </td>
                               <td className="py-2 pr-3 text-xs text-slate-600">{it.fecha_ejecucion || "-"}</td>
                               <td className="py-2 pr-3">
@@ -3962,6 +4069,46 @@ export default function OrdenesOcupacionalesPage() {
                       Aptitud bloqueada: la orden se encuentra anulada.
                     </p>
                   )}
+                  {detalleModalData.regla_aptitud && detalleModalData.regla_aptitud.modo !== "libre" ? (
+                    <div className={`mb-3 rounded border px-2 py-1.5 text-xs ${detalleModalData.regla_aptitud.cumple ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-300 bg-amber-50 text-amber-900"}`}>
+                      <p className="font-semibold">
+                        Examenes obligatorios resueltos: {detalleModalData.regla_aptitud.finales} de {detalleModalData.regla_aptitud.total_obligatorios}
+                        {detalleModalData.regla_aptitud.modo === "estricta" ? " (modo estricto: no se puede dar aptitud con pendientes)" : ""}
+                      </p>
+                      {(detalleModalData.regla_aptitud.pendientes || []).length > 0 ? (
+                        <ul className="mt-1 list-disc pl-4">
+                          {detalleModalData.regla_aptitud.pendientes.map((pe) => (
+                            <li key={pe.id}>{pe.descripcion} <span className="text-slate-500">({pe.estado})</span></li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {detalleModalData.regla_aptitud.requiere_motivo ? (
+                        <div className="mt-2">
+                          <label htmlFor="motivo-pendientes" className="mb-1 block">Motivo para dar la aptitud con examenes pendientes</label>
+                          <textarea
+                            id="motivo-pendientes"
+                            className="w-full rounded border border-amber-300 px-2 py-1 text-xs"
+                            rows={2}
+                            value={motivoPendientes}
+                            onChange={(e) => setMotivoPendientes(e.target.value)}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {detalleModalData.estado === "observada" ? (
+                    <div className="mb-3 rounded border border-rose-300 bg-rose-50 px-2 py-2 text-xs text-rose-900">
+                      <p className="font-semibold">Orden OBSERVADA: no se puede dar aptitud ni certificado hasta resolver la observacion.</p>
+                      <div className="mt-2 flex flex-wrap items-end gap-2">
+                        <select className="rounded border border-rose-300 px-2 py-1" value={resolverObs.resultado} onChange={(e) => setResolverObs((prev) => ({ ...prev, resultado: e.target.value }))}>
+                          <option value="favorable">Resuelta: favorable</option>
+                          <option value="no_favorable">Resuelta: no favorable</option>
+                        </select>
+                        <input className="min-w-64 flex-1 rounded border border-rose-300 px-2 py-1" placeholder="Observacion de la resolucion" value={resolverObs.observacion} onChange={(e) => setResolverObs((prev) => ({ ...prev, observacion: e.target.value }))} />
+                        <button type="button" className="rounded border border-rose-400 px-2 py-1 hover:bg-rose-100 disabled:opacity-50" onClick={onResolverObservacion} disabled={savingObservada}>Resolver observacion</button>
+                      </div>
+                    </div>
+                  ) : null}
                   <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                     <div>
                       <label htmlFor="aptitud-final-orden" className="mb-1 block text-xs text-slate-600">Aptitud final</label>
@@ -4027,6 +4174,7 @@ export default function OrdenesOcupacionalesPage() {
                       onClick={onGuardarAptitud}
                       disabled={
                         !aptitudEditable
+                        || detalleModalData.estado === "observada"
                         || savingAptitud
                         || !aptitudForm.aptitud
                       }
@@ -4041,6 +4189,12 @@ export default function OrdenesOcupacionalesPage() {
                     >
                       {certificandoId === detalleModalData.id ? "Emitiendo..." : "Emitir certificado"}
                     </button>
+                    {aptitudEditable && ["emitida", "en_proceso", "completada"].includes(String(detalleModalData.estado)) ? (
+                      <span className="flex flex-wrap items-center gap-1">
+                        <input className="w-64 rounded border border-rose-300 px-2 py-1 text-xs" placeholder="Motivo para marcar como OBSERVADA" value={observarMotivo} onChange={(e) => setObservarMotivo(e.target.value)} />
+                        <button type="button" className="rounded border border-rose-300 px-2 py-1 text-xs text-rose-700 hover:bg-rose-50 disabled:opacity-50" onClick={onObservarOrden} disabled={savingObservada}>Marcar observada</button>
+                      </span>
+                    ) : null}
                   </div>
                 </div>
 

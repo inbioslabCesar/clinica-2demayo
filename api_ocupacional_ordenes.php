@@ -705,6 +705,19 @@ function evaluar_regla_orden($conn, $ordenId, $ordenCreatedAt)
     );
 }
 
+function orden_created_at_regla($conn, $ordenId)
+{
+    $stmt = $conn->prepare('SELECT created_at FROM ocupacional_ordenes WHERE id = ? LIMIT 1');
+    if (!$stmt) {
+        return '';
+    }
+    $stmt->bind_param('i', $ordenId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return (string)($row['created_at'] ?? '');
+}
+
 /** ¿La BD ya admite el estado «observada» en la orden? (enum ampliado por la migración). */
 function orden_admite_estado_observada($conn)
 {
@@ -1899,6 +1912,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     SUM(CASE WHEN o.estado = "en_proceso" THEN 1 ELSE 0 END) AS en_proceso,
                     SUM(CASE WHEN o.estado = "completada" THEN 1 ELSE 0 END) AS completada,
                     SUM(CASE WHEN o.estado = "cerrada" THEN 1 ELSE 0 END) AS cerrada,
+                    SUM(CASE WHEN o.estado = "observada" THEN 1 ELSE 0 END) AS observada,
                     SUM(CASE WHEN o.estado = "anulada" THEN 1 ELSE 0 END) AS anulada
                 FROM ocupacional_ordenes o
                 INNER JOIN pacientes_ocupacionales t ON t.id = o.trabajador_id
@@ -1921,6 +1935,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'emitida' => (int)($r['emitida'] ?? 0),
                 'en_proceso' => (int)($r['en_proceso'] ?? 0),
                 'completada' => (int)($r['completada'] ?? 0),
+                'observada' => (int)($r['observada'] ?? 0),
                 'cerrada' => (int)($r['cerrada'] ?? 0),
                 'anulada' => (int)($r['anulada'] ?? 0),
             ],
@@ -2235,6 +2250,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                                                                                         d.estado_ejecucion,
                                                                                         d.observacion_ejecucion,
                                                                                         d.fecha_ejecucion,
+                                                                                        ' . (column_exists_orden($mysqliOcup, 'ocupacional_orden_detalle', 'obligatorio') ? 'd.obligatorio' : '1') . ' AS obligatorio,
                                                                                         EXISTS (
                                                                                                 SELECT 1
                                                                                                 FROM ocupacional_resultados_clinicos rc
@@ -2270,6 +2286,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'observacion_ejecucion' => (string)($d['observacion_ejecucion'] ?? ''),
                 'fecha_ejecucion' => (string)($d['fecha_ejecucion'] ?? ''),
                 'resultado_finalizado' => (int)($d['resultado_finalizado'] ?? 0) === 1,
+                'obligatorio' => (int)($d['obligatorio'] ?? 1) === 1,
             ];
         }
         $stmtDet->close();
@@ -2444,6 +2461,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'total_items' => $totalItems,
                 'total_completados' => $totalCompletados,
                 'items' => $detalles,
+                'regla_aptitud' => evaluar_regla_orden($mysqliOcup, $ordenId, orden_created_at_regla($mysqliOcup, $ordenId)),
                 'triaje' => $triajeResumen,
                 'eventos' => $eventos,
             ],
