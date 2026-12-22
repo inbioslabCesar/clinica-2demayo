@@ -45,6 +45,7 @@ require_once $root . '/modules/PaqueteComercialModule.php';
 require_once $root . '/modules/ImagenologiaCamposModule.php';
 require_once $root . '/modules/ImagenologiaAssetsModule.php';
 require_once $root . '/modules/ImagenologiaEncabezadoModule.php';
+require_once $root . '/modules/OcupacionalReglaAptitud.php';
 
 function licFila(array $extra = []): array {
     return $extra + ['activa' => 1, 'proximo_vencimiento' => '2026-12-31', 'dias_aviso' => 10, 'dias_gracia' => 5, 'prorroga_hasta' => null];
@@ -4370,6 +4371,64 @@ prueba('plantillas Dorcas (BD): el cargador crea las plantillas una sola vez y n
         $mysqli->query("DELETE FROM imagenologia_plantillas WHERE tipo_examen = 'ecografia' AND nombre IN ('" . implode("','", array_map([$mysqli, 'real_escape_string'], $nombres)) . "')");
     }
 }, true);
+
+
+
+prueba('ocupacional: la regla de aptitud distingue libre / aviso / estricta según los exámenes obligatorios pendientes', function () {
+    $ex = [
+        ['id' => 1, 'examen_descripcion' => 'Evaluación médica', 'estado_ejecucion' => 'realizado', 'obligatorio' => 1, 'resultado_finalizado' => 1],
+        ['id' => 2, 'examen_descripcion' => 'Rayos X', 'estado_ejecucion' => 'pendiente', 'obligatorio' => 1],
+        ['id' => 3, 'examen_descripcion' => 'Audiometría', 'estado_ejecucion' => 'convalidado', 'obligatorio' => 1],
+        ['id' => 4, 'examen_descripcion' => 'Opcional', 'estado_ejecucion' => 'pendiente', 'obligatorio' => 0],
+    ];
+    $aviso = OcupacionalReglaAptitud::evaluar($ex, 'aviso');
+    iguales(3, $aviso['total_obligatorios']);
+    iguales(2, $aviso['finales']);
+    iguales([2], array_column($aviso['pendientes'], 'id'), 'un examen opcional pendiente no cuenta');
+    verdadero($aviso['requiere_motivo'] && !$aviso['bloquea'] && !$aviso['cumple']);
+    $estricta = OcupacionalReglaAptitud::evaluar($ex, 'estricta');
+    verdadero($estricta['bloquea'] && !$estricta['requiere_motivo']);
+    $libre = OcupacionalReglaAptitud::evaluar($ex, 'libre');
+    verdadero(!$libre['bloquea'] && !$libre['requiere_motivo'], 'libre = comportamiento anterior');
+    iguales(1, count($libre['pendientes']), 'libre igual informa los pendientes');
+    $completo = OcupacionalReglaAptitud::evaluar([['id' => 1, 'estado_ejecucion' => 'exonerado', 'obligatorio' => 1]], 'estricta');
+    verdadero($completo['cumple'] && !$completo['bloquea']);
+    iguales('aviso', OcupacionalReglaAptitud::normalizarModo('raro', 'aviso'));
+    iguales('libre', OcupacionalReglaAptitud::normalizarModo(null));
+});
+
+prueba('ocupacional: un examen «realizado» solo cuenta como resuelto si su resultado está finalizado; sin dato de obligatoriedad es obligatorio', function () {
+    verdadero(!OcupacionalReglaAptitud::esFinal(['estado_ejecucion' => 'realizado', 'resultado_finalizado' => 0]), 'resultado sin finalizar');
+    verdadero(OcupacionalReglaAptitud::esFinal(['estado_ejecucion' => 'realizado', 'resultado_finalizado' => 1]));
+    verdadero(OcupacionalReglaAptitud::esFinal(['estado_ejecucion' => 'realizado']), 'sin formato clínico no se descarta');
+    foreach (['pendiente', 'en_proceso', 'observado', 'referido'] as $e) verdadero(!OcupacionalReglaAptitud::esFinal(['estado_ejecucion' => $e]), $e . ' no es final');
+    foreach (['convalidado', 'exonerado', 'no_aplica'] as $e) verdadero(OcupacionalReglaAptitud::esFinal(['estado_ejecucion' => $e]), $e . ' es final');
+    verdadero(OcupacionalReglaAptitud::esObligatorio(['id' => 1]), 'instalaciones sin la columna: obligatorio como siempre');
+    verdadero(!OcupacionalReglaAptitud::esObligatorio(['obligatorio' => 0]));
+});
+
+prueba('ocupacional: el estado sugerido de la orden usa los exámenes obligatorios y los estados nuevos', function () {
+    iguales('emitida', OcupacionalReglaAptitud::estadoOrdenSugerido([]));
+    iguales('emitida', OcupacionalReglaAptitud::estadoOrdenSugerido([['estado_ejecucion' => 'pendiente'], ['estado_ejecucion' => 'pendiente']]));
+    iguales('en_proceso', OcupacionalReglaAptitud::estadoOrdenSugerido([['estado_ejecucion' => 'referido'], ['estado_ejecucion' => 'pendiente']]));
+    iguales('completada', OcupacionalReglaAptitud::estadoOrdenSugerido([['estado_ejecucion' => 'convalidado'], ['estado_ejecucion' => 'exonerado']]));
+    iguales('completada', OcupacionalReglaAptitud::estadoOrdenSugerido([['estado_ejecucion' => 'realizado', 'resultado_finalizado' => 1], ['estado_ejecucion' => 'pendiente', 'obligatorio' => 0]]), 'el opcional pendiente no impide completar');
+    iguales('en_proceso', OcupacionalReglaAptitud::estadoOrdenSugerido([['estado_ejecucion' => 'realizado', 'resultado_finalizado' => 0]]), 'resultado sin finalizar');
+    iguales('emitida', OcupacionalReglaAptitud::estadoOrdenSugerido([['estado_ejecucion' => 'pendiente', 'obligatorio' => 0]]), 'si ninguno es obligatorio se exige todo');
+});
+
+prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
+    verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
+    iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));
+    verdadero(OcupacionalReglaAptitud::validarDatosEstado('convalidado', ['centro' => 'Clínica X']) !== '', 'falta la fecha');
+    verdadero(OcupacionalReglaAptitud::validarDatosEstado('convalidado', ['centro' => 'Clínica X', 'fecha_evento' => '21/12/2026']) !== '', 'fecha con formato inválido');
+    iguales('', OcupacionalReglaAptitud::validarDatosEstado('convalidado', ['centro' => 'Clínica X', 'fecha_evento' => '2026-12-21']));
+    verdadero(OcupacionalReglaAptitud::validarDatosEstado('exonerado', ['motivo' => 'corto']) !== '');
+    iguales('', OcupacionalReglaAptitud::validarDatosEstado('exonerado', ['motivo' => 'Gestante: contraindicación de rayos X']));
+    verdadero(OcupacionalReglaAptitud::validarDatosEstado('no_aplica', ['motivo' => '']) !== '');
+    verdadero(OcupacionalReglaAptitud::validarDatosEstado('observado', []) !== '');
+    iguales('', OcupacionalReglaAptitud::validarDatosEstado('en_proceso', []));
+});
 
 
 if ($conBd) {

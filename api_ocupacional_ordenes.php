@@ -11,6 +11,7 @@ require_once __DIR__ . '/db_ocupacional.php';
 require_once __DIR__ . '/modules/OcupacionalSesion.php';
 require_once __DIR__ . '/modules/OcupacionalEsquema.php';
 require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
+require_once __DIR__ . '/modules/OcupacionalReglaAptitud.php';
 api_liberar_sesion_lectura();
 
 function out_orden($code, $payload)
@@ -302,6 +303,7 @@ function require_ocup_permiso_any_orden($permisosValidos, $fallback = 'registrar
             'ejecutar_ordenes_ocupacional',
             'cerrar_ordenes_ocupacional',
             'emitir_certificados_ocupacional',
+            'autorizar_exoneraciones_ocupacional',
         ];
         foreach ($lista as $perm) {
             $p = trim((string)$perm);
@@ -460,10 +462,13 @@ function normalize_aptitud_enum_orden($value)
         return 'NO_APTO';
     }
 
+    // «Observado» (y «no concluido» / «en proceso») NO son un dictamen: no se guardan como NO_APTO.
+    // Para observar una orden se usa la acción `observar_orden`.
+    if (in_array($normalized, ['OBSERVADO', 'NO CONCLUIDO', 'EN PROCESO'], true)) {
+        return '';
+    }
+
     if (in_array($normalized, [
-        'OBSERVADO',
-        'NO CONCLUIDO',
-        'EN PROCESO',
         'COVID POSITIVO',
         'COVID ANTIGENA POSITIVO',
         'EXAMEN COMPLEMENTARIO HCG BETA POSITIVO',
@@ -628,6 +633,126 @@ function parse_estado_clinico_items_orden($raw)
     }
 
     return $items;
+}
+
+
+// ─── Regla de aptitud (iteración 1) ───────────────────────────────────────────
+// Se activa solo si la migración sql/2026-12-23 ya está aplicada (tabla de reglas + columna obligatorio); si no, el
+// comportamiento es el de siempre (modo «libre»). Detección vía OcupacionalCacheEsquema.
+
+function regla_aptitud_disponible_orden($conn)
+{
+    return table_exists_orden($conn, 'ocupacional_configuracion')
+        && column_exists_orden($conn, 'ocupacional_orden_detalle', 'obligatorio');
+}
+
+function config_valor_orden($conn, $clave, $defecto = '')
+{
+    if (!table_exists_orden($conn, 'ocupacional_configuracion')) {
+        return $defecto;
+    }
+    $stmt = $conn->prepare('SELECT valor FROM ocupacional_configuracion WHERE clave = ? LIMIT 1');
+    if (!$stmt) {
+        return $defecto;
+    }
+    $stmt->bind_param('s', $clave);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row ? (string)$row['valor'] : $defecto;
+}
+
+/** Modo de la regla para una orden: «libre» si la migración no está, o si la orden es anterior a `regla_desde` (histórico). */
+function regla_modo_orden($conn, $ordenCreatedAt)
+{
+    if (!regla_aptitud_disponible_orden($conn)) {
+        return 'libre';
+    }
+    $modo = OcupacionalReglaAptitud::normalizarModo(config_valor_orden($conn, 'regla_aptitud', 'aviso'), 'aviso');
+    $desde = trim((string)config_valor_orden($conn, 'regla_desde', ''));
+    if ($desde !== '' && trim((string)$ordenCreatedAt) !== '' && strtotime((string)$ordenCreatedAt) < strtotime($desde)) {
+        return 'libre';
+    }
+    return $modo;
+}
+
+function cargar_detalles_regla_orden($conn, $ordenId)
+{
+    $colObligatorio = column_exists_orden($conn, 'ocupacional_orden_detalle', 'obligatorio') ? 'd.obligatorio' : '1';
+    $stmt = $conn->prepare('SELECT d.id, d.examen_descripcion, d.estado_ejecucion, ' . $colObligatorio . ' AS obligatorio,
+                                   (CASE WHEN d.estado_ejecucion = "realizado"
+                                         THEN (CASE WHEN EXISTS (SELECT 1 FROM ocupacional_resultados_clinicos rc
+                                                                 WHERE rc.orden_detalle_id = d.id AND rc.estado = "finalizado") THEN 1 ELSE 0 END)
+                                         ELSE NULL END) AS resultado_finalizado
+                            FROM ocupacional_orden_detalle d
+                            WHERE d.orden_id = ?
+                            ORDER BY d.id');
+    if (!$stmt) {
+        return [];
+    }
+    $stmt->bind_param('i', $ordenId);
+    $stmt->execute();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    return $rows ?: [];
+}
+
+function evaluar_regla_orden($conn, $ordenId, $ordenCreatedAt)
+{
+    return OcupacionalReglaAptitud::evaluar(
+        cargar_detalles_regla_orden($conn, $ordenId),
+        regla_modo_orden($conn, $ordenCreatedAt)
+    );
+}
+
+/** ¿La BD ya admite el estado «observada» en la orden? (enum ampliado por la migración). */
+function orden_admite_estado_observada($conn)
+{
+    static $cache = null;
+    if ($cache !== null) {
+        return $cache;
+    }
+    $cache = false;
+    $res = $conn->query("SHOW COLUMNS FROM ocupacional_ordenes LIKE 'estado'");
+    if ($res && ($row = $res->fetch_assoc())) {
+        $cache = strpos((string)($row['Type'] ?? ''), 'observada') !== false;
+    }
+    return $cache;
+}
+
+/** ¿La BD ya admite los estados nuevos de examen (referido, convalidado, exonerado, no_aplica)? */
+function detalle_admite_estados_nuevos($conn)
+{
+    static $cache = null;
+    if ($cache !== null) {
+        return $cache;
+    }
+    $cache = false;
+    $res = $conn->query("SHOW COLUMNS FROM ocupacional_orden_detalle LIKE 'estado_ejecucion'");
+    if ($res && ($row = $res->fetch_assoc())) {
+        $cache = strpos((string)($row['Type'] ?? ''), 'convalidado') !== false;
+    }
+    return $cache && table_exists_orden($conn, 'ocupacional_detalle_externo');
+}
+
+/** Copia la obligatoriedad del protocolo a los exámenes recién insertados en la orden (solo los no obligatorios; el defecto es 1). */
+function copiar_obligatorio_a_detalle_orden($conn, $ordenId, $protocoloId, $tipoEvaluacionId)
+{
+    if (!column_exists_orden($conn, 'ocupacional_orden_detalle', 'obligatorio')
+        || !column_exists_orden($conn, 'ocupacional_protocolo_detalle', 'obligatorio')) {
+        return;
+    }
+    $stmt = $conn->prepare('UPDATE ocupacional_orden_detalle d
+                            INNER JOIN ocupacional_protocolo_detalle pd
+                                    ON pd.catalogo_id = d.catalogo_id AND pd.protocolo_id = ? AND pd.tipo_evaluacion_id = ?
+                            SET d.obligatorio = 0
+                            WHERE d.orden_id = ? AND pd.obligatorio = 0');
+    if (!$stmt) {
+        return;
+    }
+    $stmt->bind_param('iii', $protocoloId, $tipoEvaluacionId, $ordenId);
+    $stmt->execute();
+    $stmt->close();
 }
 
 function registrar_evento_orden($mysqliOcup, $ordenId, $tipo, $descripcion, $usuarioId, $payload = null)
@@ -822,41 +947,13 @@ function find_orden_duplicada_activa_orden($mysqliOcup, $empresaId, $trabajadorI
 
 function sync_estado_orden_por_detalle($mysqliOcup, $ordenId, $usuarioId)
 {
-    $stmt = $mysqliOcup->prepare('SELECT
-                                    COUNT(*) AS total,
-                                    SUM(CASE WHEN d.estado_ejecucion = "pendiente" THEN 1 ELSE 0 END) AS pendientes,
-                                    SUM(CASE WHEN d.estado_ejecucion = "realizado"
-                                              AND EXISTS (
-                                                  SELECT 1
-                                                  FROM ocupacional_resultados_clinicos rc
-                                                  WHERE rc.orden_detalle_id = d.id
-                                                    AND rc.estado = "finalizado"
-                                              )
-                                             THEN 1 ELSE 0 END) AS completados
-                                  FROM ocupacional_orden_detalle d
-                                  WHERE d.orden_id = ?');
-    if (!$stmt) {
-        return;
-    }
-    $stmt->bind_param('i', $ordenId);
-    $stmt->execute();
-    $agg = $stmt->get_result()->fetch_assoc();
-    $stmt->close();
+    $detalles = cargar_detalles_regla_orden($mysqliOcup, $ordenId);
+    $nuevoEstado = OcupacionalReglaAptitud::estadoOrdenSugerido($detalles);
 
-    $total = (int)($agg['total'] ?? 0);
-    $pendientes = (int)($agg['pendientes'] ?? 0);
-    $completados = (int)($agg['completados'] ?? 0);
-
-    $nuevoEstado = 'emitida';
-    if ($total > 0 && $completados >= $total) {
-        $nuevoEstado = 'completada';
-    } elseif (($total - $pendientes) > 0) {
-        $nuevoEstado = 'en_proceso';
-    }
-
+    // «observada», «cerrada» y «anulada» no se recalculan por avance de exámenes.
     $stmtUp = $mysqliOcup->prepare('UPDATE ocupacional_ordenes
                                     SET estado = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
-                                    WHERE id = ? AND estado NOT IN ("anulada", "cerrada") LIMIT 1');
+                                    WHERE id = ? AND estado NOT IN ("anulada", "cerrada", "observada") LIMIT 1');
     if (!$stmtUp) {
         return;
     }
@@ -2685,6 +2782,7 @@ if ($accion === 'registrar_orden') {
             $stmtDet->execute();
         }
         $stmtDet->close();
+        copiar_obligatorio_a_detalle_orden($mysqliOcup, $ordenId, $protocoloId, $tipoEvaluacionId);
 
         registrar_evento_orden(
             $mysqliOcup,
@@ -3077,6 +3175,7 @@ if ($accion === 'editar_orden') {
                 $stmtDet->execute();
             }
             $stmtDet->close();
+            copiar_obligatorio_a_detalle_orden($mysqliOcup, $ordenId, $protocoloIdFinal, $tipoEvaluacionIdFinal);
         }
 
         registrar_evento_orden(
@@ -3323,6 +3422,9 @@ if ($accion === 'guardar_aptitud_orden') {
     if ($ordenId <= 0 || $aptitudFinal === '') {
         out_orden(422, ['success' => false, 'error' => 'id y aptitud_final son obligatorios']);
     }
+    if (in_array(strtoupper(trim(str_replace('_', ' ', $aptitudFinal))), ['OBSERVADO', 'NO CONCLUIDO', 'EN PROCESO'], true)) {
+        out_orden(422, ['success' => false, 'codigo' => 'USE_OBSERVAR_ORDEN', 'error' => 'Observado no es un dictamen: use la accion Observar orden (con motivo)']);
+    }
     if ($aptitudFinalPersist === '') {
         out_orden(422, ['success' => false, 'error' => 'La aptitud seleccionada no es compatible con el certificado ocupacional']);
     }
@@ -3331,7 +3433,7 @@ if ($accion === 'guardar_aptitud_orden') {
         out_orden(500, ['success' => false, 'error' => 'Falta aplicar migracion 20260725_0020 de medico responsable']);
     }
 
-    $stmt = $mysqliOcup->prepare('SELECT id, estado, medico_responsable_id FROM ocupacional_ordenes WHERE id = ? LIMIT 1');
+    $stmt = $mysqliOcup->prepare('SELECT id, estado, medico_responsable_id, created_at FROM ocupacional_ordenes WHERE id = ? LIMIT 1');
     if (!$stmt) {
         out_orden(500, ['success' => false, 'error' => 'No se pudo validar orden']);
     }
@@ -3345,6 +3447,19 @@ if ($accion === 'guardar_aptitud_orden') {
     }
     if ((string)$orden['estado'] === 'anulada') {
         out_orden(422, ['success' => false, 'error' => 'No se puede guardar aptitud en una orden anulada']);
+    }
+    if ((string)$orden['estado'] === 'observada') {
+        out_orden(422, ['success' => false, 'codigo' => 'ORDEN_OBSERVADA', 'error' => 'La orden esta observada: resuelva la observacion antes de registrar el dictamen']);
+    }
+
+    // Regla de aptitud: exámenes obligatorios sin estado final (libre / aviso con motivo / estricta).
+    $reglaApt = evaluar_regla_orden($mysqliOcup, $ordenId, (string)($orden['created_at'] ?? ''));
+    $motivoPendientes = trim((string)($payload['motivo_pendientes'] ?? ''));
+    if ($reglaApt['bloquea']) {
+        out_orden(422, ['success' => false, 'codigo' => 'EXAMENES_PENDIENTES', 'error' => 'Hay examenes obligatorios sin resolver; no se puede registrar la aptitud', 'regla' => $reglaApt]);
+    }
+    if ($reglaApt['requiere_motivo'] && !OcupacionalReglaAptitud::motivoValido($motivoPendientes)) {
+        out_orden(409, ['success' => false, 'codigo' => 'REQUIERE_MOTIVO', 'error' => 'Hay examenes obligatorios sin resolver: escriba el motivo para continuar', 'regla' => $reglaApt]);
     }
 
     if ($aptitudFinalPersist === 'APTO_CON_RESTRICCIONES' && $restriccionFinal === '') {
@@ -3450,6 +3565,22 @@ if ($accion === 'guardar_aptitud_orden') {
         ]
     );
 
+    if ($reglaApt['requiere_motivo']) {
+        registrar_evento_orden(
+            $mysqliOcup,
+            $ordenId,
+            'aptitud_con_pendientes',
+            'Aptitud registrada con examenes obligatorios sin resolver',
+            $usuarioId,
+            [
+                'motivo' => $motivoPendientes,
+                'pendientes' => $reglaApt['pendientes'],
+                'total_obligatorios' => $reglaApt['total_obligatorios'],
+                'finales' => $reglaApt['finales'],
+            ]
+        );
+    }
+
     if ($cerradaAlGuardarAptitud) {
         registrar_evento_orden(
             $mysqliOcup,
@@ -3514,6 +3645,9 @@ if ($accion === 'registrar_emision_certificado_orden') {
     if ((string)$orden['estado'] === 'anulada') {
         out_orden(422, ['success' => false, 'error' => 'No se puede emitir certificado para una orden anulada']);
     }
+    if ((string)$orden['estado'] === 'observada') {
+        out_orden(422, ['success' => false, 'codigo' => 'ORDEN_OBSERVADA', 'error' => 'La orden esta observada: no se puede emitir certificado hasta resolver la observacion']);
+    }
     if (trim((string)($orden['aptitud_final'] ?? '')) === '') {
         out_orden(422, ['success' => false, 'error' => 'Debe registrar aptitud final antes de emitir certificado']);
     }
@@ -3561,6 +3695,123 @@ if ($accion === 'registrar_emision_certificado_orden') {
     ]);
 }
 
+if ($accion === 'evaluar_regla_aptitud') {
+    require_ocup_permiso_any_orden(['cerrar_ordenes_ocupacional', 'emitir_certificados_ocupacional', 'ejecutar_ordenes_ocupacional']);
+    $ordenId = (int)($payload['id'] ?? 0);
+    if ($ordenId <= 0) {
+        out_orden(422, ['success' => false, 'error' => 'id de orden es obligatorio']);
+    }
+    require_owner_medico_by_orden_id_orden($mysqliOcup, $ordenId, $ordenExtraColumns, 'orden');
+    $stmt = $mysqliOcup->prepare('SELECT id, estado, created_at FROM ocupacional_ordenes WHERE id = ? LIMIT 1');
+    if (!$stmt) {
+        out_orden(500, ['success' => false, 'error' => 'No se pudo validar orden']);
+    }
+    $stmt->bind_param('i', $ordenId);
+    $stmt->execute();
+    $orden = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$orden) {
+        out_orden(404, ['success' => false, 'error' => 'Orden no encontrada']);
+    }
+    out_orden(200, [
+        'success' => true,
+        'data' => [
+            'id' => $ordenId,
+            'estado' => (string)$orden['estado'],
+            'regla' => evaluar_regla_orden($mysqliOcup, $ordenId, (string)($orden['created_at'] ?? '')),
+        ],
+    ]);
+}
+
+if ($accion === 'observar_orden') {
+    require_ocup_permiso_any_orden(['cerrar_ordenes_ocupacional', 'emitir_certificados_ocupacional']);
+    $ordenId = (int)($payload['id'] ?? 0);
+    $motivo = trim((string)($payload['motivo'] ?? ''));
+    if ($ordenId <= 0) {
+        out_orden(422, ['success' => false, 'error' => 'id de orden es obligatorio']);
+    }
+    if (!OcupacionalReglaAptitud::motivoValido($motivo)) {
+        out_orden(422, ['success' => false, 'error' => 'El motivo de la observacion es obligatorio (minimo ' . OcupacionalReglaAptitud::MOTIVO_MIN . ' caracteres)']);
+    }
+    require_owner_medico_by_orden_id_orden($mysqliOcup, $ordenId, $ordenExtraColumns, 'orden');
+    if (!orden_admite_estado_observada($mysqliOcup)) {
+        out_orden(500, ['success' => false, 'error' => 'Falta aplicar la migracion sql/2026-12-23 (estado observada)']);
+    }
+    $stmt = $mysqliOcup->prepare('SELECT id, estado FROM ocupacional_ordenes WHERE id = ? LIMIT 1');
+    if (!$stmt) {
+        out_orden(500, ['success' => false, 'error' => 'No se pudo validar orden']);
+    }
+    $stmt->bind_param('i', $ordenId);
+    $stmt->execute();
+    $orden = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$orden) {
+        out_orden(404, ['success' => false, 'error' => 'Orden no encontrada']);
+    }
+    $estadoAnterior = (string)$orden['estado'];
+    if (!in_array($estadoAnterior, ['emitida', 'en_proceso', 'completada'], true)) {
+        out_orden(422, ['success' => false, 'error' => 'Solo se puede observar una orden emitida, en proceso o completada (estado actual: ' . $estadoAnterior . ')']);
+    }
+    $stmtUp = $mysqliOcup->prepare('UPDATE ocupacional_ordenes SET estado = "observada", updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? LIMIT 1');
+    if (!$stmtUp) {
+        out_orden(500, ['success' => false, 'error' => 'No se pudo observar la orden']);
+    }
+    $stmtUp->bind_param('ii', $usuarioId, $ordenId);
+    $stmtUp->execute();
+    $stmtUp->close();
+    registrar_evento_orden($mysqliOcup, $ordenId, 'orden_observada', 'Orden observada por el medico', $usuarioId, [
+        'motivo' => $motivo,
+        'estado_anterior' => $estadoAnterior,
+    ]);
+    out_orden(200, ['success' => true, 'data' => ['id' => $ordenId, 'estado' => 'observada', 'estado_anterior' => $estadoAnterior]]);
+}
+
+if ($accion === 'resolver_observacion') {
+    require_ocup_permiso_any_orden(['cerrar_ordenes_ocupacional', 'emitir_certificados_ocupacional']);
+    $ordenId = (int)($payload['id'] ?? 0);
+    $resultado = strtolower(trim((string)($payload['resultado'] ?? '')));
+    $observacion = trim((string)($payload['observacion'] ?? ''));
+    if ($ordenId <= 0) {
+        out_orden(422, ['success' => false, 'error' => 'id de orden es obligatorio']);
+    }
+    if (!in_array($resultado, ['favorable', 'no_favorable'], true)) {
+        out_orden(422, ['success' => false, 'error' => 'resultado debe ser favorable o no_favorable']);
+    }
+    if (!OcupacionalReglaAptitud::motivoValido($observacion)) {
+        out_orden(422, ['success' => false, 'error' => 'Describa como se resolvio la observacion (minimo ' . OcupacionalReglaAptitud::MOTIVO_MIN . ' caracteres)']);
+    }
+    require_owner_medico_by_orden_id_orden($mysqliOcup, $ordenId, $ordenExtraColumns, 'orden');
+    $stmt = $mysqliOcup->prepare('SELECT id, estado FROM ocupacional_ordenes WHERE id = ? LIMIT 1');
+    if (!$stmt) {
+        out_orden(500, ['success' => false, 'error' => 'No se pudo validar orden']);
+    }
+    $stmt->bind_param('i', $ordenId);
+    $stmt->execute();
+    $orden = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$orden) {
+        out_orden(404, ['success' => false, 'error' => 'Orden no encontrada']);
+    }
+    if ((string)$orden['estado'] !== 'observada') {
+        out_orden(422, ['success' => false, 'error' => 'La orden no esta observada']);
+    }
+    // La orden vuelve al estado que le corresponde por sus exámenes; el médico registra después el dictamen final.
+    $nuevoEstado = OcupacionalReglaAptitud::estadoOrdenSugerido(cargar_detalles_regla_orden($mysqliOcup, $ordenId));
+    $stmtUp = $mysqliOcup->prepare('UPDATE ocupacional_ordenes SET estado = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND estado = "observada" LIMIT 1');
+    if (!$stmtUp) {
+        out_orden(500, ['success' => false, 'error' => 'No se pudo resolver la observacion']);
+    }
+    $stmtUp->bind_param('sii', $nuevoEstado, $usuarioId, $ordenId);
+    $stmtUp->execute();
+    $stmtUp->close();
+    registrar_evento_orden($mysqliOcup, $ordenId, 'observacion_resuelta', 'Observacion de la orden resuelta', $usuarioId, [
+        'resultado' => $resultado,
+        'observacion' => $observacion,
+        'estado_resultante' => $nuevoEstado,
+    ]);
+    out_orden(200, ['success' => true, 'data' => ['id' => $ordenId, 'estado' => $nuevoEstado, 'resultado' => $resultado]]);
+}
+
 if ($accion === 'actualizar_detalle_orden') {
     require_ocup_permiso_any_orden(['ejecutar_ordenes_ocupacional']);
     if ($esSesionEnfermero) {
@@ -3570,12 +3821,37 @@ if ($accion === 'actualizar_detalle_orden') {
     $estadoEjecucion = trim((string)($payload['estado_ejecucion'] ?? ''));
     $observacionEjecucion = trim((string)($payload['observacion_ejecucion'] ?? ''));
     $estadosValidos = ['pendiente', 'en_proceso', 'observado'];
+    $estadosNuevos = ['referido', 'convalidado', 'exonerado', 'no_aplica'];
+    if (detalle_admite_estados_nuevos($mysqliOcup)) {
+        $estadosValidos = array_merge($estadosValidos, $estadosNuevos);
+    }
 
     if ($detalleId <= 0 || !in_array($estadoEjecucion, $estadosValidos, true)) {
         out_orden(422, ['success' => false, 'error' => 'detalle_id y estado_ejecucion valido son obligatorios']);
     }
     if ($estadoEjecucion === 'observado' && $observacionEjecucion === '') {
         out_orden(422, ['success' => false, 'error' => 'La observacion es obligatoria para marcar un examen como observado']);
+    }
+
+    // Datos mínimos de los estados nuevos (referido / convalidado / exonerado / no aplica).
+    $datosEstado = [
+        'centro' => trim((string)($payload['centro'] ?? '')),
+        'motivo' => trim((string)($payload['motivo'] ?? '')),
+        'fecha_evento' => trim((string)($payload['fecha_evento'] ?? '')),
+        'fecha_limite' => trim((string)($payload['fecha_limite'] ?? '')),
+    ];
+    if (in_array($estadoEjecucion, $estadosNuevos, true)) {
+        $errDatosEstado = OcupacionalReglaAptitud::validarDatosEstado($estadoEjecucion, $datosEstado);
+        if ($errDatosEstado !== '') {
+            out_orden(422, ['success' => false, 'error' => $errDatosEstado]);
+        }
+        if ($datosEstado['fecha_limite'] !== '' && !is_valid_date_orden($datosEstado['fecha_limite'])) {
+            out_orden(422, ['success' => false, 'error' => 'fecha_limite invalida. Formato esperado YYYY-MM-DD']);
+        }
+        if (in_array($estadoEjecucion, ['exonerado', 'no_aplica'], true)) {
+            // Exonerar es una decisión clínica: requiere el permiso específico (médico y administrador lo tienen).
+            require_ocup_permiso_any_orden(['autorizar_exoneraciones_ocupacional']);
+        }
     }
 
     if ($esSesionMedico && empty($ordenExtraColumns['medico_responsable_id'])) {
@@ -3607,11 +3883,17 @@ if ($accion === 'actualizar_detalle_orden') {
     if ((string)$row['estado_orden'] === 'cerrada') {
         out_orden(422, ['success' => false, 'error' => 'No se puede ejecutar detalle de una orden cerrada']);
     }
+    if (in_array($estadoEjecucion, $estadosNuevos, true) && (string)$row['estado_ejecucion'] === 'realizado') {
+        out_orden(422, ['success' => false, 'error' => 'El examen ya fue realizado con resultado clinico: no se puede convalidar, referir ni exonerar']);
+    }
     if ((string)$row['estado_ejecucion'] === 'observado' && $estadoEjecucion !== 'observado') {
         out_orden(422, ['success' => false, 'error' => 'Use el levantamiento o anulacion de interconsulta para liberar un examen observado']);
     }
 
-    $fechaEjecucion = $estadoEjecucion === 'observado' ? date('Y-m-d H:i:s') : null;
+    $fechaEjecucion = ($estadoEjecucion === 'observado' || in_array($estadoEjecucion, ['convalidado', 'exonerado', 'no_aplica'], true)) ? date('Y-m-d H:i:s') : null;
+    if (in_array($estadoEjecucion, ['exonerado', 'no_aplica'], true) && $observacionEjecucion === '') {
+        $observacionEjecucion = $datosEstado['motivo'];
+    }
     $ordenId = (int)$row['orden_id'];
     $mysqliOcup->begin_transaction();
     try {
@@ -3641,6 +3923,34 @@ if ($accion === 'actualizar_detalle_orden') {
             $stmtResultados->close();
         }
 
+        if (detalle_admite_estados_nuevos($mysqliOcup)) {
+            if (in_array($estadoEjecucion, ['referido', 'convalidado', 'exonerado'], true)) {
+                $fechaEvento = $datosEstado['fecha_evento'] !== '' ? $datosEstado['fecha_evento'] : null;
+                $fechaLimite = $datosEstado['fecha_limite'] !== '' ? $datosEstado['fecha_limite'] : null;
+                $stmtExt = $mysqliOcup->prepare('INSERT INTO ocupacional_detalle_externo
+                                                    (orden_detalle_id, tipo, centro, fecha_evento, fecha_limite, motivo, autorizado_by, created_by, updated_by)
+                                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                                 ON DUPLICATE KEY UPDATE tipo = VALUES(tipo), centro = VALUES(centro), fecha_evento = VALUES(fecha_evento),
+                                                     fecha_limite = VALUES(fecha_limite), motivo = VALUES(motivo), autorizado_by = VALUES(autorizado_by),
+                                                     updated_by = VALUES(updated_by)');
+                if (!$stmtExt) {
+                    throw new Exception('No se pudo preparar datos del examen externo');
+                }
+                $autorizadoBy = $estadoEjecucion === 'exonerado' ? $usuarioId : null;
+                $stmtExt->bind_param('isssssiii', $detalleId, $estadoEjecucion, $datosEstado['centro'], $fechaEvento, $fechaLimite, $datosEstado['motivo'], $autorizadoBy, $usuarioId, $usuarioId);
+                $stmtExt->execute();
+                $stmtExt->close();
+            } else {
+                // Al volver a un estado no externo se retira la fila vigente (la historia queda en los eventos).
+                $stmtExtDel = $mysqliOcup->prepare('DELETE FROM ocupacional_detalle_externo WHERE orden_detalle_id = ?');
+                if ($stmtExtDel) {
+                    $stmtExtDel->bind_param('i', $detalleId);
+                    $stmtExtDel->execute();
+                    $stmtExtDel->close();
+                }
+            }
+        }
+
         registrar_evento_orden(
             $mysqliOcup,
             $ordenId,
@@ -3649,8 +3959,12 @@ if ($accion === 'actualizar_detalle_orden') {
             $usuarioId,
             [
                 'detalle_id' => $detalleId,
+                'estado_anterior' => (string)$row['estado_ejecucion'],
                 'estado_ejecucion' => $estadoEjecucion,
                 'observacion' => $observacionEjecucion,
+                'centro' => $datosEstado['centro'],
+                'motivo' => $datosEstado['motivo'],
+                'fecha_evento' => $datosEstado['fecha_evento'],
             ]
         );
         sync_estado_orden_por_detalle($mysqliOcup, $ordenId, $usuarioId);
