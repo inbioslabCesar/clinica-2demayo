@@ -242,6 +242,9 @@ export default function EvaluacionMedicaOcupacionalPage() {
   );
 
   const examenesCabecera = useMemo(() => {
+    // Al cambiar de pagina la fila seleccionada desaparece de la lista un instante antes de que se limpie su detalle:
+    // solo se muestran los examenes si el detalle corresponde a la fila seleccionada actual.
+    if (!selectedRow || Number(selectedDetail?.id || 0) !== Number(selectedRow.id)) return [];
     const items = Array.isArray(selectedDetail?.items) ? selectedDetail.items : [];
     if (items.length === 0) return [];
 
@@ -298,7 +301,7 @@ export default function EvaluacionMedicaOcupacionalPage() {
     });
 
     return output;
-  }, [selectedDetail]);
+  }, [selectedDetail, selectedRow]);
 
   const seleccionarOrden = useCallback(async (row) => {
     const orderId = Number(row?.id || 0);
@@ -336,7 +339,7 @@ export default function EvaluacionMedicaOcupacionalPage() {
 
   const urlExamen = (item) => {
     if (!selectedRow?.id || !item?.id) return "#";
-    return basePath(`/salud-ocupacional/evaluacion-medica/${selectedRow.id}/examen/${item.id}`);
+    return basePath(`/salud-ocupacional/evaluacion-medica/${selectedRow?.id}/examen/${item.id}`);
   };
 
   const limpiarFiltros = () => {
@@ -409,7 +412,7 @@ export default function EvaluacionMedicaOcupacionalPage() {
               {detailError ? <p className="text-sm text-red-700">{detailError}</p> : null}
               {examenesCabecera.map((entry) => {
                 const status = entry.status;
-                const disabled = selectedRow.estado === "anulada";
+                const disabled = selectedRow?.estado === "anulada";
                 return (
                   <a
                     key={entry.key}
