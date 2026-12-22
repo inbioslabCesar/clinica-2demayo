@@ -4520,6 +4520,55 @@ prueba('ocupacional (BD): observar/resolver, regla de aptitud por modo, estados 
 }, true);
 
 
+prueba('ocupacional (BD): la evaluacion medica valida anamnesis, hallazgos descritos y diagnostico, y expone las conclusiones de los demas examenes', function () {
+    global $mysqli;
+    $col = $mysqli->query("SHOW COLUMNS FROM ocupacional_orden_detalle LIKE 'obligatorio'");
+    if (!$col || $col->num_rows === 0) {
+        return;
+    }
+    $E = 980011; $T = 980011; $TIPO = 980011; $P = 980011; $O = 980011; $D1 = 980011; $D2 = 980012;
+    $limpiar = function () use ($mysqli, $E, $T, $TIPO, $P, $O) {
+        $mysqli->query("DELETE FROM ocupacional_resultados_clinicos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_eventos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_detalle WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_ordenes WHERE id = $O");
+        $mysqli->query("DELETE FROM ocupacional_protocolos_empresa WHERE id = $P");
+        $mysqli->query("DELETE FROM ocupacional_tipos_evaluacion WHERE id = $TIPO");
+        $mysqli->query("DELETE FROM pacientes_ocupacionales WHERE id = $T");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE id = $E");
+    };
+    $limpiar();
+    $guardar = fn(array $datos) => ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => $D1, 'estado' => 'finalizado', 'datos_json' => $datos]));
+    try {
+        $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc) VALUES ($E, 'phptest evmed', '20980011001')");
+        $mysqli->query("INSERT INTO pacientes_ocupacionales (id, empresa_id, external_patient_id, documento_numero, fecha_ingreso, puesto_trabajo) VALUES ($T, $E, 980011, '98001101', CURDATE(), 'x')");
+        $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPE', 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, estado) VALUES ($O, 'PHPE-1', $E, $T, $P, $TIPO, CURDATE(), 'emitida')");
+        $mysqli->query("INSERT INTO ocupacional_orden_detalle (id, orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES ($D1, $O, 1, 980011, 'EVMED', 'Evaluacion medica ocupacional', 10), ($D2, $O, 1, 980012, 'AUDIO', 'Audiometria', 10)");
+
+        $r = $guardar(['anamnesis' => '', 'conclusion' => 'SANO']);
+        verdadero(strpos((string)($r['error'] ?? ''), 'Anamnesis') !== false, json_encode($r));
+        $r = $guardar(['anamnesis' => 'Buen estado', 'sis_columna' => 'con', 'sis_columna_desc' => '', 'conclusion' => 'SANO']);
+        verdadero(strpos((string)($r['error'] ?? ''), 'Columna') !== false, json_encode($r));
+        $r = $guardar(['anamnesis' => 'Buen estado', 'conclusion' => '']);
+        verdadero(strpos((string)($r['error'] ?? ''), 'Diagnostico') !== false, json_encode($r));
+        $r = $guardar(['anamnesis' => 'Buen estado', 'sis_columna' => 'con', 'sis_columna_desc' => 'Contractura leve', 'conclusion' => 'SANO']);
+        verdadero(!empty($r['success']), json_encode($r));
+        iguales('realizado', $mysqli->query("SELECT estado_ejecucion FROM ocupacional_orden_detalle WHERE id = $D1")->fetch_row()[0]);
+
+        // Las conclusiones finalizadas de los demas examenes aparecen en la evaluacion medica.
+        $mysqli->query("INSERT INTO ocupacional_resultados_clinicos (orden_detalle_id, orden_id, examen_id, formato_codigo, datos_json, estado) VALUES ($D2, $O, 980012, 'audio', '{\"impresion\":\"Audicion normal\"}', 'finalizado')");
+        $g = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=obtener&orden_detalle_id=$D1");
+        iguales('evaluacion_medica_ocupacional', $g['detalle']['template_code'] ?? '');
+        iguales(1, count($g['otros_resultados'] ?? []));
+        iguales('Audicion normal', $g['otros_resultados'][0]['texto'] ?? '');
+    } finally {
+        $limpiar();
+    }
+}, true);
+
+
 if ($conBd) {
     ob_start();
     define('SKIP_PDO_INIT', true);

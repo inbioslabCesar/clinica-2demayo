@@ -25,6 +25,7 @@ import FormatoClinicoCampos from "../../components/ocupacional/FormatoClinicoCam
 import { BASE_URL } from "../../config/config";
 import { authFetch } from "../../utils/apiClient";
 import { formatColegiatura, formatProfesionalName } from "../../utils/profesionalDisplay";
+import { dibujarEvaluacionMedicaPdf } from "../../utils/pdfEvaluacionMedicaOcupacional";
 
 const RESULTADO_ESTADOS = {
   pendiente: { label: "Sin atender", icon: FiAlertCircle, className: "border-red-200 bg-red-50 text-red-700" },
@@ -524,7 +525,7 @@ export default function FormatoClinicoExamenPage() {
   const estado = estadoVisual(item, resultado);
   const templateCode = String(resultadoContexto?.detalle?.template_code || "general_basico");
   const mostrarNormalizadorPsicologia = PSICO_TEMPLATE_CODES.includes(templateCode);
-  const mostrarSignosVitales = ["lab_basico", "psicologia_basica", "epworth_test", "fobia_estres"].includes(templateCode);
+  const mostrarSignosVitales = ["evaluacion_medica_ocupacional", "lab_basico", "psicologia_basica", "epworth_test", "fobia_estres"].includes(templateCode);
   const triaje = orden?.triaje && typeof orden.triaje === "object" ? orden.triaje : {};
   const examenCodigoActual = String(item?.examen_codigo || "").toUpperCase();
   const pruebasPsicologiaRelacionadas = useMemo(() => {
@@ -788,7 +789,7 @@ export default function FormatoClinicoExamenPage() {
     try {
       await registrarEmisionPdfResultadoClinicoOcupacional({ ordenDetalleId: detalleId, formatoCodigo: form.formatoCodigo });
 
-      if (templateCode !== "psicologia_basica") {
+      if (templateCode !== "psicologia_basica" && templateCode !== "evaluacion_medica_ocupacional") {
         window.print();
         return;
       }
@@ -802,6 +803,9 @@ export default function FormatoClinicoExamenPage() {
       const logoUrl = resolveAssetUrl(configuracionClinica?.logo_ocupacional_url || configuracionClinica?.logo_url || "");
       const logoSelloUrl = resolveAssetUrl(configuracionClinica?.logo_url || configuracionClinica?.logo_ocupacional_url || "");
       let firmaRaw = String(responsableProfesionalFirma?.firma || "").trim();
+      if (!firmaRaw && templateCode === "evaluacion_medica_ocupacional") {
+        firmaRaw = String(orden?.medico_firma_snapshot || "").trim();
+      }
       if (!firmaRaw) {
         const tipoResponsable = String(form?.datos?.responsable_tipo_profesional || "").trim().toLowerCase();
         if (tipoResponsable === "medico") {
@@ -828,6 +832,20 @@ export default function FormatoClinicoExamenPage() {
 
       const doc = new jsPDF({ unit: "mm", format: "a4" });
       const datos = form?.datos && typeof form.datos === "object" ? form.datos : {};
+      if (templateCode === "evaluacion_medica_ocupacional") {
+        dibujarEvaluacionMedicaPdf(doc, {
+          orden,
+          datos,
+          triaje,
+          otrosResultados: resultadoContexto?.otrosResultados || [],
+          logoDataUrl,
+          firmaDataUrl,
+          formatoImagen: inferDataUrlImageFormat,
+        });
+        const ordenSegura = String(orden?.codigo || `orden_${ordenId}`).replace(/[^A-Za-z0-9_-]/g, "_");
+        doc.save(`evaluacion_medica_${ordenSegura}.pdf`);
+        return;
+      }
       const responsable = normalizePsicoValue(datos.responsable_evaluacion || responsableNombreVisible, "No consignado");
       const motivo = normalizePsicoValue(datos.motivo_evaluacion, "EVALUACION MEDICA OCUPACIONAL");
       const fechaEvaluacionRaw = String(orden?.fecha_orden || "").trim();
@@ -1158,6 +1176,7 @@ export default function FormatoClinicoExamenPage() {
               onAudiometriaChange={cambiarAudiometria}
               onParametroChange={cambiarParametro}
               disabled={readOnly || saving}
+              otrosResultados={resultadoContexto?.otrosResultados || []}
             />
             <label className="mt-4 block text-xs font-medium text-slate-700">
               <span className="mb-1 block">Observación clínica</span>

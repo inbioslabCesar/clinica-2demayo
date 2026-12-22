@@ -1,3 +1,6 @@
+import DiagnosticoCIE10Selector from "../diagnostico/DiagnosticoCIE10Selector";
+import { EVAL_MED_SISTEMAS } from "../../utils/evaluacionMedicaOcupacional";
+
 function CampoClinico({ label, value, onChange, type = "text", unit = "", multiline = false, disabled = false }) {
   return (
     <label className="block min-w-0 text-xs font-medium text-slate-700">
@@ -85,7 +88,7 @@ function formatearResumenLaboratorio(parametros) {
   return lineas.join("\n");
 }
 
-export default function FormatoClinicoCampos({ templateCode, datos, onChange, onAudiometriaChange, onParametroChange, disabled }) {
+export default function FormatoClinicoCampos({ templateCode, datos, onChange, onAudiometriaChange, onParametroChange, disabled, otrosResultados = [] }) {
   const safeDatos = datos && typeof datos === "object" ? datos : {};
   const field = (key, label, options = {}) => <CampoClinico key={key} label={label} value={safeDatos[key]} onChange={(value) => onChange(key, value)} disabled={disabled} {...options} />;
 
@@ -160,6 +163,88 @@ export default function FormatoClinicoCampos({ templateCode, datos, onChange, on
             <div className="md:col-span-2">{field("recomendaciones", "Recomendaciones", { multiline: true })}</div>
           </div>
         </SeccionClinica>
+      </div>
+    );
+  }
+
+  if (templateCode === "evaluacion_medica_ocupacional") {
+    const legacyData = ["examen_fisico", "diagnostico", "antecedentes_personales", "antecedentes_ocupacionales"].some((value) => String(safeDatos[value] || "").trim() !== "");
+    const diagnosticos = Array.isArray(safeDatos.diagnosticos) ? safeDatos.diagnosticos : [];
+    const todosSin = EVAL_MED_SISTEMAS.every(([clave]) => safeDatos[`sis_${clave}`] !== "con");
+    const marcarTodos = (estado) => EVAL_MED_SISTEMAS.forEach(([clave]) => onChange(`sis_${clave}`, estado));
+    return (
+      <div className="space-y-3 rounded border border-slate-200 bg-slate-50 p-3">
+        <SeccionClinica title="Anamnesis, ectoscopia y estado mental">
+          <div className="grid grid-cols-1 gap-3">
+            {field("anamnesis", "Anamnesis", { multiline: true })}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {field("ectoscopia", "Ectoscopia")}
+              {field("estado_mental", "Estado mental")}
+            </div>
+          </div>
+        </SeccionClinica>
+        <SeccionClinica title="Examen físico por órganos y sistemas">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <button type="button" className="rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800 disabled:opacity-50" onClick={() => marcarTodos("sin")} disabled={disabled || todosSin}>Todo sin hallazgos</button>
+            <span className="text-[11px] text-slate-500">Marque «Con hallazgos» solo en los sistemas alterados y descríbalos.</span>
+          </div>
+          <div className="space-y-1.5">
+            {EVAL_MED_SISTEMAS.map(([clave, etiqueta]) => {
+              const con = safeDatos[`sis_${clave}`] === "con";
+              return (
+                <div key={clave} className={`grid grid-cols-1 items-center gap-2 rounded border p-2 md:grid-cols-[200px_210px_1fr] ${con ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white"}`}>
+                  <p className="text-xs font-semibold text-slate-700">{etiqueta}</p>
+                  <div className="flex gap-3 text-xs">
+                    <label className="flex items-center gap-1"><input type="radio" name={`sis_${clave}`} checked={!con} onChange={() => onChange(`sis_${clave}`, "sin")} disabled={disabled} />Sin hallazgos</label>
+                    <label className="flex items-center gap-1"><input type="radio" name={`sis_${clave}`} checked={con} onChange={() => onChange(`sis_${clave}`, "con")} disabled={disabled} />Con hallazgos</label>
+                  </div>
+                  {con ? (
+                    <input className="min-w-0 rounded border border-amber-300 bg-white px-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-amber-500" placeholder="Describa los hallazgos" value={safeDatos[`sis_${clave}_desc`] ?? ""} onChange={(event) => onChange(`sis_${clave}_desc`, event.target.value)} disabled={disabled} />
+                  ) : <span />}
+                </div>
+              );
+            })}
+          </div>
+        </SeccionClinica>
+        {Array.isArray(otrosResultados) && otrosResultados.length > 0 ? (
+          <SeccionClinica title="Conclusiones de los demás exámenes de la orden (solo lectura)">
+            <div className="space-y-2">
+              {otrosResultados.map((r) => (
+                <div key={r.detalle_id} className="rounded border border-slate-200 bg-white p-2">
+                  <p className="text-[11px] font-bold uppercase text-slate-500">{r.examen}</p>
+                  <p className="mt-0.5 whitespace-pre-line text-xs text-slate-800">{r.texto}</p>
+                </div>
+              ))}
+            </div>
+          </SeccionClinica>
+        ) : null}
+        <SeccionClinica title="Diagnóstico médico ocupacional">
+          <div className="space-y-3">
+            {field("conclusion", "Diagnóstico principal", { multiline: true })}
+            <DiagnosticoCIE10Selector
+              diagnosticos={diagnosticos}
+              setDiagnosticos={(updater) => onChange("diagnosticos", typeof updater === "function" ? updater(diagnosticos) : updater)}
+            />
+            {field("conclusion_otros", "Otros (conclusiones adicionales)", { multiline: true })}
+          </div>
+        </SeccionClinica>
+        <SeccionClinica title="Recomendaciones">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {field("recomendaciones", "Recomendaciones", { multiline: true })}
+            {field("observaciones", "Observaciones", { multiline: true })}
+          </div>
+        </SeccionClinica>
+        {legacyData ? (
+          <SeccionClinica title="Información del formato anterior">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {field("motivo_evaluacion", "Motivo (anterior)")}
+              {field("antecedentes_ocupacionales", "Antecedentes ocupacionales (anterior)", { multiline: true })}
+              {field("antecedentes_personales", "Antecedentes personales (anterior)", { multiline: true })}
+              {field("examen_fisico", "Examen físico (anterior)", { multiline: true })}
+              {field("diagnostico", "Diagnóstico (anterior)", { multiline: true })}
+            </div>
+          </SeccionClinica>
+        ) : null}
       </div>
     );
   }
