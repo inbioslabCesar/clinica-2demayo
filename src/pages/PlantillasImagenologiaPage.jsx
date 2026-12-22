@@ -127,6 +127,8 @@ function estructuraToBuilder(estructura) {
     id: String(s.id || ""),
     nombre: String(s.nombre || ""),
     sin_titulo: Boolean(s.sin_titulo),
+    columnas: [2, 3, 4].includes(Number(s.columnas)) ? Number(s.columnas) : 1,
+    disposicion: s.disposicion === "texto_imagen" ? "texto_imagen" : "",
     campos: (Array.isArray(s.campos) ? s.campos : []).map((c) => ({
       ...c,
       _id: nextId("c"),
@@ -156,6 +158,8 @@ function builderToEstructura(secciones, pdfLayoutMode = "normal", encabezado = n
       id: s.id || slugify(s.nombre),
       nombre: s.nombre,
       ...(s.sin_titulo ? { sin_titulo: true } : {}),
+      ...([2, 3, 4].includes(Number(s.columnas)) ? { columnas: Number(s.columnas) } : {}),
+      ...(s.disposicion === "texto_imagen" ? { disposicion: "texto_imagen" } : {}),
       campos: (s.campos || []).map((c) => campoParaEstructura(c, normalizeCampoWidth)),
     })),
   };
@@ -852,6 +856,19 @@ export default function PlantillasImagenologiaPage() {
                             </div>
                           </div>
 
+                          <label className="flex items-center gap-1.5 text-[11px] text-slate-600" title="Reparte las frases de esta sección en columnas en el PDF (solo secciones con frases)">
+                            Columnas
+                            <select value={sec.columnas || 1} onChange={(e) => updateSeccion(sec._id, { columnas: Number(e.target.value) })} className="rounded border border-slate-300 bg-white px-1 py-0.5 text-[11px]">
+                              <option value={1}>1</option>
+                              <option value={2}>2</option>
+                              <option value={3}>3</option>
+                              <option value={4}>4</option>
+                            </select>
+                          </label>
+                          <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer" title="En el PDF, el texto va a la izquierda y la imagen a la derecha (la sección debe tener una imagen y un texto)">
+                            <input type="checkbox" checked={sec.disposicion === "texto_imagen"} onChange={(e) => updateSeccion(sec._id, { disposicion: e.target.checked ? "texto_imagen" : "" })} />
+                            Texto + imagen
+                          </label>
                           <label className="ml-auto flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer" title="No imprimir el nombre de la sección como título en el PDF">
                             <input type="checkbox" checked={Boolean(sec.sin_titulo)} onChange={(e) => updateSeccion(sec._id, { sin_titulo: e.target.checked })} />
                             Ocultar título en PDF

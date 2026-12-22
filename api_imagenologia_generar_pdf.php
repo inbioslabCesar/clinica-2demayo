@@ -897,6 +897,8 @@ if ($encabezadoPdf !== null) {
         $html,
         1
     );
+    // Con el encabezado Dorcas no se imprime el recuadro «Examen / Indicaciones» (a pedido del doctor).
+    $html = (string)preg_replace('/<!-- ENCABEZADO DEL EXAMEN -->\s*<div class="exam-header">.*?<\/div>/s', '', $html, 1);
 }
 
 // Iterar sobre el contenido del informe (hallazgos, conclusión, etc.)
@@ -933,6 +935,14 @@ if (!empty($plantillaSections)) {
 
             $sectionBase = $section;
             $sectionContenidoBase = $sectionContenido;
+            // Disposiciones especiales (columnas / texto + imagen): se imprimen como un bloque y no por renglones.
+            $bloqueEspecial = img_pdf_seccion_especial_html($section, $sectionContenidoBase, $mysqli);
+            if ($bloqueEspecial !== null) {
+                if ($bloqueEspecial !== '') {
+                    $html .= '<div style="page-break-inside:avoid;">' . $tituloHtml . $bloqueEspecial . '</div>';
+                }
+                continue;
+            }
             foreach (img_pdf_runs_campos($sectionBase) as $runPdf) {
             if ($runPdf['complejo']) {
                 // Campos v2 (frase, checklist, tabla, grupo, selección múltiple, fecha)

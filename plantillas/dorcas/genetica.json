@@ -55,6 +55,7 @@
       {
         "id": "caracteristicas",
         "nombre": "Carácterísticas Matenas y del Embarazo",
+        "columnas": 3,
         "campos": [
           {
             "id": "linea_peso",
@@ -208,6 +209,7 @@
       {
         "id": "ultrasonido",
         "nombre": "Ultrasonido",
+        "columnas": 2,
         "campos": [
           {
             "id": "linea_1",
@@ -352,6 +354,7 @@
       {
         "id": "detalles_visualizacion",
         "nombre": "Detalles de la visualización",
+        "disposicion": "texto_imagen",
         "campos": [
           {
             "id": "diagrama_cortes",

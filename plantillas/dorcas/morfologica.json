@@ -55,6 +55,7 @@
       {
         "id": "caracteristicas",
         "nombre": "Carácterísticas Matenas y del Embarazo",
+        "columnas": 3,
         "campos": [
           {
             "id": "linea_peso",

@@ -587,6 +587,81 @@ function img_pdf_runs_campos(array $section): array {
     return $runs;
 }
 
+/**
+ * Disposiciones especiales de una sección en el PDF (opcionales, por plantilla):
+ *  - `columnas` (2 a 4): las frases de la sección se reparten en columnas en lugar de una por renglón.
+ *  - `disposicion` = 'texto_imagen': el texto a la izquierda y la imagen a la derecha (como el formato original del doctor).
+ * Devuelve null si la sección no usa ninguna (se imprime como siempre), '' si no hay nada que imprimir, o el HTML del bloque.
+ */
+function img_pdf_seccion_especial_html(array $section, array $contenido, ?mysqli $db = null): ?string {
+    $campos = array_values((array)($section['campos'] ?? []));
+    if (!$campos) return null;
+    $disposicion = (string)($section['disposicion'] ?? '');
+    $columnas = (int)($section['columnas'] ?? 0);
+
+    if ($disposicion === 'texto_imagen') {
+        $imagen = null;
+        $textos = [];
+        foreach ($campos as $c) {
+            $t = strtolower((string)($c['type'] ?? ''));
+            if ($t === 'image' && $imagen === null) {
+                $imagen = $c;
+            } elseif (in_array($t, ['textarea', 'text', 'sentence', 'nota'], true)) {
+                $textos[] = $c;
+            } else {
+                return null; // combinación no prevista: se imprime como siempre
+            }
+        }
+        if ($imagen === null || !$textos) return null;
+        $izq = '';
+        foreach ($textos as $c) {
+            $t = strtolower((string)($c['type'] ?? ''));
+            $raw = $contenido[(string)($c['id'] ?? '')] ?? '';
+            if ($t === 'sentence' || $t === 'nota') {
+                $izq .= img_campos_html($c, $raw, $db);
+                continue;
+            }
+            $valor = trim((string)(is_array($raw) ? '' : $raw));
+            if ($valor === '' && (!array_key_exists('usar_valor_base_si_vacio', $c) || $c['usar_valor_base_si_vacio'])) {
+                $valor = trim((string)($c['valor_base'] ?? ''));
+            }
+            if ($valor !== '') {
+                $izq .= '<div class="content">' . nl2br(htmlspecialchars($valor, ENT_QUOTES, 'UTF-8')) . '</div>';
+            }
+        }
+        $der = img_campos_html($imagen, $contenido[(string)($imagen['id'] ?? '')] ?? '', $db);
+        if (trim(strip_tags($izq)) === '' && trim($der) === '') return '';
+        $celdaIzq = trim(strip_tags($izq)) === ''
+            ? ''
+            : '<div style="background:#f1f3f5;padding:8px 10px;border-radius:12px;font-size:9.5px;line-height:1.35;">' . $izq . '</div>';
+        return '<table style="width:100%;border-collapse:collapse;margin:3px 0 6px 0;"><tr>'
+            . '<td style="width:56%;vertical-align:top;padding-right:8px;">' . $celdaIzq . '</td>'
+            . '<td style="width:44%;vertical-align:top;text-align:center;">' . $der . '</td>'
+            . '</tr></table>';
+    }
+
+    if ($columnas >= 2 && $columnas <= 4) {
+        $celdas = [];
+        foreach ($campos as $c) {
+            if (strtolower((string)($c['type'] ?? '')) !== 'sentence') return null; // solo frases
+            $h = img_campos_html($c, $contenido[(string)($c['id'] ?? '')] ?? '', $db);
+            if (trim(strip_tags($h)) !== '') $celdas[] = $h;
+        }
+        if (!$celdas) return '';
+        $ancho = floor(100 / $columnas);
+        $html = '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;">';
+        foreach (array_chunk($celdas, $columnas) as $fila) {
+            $html .= '<tr>';
+            for ($i = 0; $i < $columnas; $i++) {
+                $html .= '<td style="width:' . $ancho . '%;vertical-align:top;padding:2px 8px 2px 0;">' . ($fila[$i] ?? '') . '</td>';
+            }
+            $html .= '</tr>';
+        }
+        return $html . '</table>';
+    }
+    return null;
+}
+
 // ─── Normalización de la estructura completa (usada por el endpoint y por el cargador de plantillas) ───
 
 function img_normalize_secciones(array $sections): array {
@@ -629,6 +704,9 @@ function img_normalize_secciones(array $sections): array {
         if (!empty($campos)) {
             $secNueva = ['id' => $id, 'nombre' => $nombre, 'campos' => $campos];
             if (!empty($s['sin_titulo'])) $secNueva['sin_titulo'] = true;
+            $colsSec = (int)($s['columnas'] ?? 0);
+            if ($colsSec >= 2 && $colsSec <= 4) $secNueva['columnas'] = $colsSec;
+            if ((string)($s['disposicion'] ?? '') === 'texto_imagen') $secNueva['disposicion'] = 'texto_imagen';
             $clean[] = $secNueva;
         }
     }

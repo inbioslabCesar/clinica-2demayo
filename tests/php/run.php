@@ -4445,6 +4445,44 @@ prueba('ocupacional: la vigencia suma meses sin pasarse del fin de mes, clasific
     iguales('Hola Ana', OcupacionalVigencia::renderPlantilla('Hola {contacto}{otra}', ['contacto' => 'Ana']));
 });
 
+prueba('imagenologia: una seccion puede imprimir sus frases en columnas o el texto junto a la imagen, y la estructura conserva esos ajustes', function () {
+    $frase = fn(string $id, string $txt) => ['id' => $id, 'type' => 'sentence', 'template' => $txt . ' {{v}}', 'slots' => [['id' => 'v', 'type' => 'text']]];
+    $campos = [$frase('a', 'Peso'), $frase('b', 'Talla'), $frase('c', 'Fuma'), $frase('d', 'Diabetes'), $frase('e', 'Lupus')];
+    $contenido = ['a' => ['v' => '60'], 'b' => ['v' => '160'], 'c' => ['v' => 'no'], 'd' => ['v' => 'no'], 'e' => ['v' => 'no']];
+
+    // Sin ajustes: se imprime como siempre (null).
+    iguales(null, img_pdf_seccion_especial_html(['campos' => $campos], $contenido, null));
+
+    // 3 columnas: 5 frases = 2 filas de 3 celdas (la ultima con celdas vacias).
+    $html = img_pdf_seccion_especial_html(['campos' => $campos, 'columnas' => 3], $contenido, null);
+    iguales(2, substr_count($html, '<tr>'));
+    iguales(6, substr_count($html, '<td '));
+    verdadero(strpos($html, 'width:33%') !== false && strpos($html, 'Peso') !== false && strpos($html, 'Lupus') !== false);
+
+    // Una seccion de columnas sin datos no imprime nada ('' = ni siquiera su titulo).
+    iguales('', img_pdf_seccion_especial_html(['campos' => [$frase('a', 'Peso')], 'columnas' => 2], [], null));
+
+    // Columnas solo aplica a frases: con otro tipo de campo se imprime como siempre.
+    iguales(null, img_pdf_seccion_especial_html(['campos' => [['id' => 't', 'type' => 'textarea']], 'columnas' => 2], ['t' => 'x'], null));
+
+    // Texto + imagen: el texto va en la columna izquierda (usa el valor base si el medico no escribio nada).
+    $sec = ['disposicion' => 'texto_imagen', 'campos' => [['id' => 'img', 'type' => 'image', 'asset_id' => 0], ['id' => 'txt', 'type' => 'textarea', 'valor_base' => 'Craneo integro', 'usar_valor_base_si_vacio' => true]]];
+    $h2 = img_pdf_seccion_especial_html($sec, [], null);
+    verdadero(strpos($h2, 'Craneo integro') !== false && strpos($h2, 'width:56%') !== false && strpos($h2, 'width:44%') !== false, (string)$h2);
+    $h3 = img_pdf_seccion_especial_html($sec, ['txt' => 'Texto del medico'], null);
+    verdadero(strpos($h3, 'Texto del medico') !== false && strpos($h3, 'Craneo integro') === false);
+
+    // La estructura normalizada conserva columnas (2-4) y disposicion; valores invalidos se descartan.
+    $norm = img_normalize_secciones([
+        ['id' => 's1', 'nombre' => 'S1', 'columnas' => 3, 'campos' => [['id' => 'a', 'type' => 'text', 'label' => 'A']]],
+        ['id' => 's2', 'nombre' => 'S2', 'columnas' => 9, 'disposicion' => 'raro', 'campos' => [['id' => 'b', 'type' => 'text', 'label' => 'B']]],
+        ['id' => 's3', 'nombre' => 'S3', 'disposicion' => 'texto_imagen', 'campos' => [['id' => 'c', 'type' => 'text', 'label' => 'C']]],
+    ]);
+    iguales(3, $norm[0]['columnas'] ?? null);
+    verdadero(!array_key_exists('columnas', $norm[1]) && !array_key_exists('disposicion', $norm[1]));
+    iguales('texto_imagen', $norm[2]['disposicion'] ?? null);
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));
