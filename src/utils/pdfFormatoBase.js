@@ -41,7 +41,7 @@ export function crearLienzo(doc, { formatoImagen = () => "PNG" } = {}) {
     doc.setTextColor(255, 255, 255);
     doc.text(t, MARGEN + 2, lienzo.y + 4.6);
     doc.setTextColor(0, 0, 0);
-    lienzo.y += 10;
+    lienzo.y += 9;
   };
   const parrafo = (t, { minLineas = 1, size = 9 } = {}) => {
     doc.setFont("helvetica", "normal");
@@ -76,7 +76,7 @@ export function crearLienzo(doc, { formatoImagen = () => "PNG" } = {}) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(12);
     doc.text(tituloDoc, MARGEN + ANCHO / 2, lienzo.y + 8, { align: "center" });
-    lienzo.y += 20;
+    lienzo.y += 19;
   };
 
   /** Bloque «DATOS GENERALES» común a todos los formatos. */
@@ -98,8 +98,8 @@ export function crearLienzo(doc, { formatoImagen = () => "PNG" } = {}) {
 
   /** Firma, nombre y CMP del médico de la orden (o del evaluador indicado). */
   const firma = (orden = {}, firmaDataUrl = "", { nombre = "", cargo = "" } = {}) => {
-    asegurar(34);
-    const fy = lienzo.y + 8;
+    asegurar(30);
+    const fy = lienzo.y + 4;
     if (firmaDataUrl) ajustarImagenEnCaja(doc, firmaDataUrl, formatoImagen(firmaDataUrl), MARGEN + 124, fy, 40, 14);
     doc.line(MARGEN + 118, fy + 16, MARGEN + 170, fy + 16);
     doc.setFont("helvetica", "bold");
