@@ -52,6 +52,7 @@ if (!$usuario) {
 $isAdmin = ($rol === 'administrador');
 
 require_once __DIR__ . '/modules/ImagenologiaCamposModule.php';
+require_once __DIR__ . '/modules/ImagenologiaEncabezadoModule.php';
 
 function img_has_column(mysqli $db, string $table, string $column): bool {
     static $cache = [];
@@ -358,10 +359,16 @@ if ($method === 'POST') {
         exit;
     }
 
-    $estructuraJson = json_encode([
+    $estructura = [
         'pdf_layout_mode' => $pdfLayoutMode,
         'sections' => $sections,
-    ], JSON_UNESCAPED_UNICODE);
+    ];
+    // Encabezado «estilo Dorcas» (opcional): solo se guarda si la plantilla lo usa.
+    $encabezado = img_encabezado_normalizar($input['estructura_json']['encabezado_pdf'] ?? $input['encabezado_pdf'] ?? null);
+    if ($encabezado !== null) {
+        $estructura['encabezado_pdf'] = $encabezado;
+    }
+    $estructuraJson = json_encode($estructura, JSON_UNESCAPED_UNICODE);
     $ahora = date('Y-m-d H:i:s');
 
     if ($id > 0) {

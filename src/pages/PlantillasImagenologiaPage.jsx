@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { authFetch } from "../utils/apiClient";
 import ConfigCampoPlantilla from "../components/imagenologia/ConfigCampoPlantilla";
+import EncabezadoPdfPlantilla from "../components/imagenologia/EncabezadoPdfPlantilla";
+import { encabezadoVacio, encabezadoDesdeEstructura, encabezadoParaEstructura } from "../utils/encabezadoPdf";
 import { campoParaEstructura, TIPOS_CAMPO, esTipoComplejo } from "../utils/imagenologiaCampos";
 
 const TIPOS = [
@@ -119,6 +121,7 @@ function estructuraToBuilder(estructura) {
     : "normal";
   return {
     pdf_layout_mode: pdfLayoutMode,
+    encabezado: encabezadoDesdeEstructura(estructura?.encabezado_pdf),
     secciones: sections.map((s) => ({
     _id: nextId("s"),
     id: String(s.id || ""),
@@ -141,12 +144,14 @@ function estructuraToBuilder(estructura) {
   };
 }
 
-function builderToEstructura(secciones, pdfLayoutMode = "normal") {
+function builderToEstructura(secciones, pdfLayoutMode = "normal", encabezado = null) {
   const safePdfLayoutMode = String(pdfLayoutMode || "normal").trim().toLowerCase() === "compact"
     ? "compact"
     : "normal";
+  const encabezadoPdf = encabezadoParaEstructura(encabezado);
   return {
     pdf_layout_mode: safePdfLayoutMode,
+    ...(encabezadoPdf ? { encabezado_pdf: encabezadoPdf } : {}),
     sections: secciones.map((s) => ({
       id: s.id || slugify(s.nombre),
       nombre: s.nombre,
@@ -185,6 +190,7 @@ function emptyForm(tipo = "ecografia") {
     descripcion: "",
     es_activa: 1,
     pdf_layout_mode: "normal",
+    encabezado: encabezadoVacio(),
     secciones: [
       createSeccion("Hallazgos"),
       createSeccion("Conclusión"),
@@ -242,6 +248,7 @@ export default function PlantillasImagenologiaPage() {
           descripcion: p.descripcion || "",
           es_activa: Number(p.es_activa ?? 1),
           pdf_layout_mode: parsedBuilder.pdf_layout_mode,
+          encabezado: parsedBuilder.encabezado,
           secciones: parsedBuilder.secciones,
         });
         setShowList(false);
@@ -279,7 +286,7 @@ export default function PlantillasImagenologiaPage() {
         tipo_examen: form.tipo_examen,
         descripcion: form.descripcion.trim(),
         es_activa: form.es_activa,
-        estructura_json: builderToEstructura(form.secciones, form.pdf_layout_mode),
+        estructura_json: builderToEstructura(form.secciones, form.pdf_layout_mode, form.encabezado),
       };
       const res = await authFetch("api_imagenologia_plantillas.php", {
         method: "POST",
@@ -735,6 +742,11 @@ export default function PlantillasImagenologiaPage() {
                     </p>
                   </div>
                 </div>
+
+                <EncabezadoPdfPlantilla
+                  valor={form.encabezado || encabezadoVacio()}
+                  onChange={(encabezado) => setForm((f) => ({ ...f, encabezado }))}
+                />
 
                 <div className="grid gap-6 xl:grid-cols-[1.25fr_0.75fr]">
                   {/* ── Builder de secciones ────────────────────────────── */}

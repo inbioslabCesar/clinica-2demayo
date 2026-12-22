@@ -260,7 +260,8 @@
               }
             ]
           }
-        ]
+        ],
+        "sin_titulo": true
       },
       {
         "id": "diagnostico_mama",
@@ -290,6 +291,12 @@
           }
         ]
       }
-    ]
+    ],
+    "encabezado_pdf": {
+      "estilo": "dorcas",
+      "linea_superior": "Ultrasonido avanzado",
+      "titulo": "MAMA",
+      "logo_izq_archivo": "assets/logo_dorcas.png"
+    }
   }
 }

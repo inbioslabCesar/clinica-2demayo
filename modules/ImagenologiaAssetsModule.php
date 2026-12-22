@@ -210,3 +210,14 @@ function img_assets_texto(array $campo, $raw): string {
     }
     return $out ? 'Marcas: ' . implode('; ', $out) : '';
 }
+
+/** Data-URI JPEG de una imagen de plantilla (logos del encabezado, diagramas); '' si no existe o no se puede leer. */
+function img_assets_data_uri(?mysqli $db, int $id): string {
+    if (!$db || $id <= 0) return '';
+    $fila = img_assets_fila($db, $id);
+    if (!$fila) return '';
+    $ruta = img_assets_ruta_absoluta((string)$fila['archivo_path']);
+    if ($ruta === '' || !is_file($ruta)) return '';
+    $bytes = @file_get_contents($ruta);
+    return $bytes ? 'data:image/jpeg;base64,' . base64_encode($bytes) : '';
+}

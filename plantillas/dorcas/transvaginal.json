@@ -393,7 +393,8 @@
               }
             ]
           }
-        ]
+        ],
+        "sin_titulo": true
       },
       {
         "id": "diagnostico_pelvico",
@@ -423,6 +424,12 @@
           }
         ]
       }
-    ]
+    ],
+    "encabezado_pdf": {
+      "estilo": "dorcas",
+      "linea_superior": "Ultrasonido avanzado",
+      "titulo": "PÉLVICO",
+      "logo_izq_archivo": "assets/logo_dorcas.png"
+    }
   }
 }

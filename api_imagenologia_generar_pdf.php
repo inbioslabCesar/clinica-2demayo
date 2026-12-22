@@ -24,6 +24,8 @@ require_once __DIR__ . '/modules/EpisodioAtencionModule.php';
 require_once __DIR__ . '/modules/LogoParaPdf.php';
 require_once __DIR__ . '/modules/MedicoEspecialidadesModule.php';
 require_once __DIR__ . '/modules/ImagenologiaCamposModule.php';
+require_once __DIR__ . '/modules/ImagenologiaEncabezadoModule.php';
+require_once __DIR__ . '/modules/ImagenologiaAssetsModule.php';
 
 use Mpdf\Mpdf;
 use Mpdf\Config\ConfigVariables;
@@ -858,6 +860,25 @@ $html = '
 
 <!-- SECCIONES DEL INFORME -->
 <div class="section">';
+
+// Encabezado «estilo Dorcas» (opcional por plantilla): reemplaza al encabezado del sistema. Sin él, nada cambia.
+$plantillaEnc = is_array($informe['plantilla_json'] ?? null) ? $informe['plantilla_json'] : [];
+$encabezadoPdf = img_encabezado_normalizar($plantillaEnc['encabezado_pdf'] ?? ($plantillaEnc['estructura_json']['encabezado_pdf'] ?? null));
+if ($encabezadoPdf !== null) {
+    $encHtml = img_encabezado_html(
+        $encabezadoPdf,
+        img_assets_data_uri($mysqli, (int)$encabezadoPdf['logo_izq_asset_id']),
+        img_assets_data_uri($mysqli, (int)$encabezadoPdf['logo_der_asset_id']),
+        !empty($logoUrl) ? (string)$logoUrl : '',
+        (string)$nombreClinica
+    );
+    $html = (string)preg_replace_callback(
+        '/<!-- ENCABEZADO -->.*?<!-- INFORMACIÓN DEL PACIENTE -->/s',
+        static fn($m) => '<!-- ENCABEZADO DORCAS -->' . $encHtml . "\n<!-- INFORMACIÓN DEL PACIENTE -->",
+        $html,
+        1
+    );
+}
 
 // Iterar sobre el contenido del informe (hallazgos, conclusión, etc.)
 $plantilla = is_array($informe['plantilla_json'] ?? null) ? $informe['plantilla_json'] : [];

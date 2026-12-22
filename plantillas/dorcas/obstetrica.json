@@ -49,7 +49,8 @@
               "al": "hoy"
             }
           }
-        ]
+        ],
+        "sin_titulo": true
       },
       {
         "id": "caracteristicas",
@@ -369,6 +370,13 @@
         ],
         "sin_titulo": true
       }
-    ]
+    ],
+    "encabezado_pdf": {
+      "estilo": "dorcas",
+      "linea_superior": "Ultrasonido avanzado",
+      "titulo": "ECOGRAFIA OBSTETRICA",
+      "logo_izq_archivo": "assets/logo_dorcas.png",
+      "logo_der_archivo": "assets/logo_medicina_fetal.png"
+    }
   }
 }
