@@ -1,0 +1,581 @@
+{
+  "nombre": "Mapeo de endometriosis",
+  "tipo_examen": "ecografia",
+  "descripcion": "Formato Dorcas validado por el Dr. Regalado (MAPEO ENDOMETRIOSIS).",
+  "estructura_json": {
+    "pdf_layout_mode": "compact",
+    "sections": [
+      {
+        "id": "mapeo_endometriosis",
+        "nombre": "MAPEO ENDOMETRIOSIS",
+        "campos": [
+          {
+            "id": "fur",
+            "label": "FUR",
+            "type": "date",
+            "width": "third",
+            "valor_base": ""
+          },
+          {
+            "id": "fecha_examen",
+            "label": "Fecha de examen",
+            "type": "date",
+            "width": "third",
+            "valor_base": "hoy"
+          },
+          {
+            "id": "via_evaluacion",
+            "label": "Vía de Evaluación",
+            "type": "select",
+            "width": "third",
+            "valor_base": "TRANSVAGINAL",
+            "options": [
+              "TRANSVAGINAL",
+              "TRANSABDOMINAL",
+              "TRANSRECTAL"
+            ]
+          },
+          {
+            "id": "dictamen",
+            "label": "DICTAMEN",
+            "type": "text",
+            "width": "full",
+            "valor_base": "El estudio ultrasonográfico de los órganos pélvicos muestra:"
+          },
+          {
+            "id": "estructura_1",
+            "label": "",
+            "type": "ficha",
+            "width": "full",
+            "col_estructura": "Estructura",
+            "col_descripcion": "Comentario",
+            "filas": [
+              {
+                "id": "utero",
+                "label": "Útero",
+                "nivel": 0,
+                "template": "{{posicion}}, diámetro longitudinal de {{largo}} mm, anteroposterior de {{ap}} mm y transverso de {{transv}} mm.  Volumen: {{vol}} cc",
+                "slots": [
+                  {
+                    "id": "posicion",
+                    "label": "posicion",
+                    "type": "text",
+                    "valor_base": "Anteversoflexo"
+                  },
+                  {
+                    "id": "largo",
+                    "label": "largo",
+                    "type": "number"
+                  },
+                  {
+                    "id": "ap",
+                    "label": "ap",
+                    "type": "number"
+                  },
+                  {
+                    "id": "transv",
+                    "label": "transv",
+                    "type": "number"
+                  },
+                  {
+                    "id": "vol",
+                    "label": "vol",
+                    "type": "number",
+                    "computed": {
+                      "tipo": "volumen",
+                      "de": [
+                        "largo",
+                        "ap",
+                        "transv"
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "movilidad",
+                "label": "Movilidad",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Adecuada en fondo y cara posterior, sliding sing: positivo."
+                  }
+                ]
+              },
+              {
+                "id": "morfologia_uterina",
+                "label": "Morfología uterina",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Regular."
+                  }
+                ]
+              },
+              {
+                "id": "malformaciones_uterinas",
+                "label": "Malformaciones uterinas :",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "No."
+                  }
+                ]
+              },
+              {
+                "id": "endometrio",
+                "label": "Endometrio",
+                "nivel": 0,
+                "template": "Visualizado claramente, con un espesor de {{espesor}} mm.",
+                "slots": [
+                  {
+                    "id": "espesor",
+                    "label": "espesor",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "linea_media_endometrial",
+                "label": "Línea media endometrial:",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Lineal ."
+                  }
+                ]
+              },
+              {
+                "id": "patron",
+                "label": "Patrón",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Homogéneo"
+                  }
+                ]
+              },
+              {
+                "id": "interfase_endo_miometrial",
+                "label": "Interfase endo - miometrial:",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "select",
+                    "options": [
+                      "Regular",
+                      "irregular",
+                      "interrumpida",
+                      "no evaluable"
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "patologia_endometrial",
+                "label": "Patología endometrial:",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "No visualizadas."
+                  }
+                ]
+              },
+              {
+                "id": "miometrio",
+                "label": "Miometrio",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "visualizado simétrico"
+                  }
+                ]
+              },
+              {
+                "id": "patron_ecografico",
+                "label": "Patrón ecográfico",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Homogéneo"
+                  }
+                ]
+              },
+              {
+                "id": "cara_anterior",
+                "label": "Cara anterior",
+                "nivel": 0,
+                "template": "{{v}} Mm",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "cara_posterior",
+                "label": "Cara posterior",
+                "nivel": 0,
+                "template": "{{v}} Mm",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "patologia_miometrial",
+                "label": "Patología miometrial:",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "Presenta:\nLesión 1: en cara anterolateral derecha presenta  nódulo de a*b*c mm   volumen:  x cc,\nRelación con endometrio: a 2 mm de endometrio.\nPatrón vascular: periférico score IOTA 2.  Ecogenicidad:\nLesión 2: en cara anterolateral derecha presenta  nódulo de a*b*c mm   volumen:  x cc,\nRelación con endometrio: a 2 mm de endometrio.\nPatrón vascular: periférico score IOTA 2.  Ecogenicidad:\nLesión 3: en cara anterolateral derecha presenta  nódulo de a*b*c mm   volumen:  x cc,\nRelación con endometrio: a 2 mm de endometrio.\nPatrón vascular: periférico score IOTA 2.  Ecogenicidad:\nLesión 4: en cara anterolateral derecha presenta  nódulo de a*b*c mm   volumen:  x cc,\nRelación con endometrio: a 2 mm de endometrio.\nPatrón vascular: periférico score IOTA 2.  Ecogenicidad:\nLesión 5: en cara anterolateral derecha presenta  nódulo de a*b*c mm   volumen:  x cc,\nRelación con endometrio: a 2 mm de endometrio.\nPatrón vascular: periférico score IOTA 2.  Ecogenicidad:"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "estructura_2",
+            "label": "",
+            "type": "ficha",
+            "width": "full",
+            "col_estructura": "Estructura",
+            "col_descripcion": "Comentario",
+            "filas": [
+              {
+                "id": "cervix",
+                "label": "Cérvix:",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Examinado de características normales."
+                  }
+                ]
+              },
+              {
+                "id": "longitud_cervical",
+                "label": "Longitud cervical:",
+                "nivel": 0,
+                "template": "{{v}} mm.",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "patologia_cervical",
+                "label": "Patología cervical:",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "No"
+                  }
+                ]
+              },
+              {
+                "id": "anexo_derecho",
+                "label": "Anexo derecho:",
+                "nivel": 0,
+                "template": "Ovario visto de {{medidas}} mm volumen de {{vol}} cc. Características ecográficas normales.",
+                "slots": [
+                  {
+                    "id": "medidas",
+                    "label": "medidas",
+                    "type": "text"
+                  },
+                  {
+                    "id": "vol",
+                    "label": "vol",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "movilidad_ovarica",
+                "label": "Movilidad ovárica:",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Adecuada."
+                  }
+                ]
+              },
+              {
+                "id": "recuento_de_foliculos_antrales",
+                "label": "Recuento de folículos antrales",
+                "nivel": 0,
+                "template": "Se contabilizan {{n}} folículos periféricos  entre 2 a 9 mm.",
+                "slots": [
+                  {
+                    "id": "n",
+                    "label": "n",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "patologia_anexial",
+                "label": "Patología anexial:",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "No.\nLesión 1: adyacente a ovario presenta lesión de a*b*c mm   volumen:  x cc,\necogenicidad:\nEstructura: heterogénea.\nPatrón vascular: periférico score IOTA 2.  Ecogenicidad:"
+                  }
+                ]
+              },
+              {
+                "id": "anexo_izquierdo",
+                "label": "Anexo izquierdo:",
+                "nivel": 0,
+                "template": "Ovario visto de {{medidas}} mm volumen de {{vol}} cc. Características ecográficas normales.",
+                "slots": [
+                  {
+                    "id": "medidas",
+                    "label": "medidas",
+                    "type": "text"
+                  },
+                  {
+                    "id": "vol",
+                    "label": "vol",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "movilidad_ovarica_2",
+                "label": "Movilidad ovárica:",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Adecuada."
+                  }
+                ]
+              },
+              {
+                "id": "recuento_de_foliculos_antrales_2",
+                "label": "Recuento de folículos antrales",
+                "nivel": 0,
+                "template": "Se contabilizan {{n}} folículos periféricos  entre 2 a 9 mm.",
+                "slots": [
+                  {
+                    "id": "n",
+                    "label": "n",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "patologia_anexial_2",
+                "label": "Patología anexial:",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "No.\nLesión 1: adyacente a ovario presenta lesión de a*b*c mm   volumen:  x cc,\necogenicidad:\nEstructura: heterogénea.\nPatrón vascular: periférico score IOTA 2.  Ecogenicidad:"
+                  }
+                ]
+              },
+              {
+                "id": "compartimiento_anterior",
+                "label": "Compartimiento anterior:",
+                "nivel": 0,
+                "template": "Vejiga de  {{a}} mm con volumen de {{v}} cc.  Pared de  {{p}} mm.",
+                "slots": [
+                  {
+                    "id": "a",
+                    "label": "a",
+                    "type": "text"
+                  },
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "number"
+                  },
+                  {
+                    "id": "p",
+                    "label": "p",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "ureter_derecho",
+                "label": "Uréter derecho",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Visto hasta su porción parametrial, ecográficamente normal. No dilataciones (<6mm)."
+                  }
+                ]
+              },
+              {
+                "id": "ureter_derecho_2",
+                "label": "Uréter derecho",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "Visto hasta su porción parametrial, ecográficamente normal. No dilataciones (<6mm)."
+                  }
+                ]
+              },
+              {
+                "id": "patologia_de_compartimiento_anterior",
+                "label": "Patología de compartimiento anterior",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "No."
+                  }
+                ]
+              },
+              {
+                "id": "compartimiento_posterior",
+                "label": "Compartimiento Posterior:",
+                "nivel": 0,
+                "template": "",
+                "slots": []
+              },
+              {
+                "id": "tabique_recto_vaginal",
+                "label": "Tabique recto vaginal:",
+                "nivel": 0,
+                "template": "{{v}}",
+                "slots": [
+                  {
+                    "id": "v",
+                    "label": "v",
+                    "type": "text",
+                    "valor_base": "No lesiones."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "diagnostico",
+        "nombre": "DIAGNOSTICO ECOGRÁFICO:",
+        "campos": [
+          {
+            "id": "diagnostico",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "ÚTERO: ecográficamente normal\nENDOMETRIO: ecográficamente normal\nANEXO IZQUIERDO: ecográficamente normal\nANEXO DERECHO: ecográficamente normal\nCOMPARTIMIENTO ANTERIOR: ecográficamente normal\nCOMPARTIMIENTO POSTERIOR: ecográficamente normal"
+          }
+        ]
+      },
+      {
+        "id": "plan",
+        "nombre": "Plan sugerido:",
+        "campos": [
+          {
+            "id": "plan_sugerido",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "Seguir con los controles prenatales establecidos.\nPor favor, no dude en ponerse en contacto con nosotros si tiene más preguntas"
+          }
+        ]
+      },
+      {
+        "id": "nota_importante",
+        "nombre": "Nota importante",
+        "campos": [
+          {
+            "id": "nota_legal",
+            "label": "",
+            "type": "nota",
+            "width": "full",
+            "texto": "Nota importante: en esta exploración no se observan anomalías morfológicas fetales mayores. Sin embargo la detección depende de la edad gestacional (más confiable alrededor de la 20-24 semanas), del tipo de anomalías (algunas tienen poca o nula expresividad ecográfica), de las condiciones de la paciente (obesidad, falta de líquido amniótico, posición fetal, cirugía anterior, etc.). El ultrasonido únicamente puede informar de la existencia de posibles anomalías físicas y no de defectos congénitos de otra naturaleza (bioquímicos, metabólicos, genéticos, cromosómicos, etc.). En algunos casos, la detección de una anomalía será forzosamente tardía, dado que algunas patologías se originan o manifiestan en una etapa avanzada del embarazo. El ultrasonido, aunque orienta sobre la evolución del feto, no tiene por si mismo un valor absoluto para asegurar el bienestar fetal.\n\nEste estudio esta realizado bajo las normas internacionales establecidas en “Guidelines for performance of the antepartum obstetrical ultrasound examination” propuestas para la realización de un examen ecográfico prenatal, siguiendo las pautas para la ejecución y documentación de ecográfica obstétrica del segundo trimestre y bajo la Norma Oficial Mexicana NOM-028-SSA3-2012. Cuando es utilizado ultrasonido Doppler se mantienen los índices térmicos y mecánicos siempre por debajo de 1, esto como medida de seguridad emitida en la disposición ALARA (as low as reasonable achievable).",
+            "tamano": "pequeno"
+          }
+        ],
+        "sin_titulo": true
+      }
+    ]
+  }
+}

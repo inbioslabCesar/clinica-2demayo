@@ -1,0 +1,542 @@
+{
+  "nombre": "Ecografía genética primer trimestre",
+  "tipo_examen": "ecografia",
+  "descripcion": "Formato Dorcas validado por el Dr. Regalado (GENÉTICA / Primer Trimestre), con diagrama de cortes.",
+  "estructura_json": {
+    "pdf_layout_mode": "compact",
+    "sections": [
+      {
+        "id": "primer_trimestre",
+        "nombre": "Primer Trimestre",
+        "campos": [
+          {
+            "id": "paciente_bebe",
+            "label": "Paciente (bebé)",
+            "type": "text",
+            "width": "half",
+            "valor_base": ""
+          },
+          {
+            "id": "fur_corregida",
+            "label": "Fecha de última regla corregida",
+            "type": "date",
+            "width": "half",
+            "valor_base": ""
+          },
+          {
+            "id": "fpp",
+            "label": "Fecha probable de parto",
+            "type": "date",
+            "width": "half",
+            "valor_base": ""
+          },
+          {
+            "id": "fecha_examen",
+            "label": "Fecha de examen",
+            "type": "date",
+            "width": "half",
+            "valor_base": "hoy"
+          },
+          {
+            "id": "edad_gestacional",
+            "label": "Edad Gestacional",
+            "type": "text",
+            "width": "half",
+            "valor_base": "",
+            "computed": {
+              "tipo": "edad_gestacional",
+              "fur": "primer_trimestre.fur_corregida",
+              "al": "hoy"
+            }
+          }
+        ]
+      },
+      {
+        "id": "caracteristicas",
+        "nombre": "Carácterísticas Matenas y del Embarazo",
+        "campos": [
+          {
+            "id": "linea_peso",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Peso – kg : {{peso}}     Talla - cm: {{talla}}     Partos nates de 34 semanas: {{partos34}}",
+            "slots": [
+              {
+                "id": "peso",
+                "label": "peso",
+                "type": "number"
+              },
+              {
+                "id": "talla",
+                "label": "talla",
+                "type": "number"
+              },
+              {
+                "id": "partos34",
+                "label": "partos34",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "linea_pa",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Presión arterial Brazo derecho : {{pad}} mmHg     Presión arterial Brazo izquierdo : {{pai}} mmHg",
+            "slots": [
+              {
+                "id": "pad",
+                "label": "pad",
+                "type": "number"
+              },
+              {
+                "id": "pai",
+                "label": "pai",
+                "type": "number"
+              }
+            ]
+          },
+          {
+            "id": "linea_habitos",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Fuma: {{fuma}}     Diabetes: {{diabetes}}     Hipertensión crónica: {{hta}}",
+            "slots": [
+              {
+                "id": "fuma",
+                "label": "fuma",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              },
+              {
+                "id": "diabetes",
+                "label": "diabetes",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              },
+              {
+                "id": "hta",
+                "label": "hta",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "linea_autoinmune",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Lupus Eritematoso sistémico: {{lupus}}     Síndrome antifosfolipídico: {{saf}}",
+            "slots": [
+              {
+                "id": "lupus",
+                "label": "lupus",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              },
+              {
+                "id": "saf",
+                "label": "saf",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "linea_preeclamsia",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Antecedente de preeclamsia: {{preeclamsia}}     Tipo de concepción: {{concepcion}}",
+            "slots": [
+              {
+                "id": "preeclamsia",
+                "label": "preeclamsia",
+                "type": "select",
+                "valor_base": "no",
+                "options": [
+                  "no",
+                  "sí"
+                ]
+              },
+              {
+                "id": "concepcion",
+                "label": "concepcion",
+                "type": "select",
+                "valor_base": "Espontánea",
+                "options": [
+                  "Espontánea",
+                  "inducción de ovulación",
+                  "FIV",
+                  "ICSI"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ultrasonido",
+        "nombre": "Ultrasonido",
+        "campos": [
+          {
+            "id": "linea_1",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Ultrasonido:   Visualización: {{vis}}     Frecuencia cardiaca fetal: {{fcf}} lpm",
+            "slots": [
+              {
+                "id": "vis",
+                "label": "vis",
+                "type": "select",
+                "valor_base": "Limitada",
+                "options": [
+                  "Adecuada",
+                  "Limitada"
+                ]
+              },
+              {
+                "id": "fcf",
+                "label": "fcf",
+                "type": "number"
+              }
+            ]
+          },
+          {
+            "id": "linea_2",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Longitud céfalo nalgas LCN: {{lcn}} mm     Edad gestacional (LCN): {{sem}} SEMANAS {{dias}} DIAS",
+            "slots": [
+              {
+                "id": "lcn",
+                "label": "lcn",
+                "type": "number"
+              },
+              {
+                "id": "sem",
+                "label": "sem",
+                "type": "number"
+              },
+              {
+                "id": "dias",
+                "label": "dias",
+                "type": "number"
+              }
+            ]
+          },
+          {
+            "id": "linea_3",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Translucencia nucal (TN): {{tn}} mm     Hueso nasal: {{hn}}",
+            "slots": [
+              {
+                "id": "tn",
+                "label": "tn",
+                "type": "number"
+              },
+              {
+                "id": "hn",
+                "label": "hn",
+                "type": "select",
+                "valor_base": "PRESENTE",
+                "options": [
+                  "PRESENTE",
+                  "AUSENTE"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "linea_4",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "IP Ductus Venoso: Onda A positiva  IP : {{ipdv}}     Doppler tricuspídeo: {{dt}}",
+            "slots": [
+              {
+                "id": "ipdv",
+                "label": "ipdv",
+                "type": "number"
+              },
+              {
+                "id": "dt",
+                "label": "dt",
+                "type": "text",
+                "valor_base": "<60cm/s"
+              }
+            ]
+          },
+          {
+            "id": "linea_5",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Placenta: {{pl}}     Líquido: {{liq}}",
+            "slots": [
+              {
+                "id": "pl",
+                "label": "pl",
+                "type": "text",
+                "valor_base": "Posterior Baja"
+              },
+              {
+                "id": "liq",
+                "label": "liq",
+                "type": "text",
+                "valor_base": "Volumen adecuado"
+              }
+            ]
+          },
+          {
+            "id": "linea_6",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "IP arteria uterina derecha : {{a}}     IP arteria uterina izquierda : {{b}}     IP medio: {{c}}",
+            "slots": [
+              {
+                "id": "a",
+                "label": "a",
+                "type": "number"
+              },
+              {
+                "id": "b",
+                "label": "b",
+                "type": "number"
+              },
+              {
+                "id": "c",
+                "label": "c",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "sin_titulo": true
+      },
+      {
+        "id": "detalles_visualizacion",
+        "nombre": "Detalles de la visualización",
+        "campos": [
+          {
+            "id": "diagrama_cortes",
+            "label": "",
+            "type": "image",
+            "width": "full",
+            "asset_archivo": "assets/diagrama_primer_trimestre.png",
+            "ancho_mm": 75,
+            "alineacion": "center",
+            "leyenda": "",
+            "marcas_editables": false
+          },
+          {
+            "id": "detalle",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "Cabeza: Cráneo íntegro, estructuras simétricas y de configuración normal separadas por línea media (ventrículos, plexos coroideos,). Translucencia intracraneal presente.\nCara: Dos órbitas, triángulo nasal normal. Perfil fetal observando hueso nasal presente, integridad de maxilar superior e inferior.\nCuello: Forma normal, no se observan masas, sacos linfáticos o higroma.\nColumna vertebral: Se observa alineada y aparentemente íntegra.Corazón: Situs solitus. Cuatro cámaras normal. Llenado ventricular normal. Ritmo cardíaco regular con frecuencia normal.\nTórax: Configuración normal, pulmones aparentemente normalesl. Diafragma sin anomalías evidentes.\nAbdomen: Pared abdominal íntegra normal, inserción correcta del cordón umbilical. Cámara gástrica presente. Asas intestinales con ecogenicidad normal. Hígado sin alteraciones aparentes. Vejiga ,visible con tamaño normal."
+          }
+        ]
+      },
+      {
+        "id": "riesgos",
+        "nombre": "Riesgos y Asesoramiento:",
+        "campos": [
+          {
+            "id": "tabla_riesgos",
+            "label": "",
+            "type": "table",
+            "width": "full",
+            "row_header": "CONDICIÓN",
+            "columns": [
+              {
+                "id": "riesgo_basal",
+                "label": "RIESGO BASAL",
+                "type": "text"
+              },
+              {
+                "id": "riesgo_ajustado",
+                "label": "RIESGO AJUSTADO",
+                "type": "text"
+              },
+              {
+                "id": "interpretacion",
+                "label": "INTERPRETACIÓN",
+                "type": "text"
+              }
+            ],
+            "rows": [
+              {
+                "id": "trisomia_21",
+                "label": "Trisomía 21",
+                "defaults": {
+                  "riesgo_basal": "1:",
+                  "riesgo_ajustado": "1:",
+                  "interpretacion": "Bajo riesgo"
+                }
+              },
+              {
+                "id": "trisomia_18",
+                "label": "Trisomía 18",
+                "defaults": {
+                  "riesgo_basal": "1:",
+                  "riesgo_ajustado": "1:",
+                  "interpretacion": "Bajo riesgo"
+                }
+              },
+              {
+                "id": "trisomia_13",
+                "label": "Trisomía 13",
+                "defaults": {
+                  "riesgo_basal": "1:",
+                  "riesgo_ajustado": "1:",
+                  "interpretacion": "Bajo riesgo"
+                }
+              },
+              {
+                "id": "preeclampsia_37_semanas",
+                "label": "Preeclampsia <37 semanas",
+                "defaults": {
+                  "riesgo_basal": "----",
+                  "riesgo_ajustado": "1:",
+                  "interpretacion": "Bajo riesgo"
+                }
+              },
+              {
+                "id": "restriccion_del_crecimiento_fetal_37_semanas",
+                "label": "Restricción del crecimiento fetal <37 semanas",
+                "defaults": {
+                  "riesgo_basal": "----",
+                  "riesgo_ajustado": "----",
+                  "interpretacion": "----"
+                }
+              }
+            ]
+          },
+          {
+            "id": "nota_riesgos",
+            "label": "",
+            "type": "nota",
+            "width": "full",
+            "texto": "El riesgo basal se basa en la edad materna (35 años). El riesgo ajustado es el riesgo en el momento del cribado, calculado según el riesgo basal y factores ecográficos (tamaño de la translucencia nucal fetal, hueso nasal, Doppler tricúspideo, Doppler del ductus venoso, actividad cardíaca fetal).\n\nEl riesgo de preeclampsia y restricción de crecimiento intrauterino están basados en características demográficas maternas, historia médica y obstétrica, Doppler de las arterias uterinas y la presión arterial media (PAM).\n\nEl riesgo estimado ha sido calculado por el software de la FMF (versión 2.81) y está basado en los hallazgos procedentes de una extensa investigación coordinada por la Fetal Medicine Foundation. El cálculo de riesgo únicamente es válido si el ultrasonido fue realizado por un especialista acreditado por la Fetal Medicine Foundation. (www.fetalmedine.com).",
+            "tamano": "normal"
+          }
+        ]
+      },
+      {
+        "id": "impresion",
+        "nombre": "Impresión Diagnóstica:",
+        "campos": [
+          {
+            "id": "impresion_texto",
+            "label": "",
+            "type": "sentence",
+            "width": "full",
+            "template": "Feto único con edad gestacional de {{sem}} semanas y {{dias}} días según LCN.",
+            "slots": [
+              {
+                "id": "sem",
+                "label": "sem",
+                "type": "number"
+              },
+              {
+                "id": "dias",
+                "label": "dias",
+                "type": "number"
+              }
+            ],
+            "siempre": true
+          }
+        ]
+      },
+      {
+        "id": "comentarios",
+        "nombre": "Comentarios:",
+        "campos": [
+          {
+            "id": "comentarios",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "Riesgo bajo para cromosomopatías por ultrasonido.\nRiesgo bajo para preeclampsia <37 semanas\nRiesgo bajo para restricción del crecimiento fetal <37semanas\nNo se observan alteraciones estructurales valorables al primer trimestre"
+          }
+        ]
+      },
+      {
+        "id": "hallazgos",
+        "nombre": "Hallazgos:",
+        "campos": [
+          {
+            "id": "hallazgos",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "Ninguno"
+          }
+        ]
+      },
+      {
+        "id": "plan",
+        "nombre": "Plan materno fetal sugerido:",
+        "campos": [
+          {
+            "id": "plan_sugerido",
+            "label": "",
+            "type": "textarea",
+            "width": "full",
+            "valor_base": "Continuar con los controles obstétricos programados.\nPor favor, no dude en ponerse en contacto con nosotros si tiene más preguntas"
+          }
+        ]
+      },
+      {
+        "id": "nota_importante",
+        "nombre": "Nota importante",
+        "campos": [
+          {
+            "id": "nota_legal",
+            "label": "",
+            "type": "nota",
+            "width": "full",
+            "texto": "Nota importante: la paciente esta informada de que la precisión ecográfica para el diagnóstico de patologías fetales (incluye sexo fetal) depende de la edad gestacional(más fiable alrededor de la 20-24 semanas), del tipo de anomalías (algunas tienen poca o nula expresividad ecográfica), de las condiciones de la paciente (obesidad, falta de líquido amniótico, posición fetal, cirugía anterior, etc.). El ultrasonido sólo puede informar de la existencia de posibles anomalías físicas y no de defectos congénitos de otra naturaleza (bioquímicos, metabólicos, genéticos, cromosómicos, etc.). En algunos casos, la detección de una anomalía será forzosamente tardía (infecciones fetales, algunas anomalías digestivas, obstrucciones urinarias e intestinales, trastornos del desarrollo del esqueleto, cerebrales, etc.), dado que tales patologías se originan o manifiestan en una etapa avanzada de la gestación. El ultrasonido, aunque orienta sobre la evolución del feto, no tiene por si sola un valor absoluto para asegurar el bienestar fetal.\n\nNota importante: Este estudio esta realizado bajo las normas internacionales establecidas en las guías internacionales propuestas para la realización de un examen ecográfico prenatal. Cuando es utilizado ultrasonido Doppler se mantienen los índices térmicos y mecánicos siempre por debajo de 1, esto como medida de seguridad emitida en la disposición ALARA (as low as reasonable achievable).",
+            "tamano": "pequeno"
+          }
+        ],
+        "sin_titulo": true
+      }
+    ]
+  }
+}

@@ -4221,13 +4221,45 @@ prueba('imagenología v2: las secciones pueden ocultar su título en el PDF', fu
 });
 
 
-prueba('plantillas Dorcas: los 3 JSON piloto son válidos, no pierden campos al normalizar y sus valores base son coherentes', function () {
+
+prueba('imagenología v2 (BD): una plantilla con campos nuevos no recibe el relleno genérico «Sin alteraciones relevantes.» en sus textos vacíos, y una antigua sí', function () {
+    global $mysqli, $marcador;
+    $ids = [];
+    try {
+        foreach (['v2' => [['id' => 'f', 'label' => 'F', 'type' => 'date'], ['id' => 'color', 'label' => 'COLOR', 'type' => 'text']], 'viejo' => [['id' => 'color', 'label' => 'COLOR', 'type' => 'text']]] as $k => $campos) {
+            $r = ejecutarApi('api_imagenologia_plantillas.php', 'POST', json_encode(['nombre' => "$marcador $k", 'tipo_examen' => 'ecografia', 'estructura_json' => ['sections' => [['id' => 's', 'nombre' => 'S', 'campos' => $campos]]]]));
+            verdadero(!empty($r['success']), json_encode($r));
+            $g = ejecutarApi('api_imagenologia_plantillas.php', 'GET', 'id=' . (int)$r['id']);
+            $ids[] = (int)$r['id'];
+            $color = array_values(array_filter($g['plantilla']['estructura_json']['sections'][0]['campos'], fn($c) => $c['id'] === 'color'))[0];
+            if ($k === 'v2') iguales('', $color['valor_base'], 'plantilla v2: el texto vacío sigue vacío');
+            else verdadero($color['valor_base'] !== '', 'plantilla antigua: conserva su comportamiento de siempre');
+        }
+    } finally {
+        foreach ($ids as $id) $mysqli->query('DELETE FROM imagenologia_plantillas WHERE id = ' . $id . " AND nombre LIKE '%" . $mysqli->real_escape_string($marcador) . "%'");
+    }
+}, true);
+
+
+prueba('plantillas Dorcas: los 14 JSON son válidos, no pierden campos al normalizar y sus valores base son coherentes', function () {
     global $root;
     $archivos = glob($root . '/plantillas/dorcas/*.json');
-    iguales(3, count($archivos), 'chequeo, transvaginal y morfológica');
+    iguales(14, count($archivos), 'las 14 ecografías del Dr. Regalado');
+    $nombres = [];
     foreach ($archivos as $a) {
         $d = json_decode(file_get_contents($a), true);
         verdadero(is_array($d), basename($a) . ': JSON válido');
+        $nombres[] = $d['nombre'];
+        foreach ($d['estructura_json']['sections'] as &$sc) {
+            foreach ($sc['campos'] as &$cc) {
+                if (($cc['type'] ?? '') === 'image') {
+                    verdadero(is_file($root . '/plantillas/dorcas/' . $cc['asset_archivo']), basename($a) . ': existe la imagen ' . $cc['asset_archivo']);
+                    $cc['asset_id'] = 1; // el cargador lo reemplaza por el id real de cada clínica
+                }
+            }
+            unset($cc);
+        }
+        unset($sc);
         $origen = 0; foreach ($d['estructura_json']['sections'] as $sec) $origen += count($sec['campos']);
         $norm = img_normalize_secciones($d['estructura_json']['sections']);
         $final = 0; foreach ($norm as $sec) $final += count($sec['campos']);
@@ -4236,6 +4268,7 @@ prueba('plantillas Dorcas: los 3 JSON piloto son válidos, no pierden campos al 
         iguales([], img_campos_validar_defaults($norm), basename($a) . ': valores base coherentes con sus opciones');
         iguales('compact', $d['estructura_json']['pdf_layout_mode']);
     }
+    iguales(count($nombres), count(array_unique($nombres)), 'nombres de plantilla únicos');
     $morf = json_decode(file_get_contents($root . '/plantillas/dorcas/morfologica.json'), true);
     $nota = '';
     foreach ($morf['estructura_json']['sections'] as $sec) foreach ($sec['campos'] as $c) if ($c['id'] === 'nota_legal') $nota = $c['texto'];

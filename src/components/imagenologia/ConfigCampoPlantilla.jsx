@@ -136,6 +136,17 @@ function ConfigFicha({ campo, onChange }) {
           <input type="text" value={campo.col_descripcion ?? 'DESCRIPCIÓN'} onChange={(e) => onChange({ col_descripcion: e.target.value })} className={INP} />
         </div>
       </div>
+      <div>
+        <label className={LBL}>Columnas adicionales de texto libre (opcional, una por línea; máx. 3)</label>
+        <input
+          type="text"
+          value={(campo.cols_extra || []).join(' ; ')}
+          onChange={(e) => onChange({ cols_extra: e.target.value.split(';').map((x) => x.trim()).filter(Boolean).slice(0, 3) })}
+          className={INP}
+          placeholder="Anormal ; No visible"
+        />
+        <p className="mt-0.5 text-[11px] text-slate-400">Separadas por «;». Útil para tablas «Normal / Anormal / No visible» donde el médico escribe en la columna que corresponda.</p>
+      </div>
       <Lineas
         etiqueta="Filas de la tabla (una por línea)"
         ayuda={'Formato: «Rótulo :: descripción». Empieza con «- » para una subfila sangrada. Sin «::» es un rótulo de grupo. '

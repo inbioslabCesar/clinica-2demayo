@@ -21,7 +21,7 @@ export const TIPOS_HIJO_GRUPO = ['text', 'textarea', 'number', 'date', 'select',
 /** Tipos que pinta CampoInformeImagenologia (el resto lo sigue pintando el modal como antes). */
 export const TIPOS_CON_COMPONENTE = ['select', 'radio', 'date', 'multiselect', 'sentence', 'checklist', 'table', 'group', 'image', 'ficha', 'nota'];
 export const TIPOS_COLUMNA = ['text', 'number', 'select'];
-export const TIPOS_SLOT = ['text', 'number', 'select', 'date'];
+export const TIPOS_SLOT = ['text', 'number', 'select', 'date', 'textarea'];
 
 export function slugify(text) {
   return String(text || '')
@@ -272,10 +272,11 @@ export function textoLegibleCampo(campo, valor) {
     if (!esObjeto(vals)) return '';
     return (campo.filas || []).map((f) => {
       const fila = esObjeto(vals[f.id]) ? vals[f.id] : {};
-      if (!(f.slots || []).some((sl) => !vacio(fila[sl.id]))) return '';
+      if (!(f.slots || []).some((sl) => !vacio(fila[sl.id])) && !(campo.cols_extra || []).some((_, i) => !vacio(fila[`_c${i + 1}`]))) return '';
       const v2 = {};
       (f.slots || []).forEach((sl) => { v2[sl.id] = fmtSlot(sl, fila[sl.id]); });
-      return `${String(f.label).trim()} ${renderFrase(f.template, v2, '___', f.slots)}`;
+      const extras = (campo.cols_extra || []).map((e, i) => (vacio(fila[`_c${i + 1}`]) ? '' : `${e}: ${fila[`_c${i + 1}`]}`)).filter(Boolean);
+      return `${String(f.label).trim()} ${renderFrase(f.template, v2, '___', f.slots)}${extras.length ? ` (${extras.join('; ')})` : ''}`;
     }).filter(Boolean).join('\n');
   }
   if (tipo === 'checklist') {
@@ -469,8 +470,9 @@ export function campoParaEstructura(c, normalizarAncho = (w) => w) {
     out.tamano = c.tamano === 'pequeno' ? 'pequeno' : 'normal';
   }
   if (tipo === 'ficha') {
-    out.col_estructura = String(c.col_estructura || 'ESTRUCTURA');
+    out.col_estructura = String(c.col_estructura ?? 'ESTRUCTURA');
     out.col_descripcion = String(c.col_descripcion || 'DESCRIPCIÓN');
+    out.cols_extra = (Array.isArray(c.cols_extra) ? c.cols_extra : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 3);
     out.filas = (Array.isArray(c.filas) ? c.filas : []).map((f) => ({
       id: f.id, label: f.label, nivel: f.nivel >= 1 ? 1 : 0, template: String(f.template || ''),
       slots: sincronizarSlots(String(f.template || ''), f.slots),
@@ -509,7 +511,7 @@ export function parseTokenHueco(spec) {
   const id = slugify(idRaw || 'valor');
   const type = TIPOS_SLOT.includes(String(tipoRaw || '').toLowerCase()) ? String(tipoRaw).toLowerCase() : 'text';
   const slot = { id, label: id, type };
-  if (base) slot.valor_base = base;
+  if (base) slot.valor_base = base.replace(/\\n/g, '\n');
   if (type === 'select') slot.options = String(opsRaw || '').split(';').map((o) => o.trim()).filter(Boolean);
   const m = /^volumen:([a-z0-9_]+),([a-z0-9_]+),([a-z0-9_]+)$/i.exec(calc || '');
   if (m) slot.computed = { tipo: 'volumen', de: [m[1], m[2], m[3]].map((x) => x.toLowerCase()) };
@@ -551,7 +553,7 @@ export function filasFichaATexto(filas) {
     const desc = String(f.template || '').replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, id) => {
       const s = slots.get(String(id).toLowerCase());
       if (!s) return `{{${id}}}`;
-      const partes = [s.id, s.type || 'text', s.valor_base || '', s.type === 'select' ? (s.options || []).join(';') : '',
+      const partes = [s.id, s.type || 'text', String(s.valor_base || '').replace(/\n/g, '\\n'), s.type === 'select' ? (s.options || []).join(';') : '',
         s.computed?.tipo === 'volumen' ? `volumen:${s.computed.de.join(',')}` : ''];
       while (partes.length > 1 && partes[partes.length - 1] === '') partes.pop();
       return `{{${partes.join('|')}}}`;

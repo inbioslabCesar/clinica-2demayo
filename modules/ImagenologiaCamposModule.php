@@ -14,7 +14,7 @@
 const IMG_CAMPOS_TIPOS_SIMPLES = ['text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox'];
 const IMG_CAMPOS_TIPOS_COMPLEJOS = ['multiselect', 'sentence', 'checklist', 'table', 'group', 'image', 'ficha', 'nota'];
 const IMG_CAMPOS_TIPOS_COLUMNA = ['text', 'number', 'select'];
-const IMG_CAMPOS_TIPOS_SLOT = ['text', 'number', 'select', 'date'];
+const IMG_CAMPOS_TIPOS_SLOT = ['text', 'number', 'select', 'date', 'textarea'];
 const IMG_CAMPOS_ANCHOS = ['sixth', 'quarter', 'third', 'half', 'full'];
 
 function img_campos_tipos_validos(): array {
@@ -140,8 +140,10 @@ function img_campos_config_tipo(array $c, string $tipo): array {
         if (!empty($c['siempre'])) $extra['siempre'] = true; // se imprime aunque no se haya llenado (huecos «___»)
     }
     if ($tipo === 'ficha') {
-        $extra['col_estructura'] = img_campos_texto_corto($c['col_estructura'] ?? 'ESTRUCTURA', 60) ?: 'ESTRUCTURA';
+        $extra['col_estructura'] = array_key_exists('col_estructura', $c) ? img_campos_texto_corto($c['col_estructura'], 60) : 'ESTRUCTURA';
         $extra['col_descripcion'] = img_campos_texto_corto($c['col_descripcion'] ?? 'DESCRIPCIÓN', 60) ?: 'DESCRIPCIÓN';
+        // Columnas adicionales de texto libre (p. ej. «Anormal» y «No visible» junto a «Normal»).
+        $extra['cols_extra'] = array_slice(img_campos_lista_opciones($c['cols_extra'] ?? [], 3), 0, 3);
         $filas = [];
         $usados = [];
         foreach ((array)($c['filas'] ?? []) as $f) {
@@ -440,20 +442,27 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
         // Como en el formato del doctor, la tabla imprime TODAS sus filas; lo que no se llenó queda con «___».
         $vals = img_campos_json($raw, []);
         if (!is_array($vals)) $vals = [];
+        $extras = array_values((array)($campo['cols_extra'] ?? []));
         $rows = '';
         foreach ((array)($campo['filas'] ?? []) as $f) {
+            $fila = (array)($vals[$f['id']] ?? []);
             $txt = trim((string)$f['template']) === ''
                 ? ''
-                : img_campos_frase_de((string)$f['template'], (array)$f['slots'], (array)($vals[$f['id']] ?? []), true, true);
+                : nl2br(img_campos_frase_de((string)$f['template'], (array)$f['slots'], $fila, true, true));
             $sangria = $f['nivel'] >= 1 ? 'padding-left:16px;' : 'color:#1d3d7a;';
             $rows .= '<tr style="page-break-inside:avoid;"><td style="' . IMG_CAMPOS_TD . 'background:#f3f6fb;width:34%;' . $sangria . '">' . img_campos_esc($f['label']) . '</td>'
-                . '<td style="' . IMG_CAMPOS_TD . '">' . $txt . '</td></tr>';
+                . '<td style="' . IMG_CAMPOS_TD . '">' . $txt . '</td>';
+            foreach ($extras as $i => $_) {
+                $rows .= '<td style="' . IMG_CAMPOS_TD . 'width:14%;">' . nl2br(img_campos_esc(trim((string)($fila['_c' . ($i + 1)] ?? '')))) . '</td>';
+            }
+            $rows .= '</tr>';
         }
         if ($rows === '') return '';
         $th = 'background:#0b2a63;color:#ffffff;border:1px solid #0b2a63;padding:3px 5px;font-size:9px;text-align:center;';
-        return '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;"><thead><tr><th style="' . $th . '">'
-            . img_campos_esc($campo['col_estructura'] ?? 'ESTRUCTURA') . '</th><th style="' . $th . '">'
-            . img_campos_esc($campo['col_descripcion'] ?? 'DESCRIPCIÓN') . '</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+        $cab = '<th style="' . $th . '">' . img_campos_esc($campo['col_estructura'] ?? 'ESTRUCTURA') . '</th><th style="' . $th . '">'
+            . img_campos_esc($campo['col_descripcion'] ?? 'DESCRIPCIÓN') . '</th>';
+        foreach ($extras as $e) $cab .= '<th style="' . $th . '">' . img_campos_esc($e) . '</th>';
+        return '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;"><thead><tr>' . $cab . '</tr></thead><tbody>' . $rows . '</tbody></table>';
     }
     if ($tipo === 'checklist') {
         $vals = img_campos_json($raw, []);

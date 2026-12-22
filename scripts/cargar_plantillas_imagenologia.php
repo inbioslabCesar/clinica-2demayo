@@ -14,6 +14,7 @@
  */
 require_once __DIR__ . '/../config/db_resolver.php';
 require_once __DIR__ . '/../modules/ImagenologiaCamposModule.php';
+require_once __DIR__ . '/../modules/ImagenologiaAssetsModule.php';
 
 $args = array_slice($argv, 1);
 $dry = in_array('--dry-run', $args, true);
@@ -48,6 +49,29 @@ foreach ($archivos as $archivo) {
         continue;
     }
     $nombre = trim((string)$data['nombre']);
+    // Campos de tipo imagen con "asset_archivo" (ruta relativa a la carpeta de la plantilla): se sube la imagen a esta
+    // clínica (idempotente por nombre) y se enlaza su id. El id de la BD de otra clínica nunca se arrastra en el JSON.
+    foreach ($data['estructura_json']['sections'] as &$secImg) {
+        foreach ($secImg['campos'] as &$cImg) {
+            if (($cImg['type'] ?? '') !== 'image' || empty($cImg['asset_archivo'])) continue;
+            $rutaImg = rtrim($ruta, '/\\') . '/' . ltrim((string)$cImg['asset_archivo'], '/\\');
+            $nombreAsset = 'dorcas:' . basename($rutaImg);
+            if (!is_file($rutaImg)) { echo "  ✖ $nombreArchivo: no existe la imagen {$cImg['asset_archivo']}\n"; $errores++; continue 2; }
+            img_assets_asegurar_tabla($db);
+            $stA = $db->prepare('SELECT id FROM imagenologia_plantilla_assets WHERE nombre = ? AND es_activo = 1 LIMIT 1');
+            $stA->bind_param('s', $nombreAsset); $stA->execute();
+            $filaA = $stA->get_result()->fetch_assoc(); $stA->close();
+            if ($filaA) { $cImg['asset_id'] = (int)$filaA['id']; }
+            elseif ($dry) { $cImg['asset_id'] = 1; }
+            else {
+                $r = img_assets_guardar($db, ['error' => UPLOAD_ERR_OK, 'tmp_name' => $rutaImg, 'size' => filesize($rutaImg), 'name' => basename($rutaImg)], $nombreAsset, 0);
+                if (!$r['ok']) { echo "  ✖ $nombreArchivo: {$r['error']}\n"; $errores++; continue 2; }
+                $cImg['asset_id'] = (int)$r['id'];
+            }
+        }
+        unset($cImg);
+    }
+    unset($secImg);
     $tipo = trim((string)($data['tipo_examen'] ?? 'ecografia'));
     $secciones = img_normalize_secciones($data['estructura_json']['sections']);
     $errId = img_validate_structure_ids($secciones);

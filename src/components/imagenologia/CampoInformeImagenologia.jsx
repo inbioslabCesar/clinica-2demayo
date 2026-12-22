@@ -93,7 +93,7 @@ function FraseEditable({ template, slots, vals, onPoner, claseExtra = '' }) {
         if (!slot) return null;
         const tipo = slot.type || 'text';
         const largoTexto = String(slot.valor_base || '').length;
-        const ancho = tipo === 'number' ? 'w-20' : tipo === 'date' ? 'w-36' : tipo === 'select' ? 'w-44' : largoTexto > 30 ? 'w-72' : 'w-48';
+        const ancho = tipo === 'textarea' ? 'w-full' : tipo === 'number' ? 'w-20' : tipo === 'date' ? 'w-36' : tipo === 'select' ? 'w-44' : largoTexto > 30 ? 'w-72' : 'w-48';
         return (
           <span key={i} className={`inline-block ${ancho}`} title={slot.label}>
             <ControlSimple campo={slot} valor={vals[slot.id]} onChange={(v) => onPoner(slot.id, v)} compacto />
@@ -127,8 +127,9 @@ function Ficha({ campo, valor, onChange }) {
       <table className="w-full text-sm border-collapse">
         <thead>
           <tr className="bg-[#0b2a63] text-white">
-            <th className="border border-[#0b2a63] px-2 py-1 text-center font-medium w-1/3">{campo.col_estructura || 'ESTRUCTURA'}</th>
+            <th className="border border-[#0b2a63] px-2 py-1 text-center font-medium w-1/3">{campo.col_estructura ?? 'ESTRUCTURA'}</th>
             <th className="border border-[#0b2a63] px-2 py-1 text-center font-medium">{campo.col_descripcion || 'DESCRIPCIÓN'}</th>
+            {(campo.cols_extra || []).map((e) => <th key={e} className="border border-[#0b2a63] px-2 py-1 text-center font-medium w-32">{e}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -140,6 +141,13 @@ function Ficha({ campo, valor, onChange }) {
                   <FraseEditable template={f.template} slots={f.slots} vals={vals[f.id] || {}} onPoner={(slotId, v) => poner(f.id, slotId, v)} />
                 ) : null}
               </td>
+              {(campo.cols_extra || []).map((e, i) => (
+                <td key={e} className="border px-1 py-0.5">
+                  {f.template ? (
+                    <input type="text" value={vals[f.id]?.[`_c${i + 1}`] || ''} onChange={(ev) => poner(f.id, `_c${i + 1}`, ev.target.value)} className={`${INPUT_SM} w-full`} />
+                  ) : null}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>

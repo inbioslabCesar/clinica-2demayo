@@ -1,13 +1,26 @@
 # Plantillas de imagenología — Centro Médico Dorcas
 
-Formatos validados por el Dr. Regalado, reconstruidos desde los PPT/Word originales como plantillas
+Las 14 ecografías validadas por el Dr. Regalado, reconstruidas desde los PPT/Word originales como plantillas
 dinámicas (editables desde **Plantillas de imagenología**). Logo, cabecera, firma y pie del informe son los del sistema.
 
 | Archivo | Plantilla |
 |---|---|
-| `transvaginal.json` | Ecografía transvaginal / pélvica (PÉLVICO) |
 | `chequeo_ginecologico.json` | Chequeo ginecológico integral (PÉLVICO + MAMA) |
-| `morfologica.json` | Ecografía morfológica fetal (MORFOLOGIA FETAL) |
+| `transvaginal.json` | Ecografía transvaginal / pélvica |
+| `mama.json` | Ecografía de mama |
+| `piso_pelvico.json` | Ecografía de piso pélvico |
+| `mapeo_endometriosis.json` | Mapeo de endometriosis |
+| `permeabilidad_trompas.json` | Valoración de permeabilidad de trompas |
+| `colposcopia.json` | Reporte de colposcopia (con rueda colposcópica; el médico coloca marcas numeradas) |
+| `menor_11_semanas.json` | Ecografía menor de 11 semanas |
+| `obstetrica.json` | Ecografía obstétrica Dorcas |
+| `morfologica.json` | Ecografía morfológica fetal |
+| `genetica.json` | Ecografía genética primer trimestre (con diagrama de cortes a–q) |
+| `doppler.json` | Crecimiento fetal Doppler |
+| `ecocardiografia.json` | Ecocardiografía fetal |
+| `neurosonografia.json` | Neurosonografía fetal |
+
+`assets/` contiene los dos diagramas (cortes del primer trimestre y rueda colposcópica); el cargador los sube a cada clínica.
 
 ## Cargarlas en una clínica
 
@@ -18,16 +31,26 @@ php scripts/cargar_plantillas_imagenologia.php plantillas/dorcas --actualizar  #
 ```
 
 Es idempotente, no borra ni desactiva nada, y los informes ya emitidos conservan su propia copia de la plantilla.
+Las plantillas quedan con fecha antigua a propósito para no convertirse en la predeterminada de todas las ecografías.
 
 ## Fidelidad con el formato del doctor
-- **Los textos son los del PPTX, tal cual**, incluida su ortografía (ver abajo). La nota legal de la Morfológica se toma
-  textualmente del archivo y es una *nota fija*: se imprime igual en todos los informes y el médico no la edita.
-- La tabla «ESTRUCTURA | DESCRIPCIÓN» es un campo **Ficha**: cada fila es un rótulo y una frase con huecos prellenada con
-  el resultado normal; el médico solo cambia lo anormal. Las filas/rótulos sin datos no se imprimen.
+- **Los textos son los del PPTX/DOCX, tal cual**, incluida su ortografía; las notas legales son *notas fijas* (se imprimen
+  igual en todos los informes y el médico no las edita). Se verificó con una auditoría automática contra cada archivo.
+- Tabla «ESTRUCTURA | DESCRIPCIÓN» = campo **Ficha**; las tablas «Normal / Anormal / No visible» con texto = Ficha con
+  columnas adicionales; los checklists de anatomía fetal = **Checklist** con filas de grupo.
 - Lo que el original resuelve con «Homogéneo / Heterogéneo» (alternativas en rojo) es una lista desplegable.
-- Valores prellenados como en el original: «no» en antecedentes, «espontánea», «Limitada», «Adecuado», «Negativo»,
-  «Bajo riesgo», «Ninguno», «Continuar con los controles obstétricos programados.», etc.
+
+## Valores de muestra que el original trae prellenados (confirmar con el doctor)
+«no» en antecedentes, «espontánea», «Limitada», «Adecuado», «Negativo», «Bajo riesgo», «Ninguno»; en **Doppler**: FCF «140 lpm»
+y columna de líquido «40»; en el **Mapeo**, el texto de ejemplo de las lesiones (Patología miometrial / anexial). Si el
+médico no los cambia, se imprimen tal cual.
 
 ## Erratas del original que se conservaron (para que el doctor decida)
-«Carácterísticas Matenas y del Embarazo», «DESCRICIÓN» (mama), «preeclamsia», «cervicometria», «Talamos», «Orbitas»,
-«liquido libre», «Numero de vasos de cordón». Corregirlas es cambiar el texto en el constructor (o en el JSON y volver a cargar con `--actualizar`).
+«Carácterísticas Matenas y del Embarazo», «DESCRICIÓN» (mama), «Partos nates de 34 semanas», «preeclamsia», «cervicometria»,
+«Talamos», «Orbitas», «liquido libre», «Alcohol::», «Cuepo del cuerpo calloso», «Hemsferio», «transveersal», «Ecograficamnete»,
+«haito genital», «Uréter derecho» repetido (el 2.º sería izquierdo), «VAGIANAL», «Resíduo». Corregirlas es cambiar el texto en
+el constructor (o en el JSON y volver a cargar con `--actualizar`).
+
+## No incluido a propósito
+Carátula, logos, cabecera y pie de Dorcas, y el bloque de firma impreso en el PPT: el informe usa los del sistema
+(nombre, CMP y RNE del médico asignado).

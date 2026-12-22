@@ -187,6 +187,14 @@ function img_decode_row(array $row): array {
 
     if (isset($row['estructura_json']['sections']) && is_array($row['estructura_json']['sections'])) {
         $tipoExamen = (string)($row['tipo_examen'] ?? '');
+        // Las plantillas con campos del modelo v2 (frase, ficha, tabla, fecha…) definen su propio texto base: el relleno
+        // genérico «Sin alteraciones relevantes.» es solo para plantillas antiguas con campos de texto sin base.
+        $plantillaV2 = false;
+        foreach ($row['estructura_json']['sections'] as $secV2) {
+            foreach ((array)($secV2['campos'] ?? []) as $cV2) {
+                if (img_campos_es_complejo_pdf((string)($cV2['type'] ?? '')) || in_array(($cV2['type'] ?? ''), ['radio', 'select'], true) && !empty($cV2['options'])) { $plantillaV2 = true; break 2; }
+            }
+        }
         foreach ($row['estructura_json']['sections'] as $sIdx => $section) {
             $sectionId = (string)($section['id'] ?? '');
             if (!isset($section['campos']) || !is_array($section['campos'])) {
@@ -197,7 +205,7 @@ function img_decode_row(array $row): array {
                 $tipoCampoDecode = strtolower(trim((string)($campo['type'] ?? 'textarea')));
                 $admiteBaseGenerica = in_array($tipoCampoDecode, ['text', 'textarea', 'number', 'checkbox'], true)
                     || ($tipoCampoDecode === 'select' && empty($campo['options']));
-                if ($valorBase === '' && $admiteBaseGenerica) {
+                if ($valorBase === '' && $admiteBaseGenerica && !$plantillaV2) {
                     $valorBase = img_default_valor_base((array)$campo, $tipoExamen, $sectionId);
                 }
                 $valorBase = img_fix_mojibake_string($valorBase);
