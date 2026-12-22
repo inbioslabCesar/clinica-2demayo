@@ -86,12 +86,12 @@
               {
                 "id": "pad",
                 "label": "pad",
-                "type": "number"
+                "type": "text"
               },
               {
                 "id": "pai",
                 "label": "pai",
-                "type": "number"
+                "type": "text"
               }
             ]
           }
