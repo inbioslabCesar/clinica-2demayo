@@ -6,6 +6,7 @@ import {
 } from "../../api/empresaPortalApi";
 import { BASE_URL } from "../../config/config";
 import { clasificarTipoEvaluacion } from "../../utils/tipoEvaluacionOcupacional";
+import { ajustarImagenEnCaja } from "../../utils/imagenProporcional";
 
 const ESTADOS_ORDEN = ["", "emitida", "en_proceso", "completada", "cerrada", "anulada"];
 const FALLBACK_LOGO_SRC = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'/>";
@@ -452,14 +453,9 @@ export default function EmpresaPortalPanelPage({ usuario, onLogout }) {
       doc.setFontSize(8.5);
       doc.text("CLINICA DOS DE MAYO PUCALLPA", 86, y + 10);
       if (firmaDataUrl) {
-        doc.addImage(
-          firmaDataUrl,
-          inferDataUrlImageFormat(firmaDataUrl),
-          80,
-          y + 10,
-          50,
-          20
-        );
+        // Recorta el espacio en blanco y ajusta sin deformar (antes se estiraba a 50 x 20 mm).
+        const firmaAjustada = await cropImageWhitespaceDataUrl(firmaDataUrl).catch(() => firmaDataUrl);
+        ajustarImagenEnCaja(doc, firmaAjustada, inferDataUrlImageFormat(firmaAjustada), 78, y + 8, 54, 20);
       }
       doc.setDrawColor(0, 0, 0);
       doc.setLineWidth(0.25);

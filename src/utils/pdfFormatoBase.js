@@ -1,3 +1,5 @@
+import { ajustarImagenEnCaja } from "./imagenProporcional.js";
+
 // Utilidades comunes para los PDF de los formatos clínicos ocupacionales (A4, marco, títulos negros, firma del médico).
 export const MARGEN = 10;
 export const ANCHO = 190;
@@ -98,7 +100,7 @@ export function crearLienzo(doc, { formatoImagen = () => "PNG" } = {}) {
   const firma = (orden = {}, firmaDataUrl = "", { nombre = "", cargo = "" } = {}) => {
     asegurar(34);
     const fy = lienzo.y + 8;
-    if (firmaDataUrl) doc.addImage(firmaDataUrl, formatoImagen(firmaDataUrl), MARGEN + 124, fy, 40, 14);
+    if (firmaDataUrl) ajustarImagenEnCaja(doc, firmaDataUrl, formatoImagen(firmaDataUrl), MARGEN + 124, fy, 40, 14);
     doc.line(MARGEN + 118, fy + 16, MARGEN + 170, fy + 16);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.4);
