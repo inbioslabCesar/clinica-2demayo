@@ -739,6 +739,21 @@ function build_oftalmologia_defaults_result_ocup()
     ];
 }
 
+// Electrocardiograma (EKG_0001 del original). La imagen del trazado viaja como data URL dentro del resultado (se reduce en el navegador).
+function ekg_parametros_claves_result_ocup()
+{
+    return ['ritmo', 'f_auricular', 'f_ventricular', 'pr', 'ors', 'qt', 'vm', 'sap', 'saqrps', 'sat', 'ondap', 'complejo_qrs', 'st_ondat'];
+}
+
+function build_ekg_defaults_result_ocup()
+{
+    $d = ['evaluador' => '', 'antecedentes' => '', 'imagen' => ''];
+    foreach (ekg_parametros_claves_result_ocup() as $k) {
+        $d[$k] = '-';
+    }
+    return $d + ['conclusion' => '', 'comentario' => '', 'obs' => ''];
+}
+
 function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDescripcion = '', $valoresNormales = '', $labSnapshotJson = '')
 {
     switch ($templateCode) {
@@ -851,13 +866,7 @@ function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDesc
                 'obs' => '',
             ];
         case 'ekg_basico':
-            return [
-                'ritmo' => '',
-                'frecuencia' => '',
-                'eje' => '',
-                'hallazgos' => '',
-                'conclusion' => '',
-            ];
+            return build_ekg_defaults_result_ocup();
         default:
             return [
                 'motivo' => '',
@@ -916,6 +925,23 @@ function validate_finalized_data_result_ocup($templateCode, $data)
             }
         }
         require_text_result_ocup($data, 'impresion', 'Impresion audiometrica');
+        return;
+    }
+
+    if ($templateCode === 'ekg_basico') {
+        // Formato anterior (hallazgos + conclusion) sigue siendo valido.
+        $legacy = trim((string)($data['hallazgos'] ?? '')) !== '' && trim((string)($data['conclusion'] ?? '')) !== '' && !array_key_exists('f_auricular', $data);
+        if ($legacy) {
+            return;
+        }
+        $ritmo = trim((string)($data['ritmo'] ?? ''));
+        if ($ritmo === '' || $ritmo === '-') {
+            out_result_ocup(422, ['success' => false, 'error' => 'Ritmo es obligatorio para finalizar']);
+        }
+        require_text_result_ocup($data, 'conclusion', 'Conclusion del electrocardiograma');
+        if (strlen((string)($data['imagen'] ?? '')) > 900000) {
+            out_result_ocup(422, ['success' => false, 'error' => 'La imagen del trazado es demasiado grande']);
+        }
         return;
     }
 

@@ -1,6 +1,7 @@
 import DiagnosticoCIE10Selector from "../diagnostico/DiagnosticoCIE10Selector";
 import { EVAL_MED_SISTEMAS } from "../../utils/evaluacionMedicaOcupacional";
 import { OFT_ANTECEDENTES, OFT_AV_OPCIONES, OFT_HALLAZGOS } from "../../utils/oftalmologiaOcupacional";
+import { EKG_IMAGEN_MAX_CHARS, EKG_PARAMETROS } from "../../utils/ekgOcupacional";
 
 function CampoClinico({ label, value, onChange, type = "text", unit = "", multiline = false, disabled = false }) {
   return (
@@ -87,6 +88,42 @@ function formatearResumenLaboratorio(parametros) {
     })
     .filter((linea) => linea !== "");
   return lineas.join("\n");
+}
+
+/** Reduce una imagen (máx. 1100 px de lado, JPEG) y la devuelve como data URL; baja la calidad hasta que quepa en `maxChars`. */
+function reducirImagenADataUrl(archivo, maxChars) {
+  return new Promise((resolve, reject) => {
+    if (!archivo.type.startsWith("image/")) {
+      reject(new Error("Seleccione un archivo de imagen"));
+      return;
+    }
+    const url = URL.createObjectURL(archivo);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const escala = Math.min(1, 1100 / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * escala));
+      canvas.height = Math.max(1, Math.round(img.height * escala));
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      for (const calidad of [0.85, 0.7, 0.55, 0.4]) {
+        const dataUrl = canvas.toDataURL("image/jpeg", calidad);
+        if (dataUrl.length <= maxChars) {
+          resolve(dataUrl);
+          return;
+        }
+      }
+      reject(new Error("La imagen es demasiado grande incluso reducida; use una de menor resolución"));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("No se pudo leer la imagen"));
+    };
+    img.src = url;
+  });
 }
 
 export default function FormatoClinicoCampos({ templateCode, datos, onChange, onAudiometriaChange, onParametroChange, disabled, otrosResultados = [] }) {
@@ -340,6 +377,60 @@ export default function FormatoClinicoCampos({ templateCode, datos, onChange, on
               {field("agudeza_visual_oi", "Agudeza visual OI (anterior)")}
               {field("vision_colores", "Visión de colores (anterior)")}
               {field("impresion", "Impresión (anterior)", { multiline: true })}
+            </div>
+          </SeccionClinica>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (templateCode === "ekg_basico") {
+    const legacyData = ["frecuencia", "eje", "hallazgos"].some((value) => String(safeDatos[value] || "").trim() !== "");
+    return (
+      <div className="space-y-3 rounded border border-slate-200 bg-slate-50 p-3">
+        <SeccionClinica title="Evaluador y antecedentes">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {field("evaluador", "Evaluado por")}
+            {field("antecedentes", "Antecedentes patológicos", { multiline: true })}
+          </div>
+        </SeccionClinica>
+        <SeccionClinica title="Trazado del electrocardiograma">
+          {safeDatos.imagen ? <img src={safeDatos.imagen} alt="Trazado del electrocardiograma" className="mx-auto mb-2 max-h-72 rounded border border-slate-200 bg-white" /> : <p className="mb-2 text-xs text-slate-500">Sin imagen. Adjunte una foto o captura del trazado (se reduce automáticamente).</p>}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label className={`cursor-pointer rounded border border-cyan-300 bg-cyan-50 px-3 py-1.5 font-semibold text-cyan-800 ${disabled ? "pointer-events-none opacity-50" : ""}`}>
+              {safeDatos.imagen ? "Reemplazar imagen" : "Adjuntar imagen"}
+              <input type="file" accept="image/*" className="hidden" disabled={disabled} onChange={async (event) => {
+                const archivo = event.target.files?.[0];
+                event.target.value = "";
+                if (!archivo) return;
+                try {
+                  onChange("imagen", await reducirImagenADataUrl(archivo, EKG_IMAGEN_MAX_CHARS));
+                } catch (err) {
+                  window.alert(err?.message || "No se pudo cargar la imagen");
+                }
+              }} />
+            </label>
+            {safeDatos.imagen ? <button type="button" className="rounded border border-slate-300 px-3 py-1.5 text-slate-700 disabled:opacity-50" onClick={() => onChange("imagen", "")} disabled={disabled}>Quitar</button> : null}
+          </div>
+        </SeccionClinica>
+        <SeccionClinica title="Parámetros">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {EKG_PARAMETROS.map(([key, label]) => field(key, label))}
+          </div>
+        </SeccionClinica>
+        <SeccionClinica title="Conclusión">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {field("conclusion", "Conclusión", { multiline: true })}
+            {field("comentario", "Comentario", { multiline: true })}
+            <div className="md:col-span-2">{field("obs", "Observaciones", { multiline: true })}</div>
+          </div>
+        </SeccionClinica>
+        {legacyData ? (
+          <SeccionClinica title="Información del formato anterior">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {field("frecuencia", "Frecuencia (anterior)")}
+              {field("eje", "Eje (anterior)")}
+              {field("hallazgos", "Hallazgos (anterior)", { multiline: true })}
             </div>
           </SeccionClinica>
         ) : null}
