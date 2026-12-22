@@ -4588,13 +4588,36 @@ prueba('ocupacional (BD): la evaluacion medica valida anamnesis, hallazgos descr
         $r = $guardarEkg(array_merge($base, ['ritmo' => 'SINUSAL', 'conclusion' => 'EKG normal']));
         verdadero(!empty($r['success']), json_encode($r));
 
+        // Audiometria: umbrales de via aerea obligatorios, series opcionales con rango, diagnosticos por oido.
+        $gau = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=obtener&orden_detalle_id=$D2");
+        iguales('audiometria_basica', $gau['detalle']['template_code'] ?? '');
+        iguales('NORMOACUSIA', $gau['plantilla_sugerida']['do_od'] ?? '');
+        $guardarAud = fn(array $datos) => ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => $D2, 'estado' => 'finalizado', 'datos_json' => $datos]));
+        $aud = $gau['plantilla_sugerida'];
+        $r = $guardarAud($aud);
+        verdadero(strpos((string)($r['error'] ?? ''), 'numerico') !== false, json_encode($r));
+        foreach (['od', 'oi'] as $o) {
+            foreach (['500', '1000', '2000', '4000'] as $f) {
+                $aud[$o][$f] = '15';
+            }
+        }
+        $audMal = $aud;
+        $audMal['od_vo']['1000'] = '200';
+        $r = $guardarAud($audMal);
+        verdadero(strpos((string)($r['error'] ?? ''), 'rango') !== false, json_encode($r));
+        $audSinDx = $aud;
+        $audSinDx['da_oi'] = '';
+        $r = $guardarAud($audSinDx);
+        verdadero(strpos((string)($r['error'] ?? ''), 'Diagnostico audiometrico OI') !== false, json_encode($r));
+        $r = $guardarAud($aud);
+        verdadero(!empty($r['success']), json_encode($r));
+
         // Las conclusiones finalizadas de los demas examenes aparecen en la evaluacion medica.
-        $mysqli->query("INSERT INTO ocupacional_resultados_clinicos (orden_detalle_id, orden_id, examen_id, formato_codigo, datos_json, estado) VALUES ($D2, $O, 980012, 'audio', '{\"impresion\":\"Audicion normal\"}', 'finalizado')");
         $g = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=obtener&orden_detalle_id=$D1");
         iguales('evaluacion_medica_ocupacional', $g['detalle']['template_code'] ?? '');
         iguales(3, count($g['otros_resultados'] ?? []));
         $textos = array_column($g['otros_resultados'], 'texto');
-        verdadero(in_array('Audicion normal', $textos, true), json_encode($textos));
+        verdadero(in_array('OD: AUDICION NORMAL / OI: AUDICION NORMAL', $textos, true), json_encode($textos));
         verdadero(in_array('OD: EMETROPE / OI: EMETROPE', $textos, true), json_encode($textos));
     } finally {
         $limpiar();
