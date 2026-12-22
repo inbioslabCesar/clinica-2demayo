@@ -4526,7 +4526,7 @@ prueba('ocupacional (BD): la evaluacion medica valida anamnesis, hallazgos descr
     if (!$col || $col->num_rows === 0) {
         return;
     }
-    $E = 980011; $T = 980011; $TIPO = 980011; $P = 980011; $O = 980011; $D1 = 980011; $D2 = 980012; $D3 = 980013; $D4 = 980014; $D5 = 980015;
+    $E = 980011; $T = 980011; $TIPO = 980011; $P = 980011; $O = 980011; $D1 = 980011; $D2 = 980012; $D3 = 980013; $D4 = 980014; $D5 = 980015; $D6 = 980016;
     $limpiar = function () use ($mysqli, $E, $T, $TIPO, $P, $O) {
         $mysqli->query("DELETE FROM ocupacional_resultados_clinicos WHERE orden_id = $O");
         $mysqli->query("DELETE FROM ocupacional_orden_eventos WHERE orden_id = $O");
@@ -4545,7 +4545,7 @@ prueba('ocupacional (BD): la evaluacion medica valida anamnesis, hallazgos descr
         $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPE', 'phptest')");
         $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
         $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, estado) VALUES ($O, 'PHPE-1', $E, $T, $P, $TIPO, CURDATE(), 'emitida')");
-        $mysqli->query("INSERT INTO ocupacional_orden_detalle (id, orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES ($D1, $O, 1, 980011, 'EVMED', 'Evaluacion medica ocupacional', 10), ($D2, $O, 1, 980012, 'AUDIO', 'Audiometria', 10), ($D3, $O, 1, 980013, 'OFTAL', 'Oftalmologia', 10), ($D4, $O, 1, 980014, 'EKG', 'Electrocardiograma', 10), ($D5, $O, 1, 980015, 'DERMA', 'Tamizaje dermatologico', 10)");
+        $mysqli->query("INSERT INTO ocupacional_orden_detalle (id, orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES ($D1, $O, 1, 980011, 'EVMED', 'Evaluacion medica ocupacional', 10), ($D2, $O, 1, 980012, 'AUDIO', 'Audiometria', 10), ($D3, $O, 1, 980013, 'OFTAL', 'Oftalmologia', 10), ($D4, $O, 1, 980014, 'EKG', 'Electrocardiograma', 10), ($D5, $O, 1, 980015, 'DERMA', 'Tamizaje dermatologico', 10), ($D6, $O, 1, 980016, 'ALT', 'Evaluacion para trabajos sobre altura fisica', 10)");
 
         $r = $guardar(['anamnesis' => '', 'conclusion' => 'SANO']);
         verdadero(strpos((string)($r['error'] ?? ''), 'Anamnesis') !== false, json_encode($r));
@@ -4625,10 +4625,24 @@ prueba('ocupacional (BD): la evaluacion medica valida anamnesis, hallazgos descr
         $r = $guardarDer(array_merge($der, ['p6' => 'SI', 'respuesta' => 'Comezon en antebrazos']));
         verdadero(!empty($r['success']), json_encode($r));
 
+        // Altura fisica: valores normales por defecto; medicacion SI exige descripcion; pruebas con valores validos.
+        $gal = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=obtener&orden_detalle_id=$D6");
+        iguales('altura_fisica', $gal['detalle']['template_code'] ?? '');
+        iguales('NEGATIVO', $gal['plantilla_sugerida']['romberg'] ?? '');
+        iguales('APTO', $gal['plantilla_sugerida']['condicion'] ?? '');
+        $guardarAlt = fn(array $datos) => ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => $D6, 'estado' => 'finalizado', 'datos_json' => $datos]));
+        $alt = $gal['plantilla_sugerida'];
+        $r = $guardarAlt(array_merge($alt, ['permanente' => 'SI']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'permanente') !== false, json_encode($r));
+        $r = $guardarAlt(array_merge($alt, ['romberg' => 'NORMAL']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'romberg') !== false, json_encode($r));
+        $r = $guardarAlt($alt);
+        verdadero(!empty($r['success']), json_encode($r));
+
         // Las conclusiones finalizadas de los demas examenes aparecen en la evaluacion medica.
         $g = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=obtener&orden_detalle_id=$D1");
         iguales('evaluacion_medica_ocupacional', $g['detalle']['template_code'] ?? '');
-        iguales(3, count($g['otros_resultados'] ?? []));
+        iguales(4, count($g['otros_resultados'] ?? []));
         $textos = array_column($g['otros_resultados'], 'texto');
         verdadero(in_array('OD: AUDICION NORMAL / OI: AUDICION NORMAL', $textos, true), json_encode($textos));
         verdadero(in_array('OD: EMETROPE / OI: EMETROPE', $textos, true), json_encode($textos));

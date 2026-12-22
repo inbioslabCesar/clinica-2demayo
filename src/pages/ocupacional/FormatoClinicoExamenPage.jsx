@@ -30,6 +30,7 @@ import { dibujarOftalmologiaPdf } from "../../utils/pdfOftalmologiaOcupacional";
 import { dibujarEkgPdf } from "../../utils/pdfEkgOcupacional";
 import { dibujarAudiometriaPdf } from "../../utils/pdfAudiometriaOcupacional";
 import { dibujarDermatologicoPdf } from "../../utils/pdfDermatologicoOcupacional";
+import { dibujarAlturaPdf } from "../../utils/pdfAlturaOcupacional";
 
 const RESULTADO_ESTADOS = {
   pendiente: { label: "Sin atender", icon: FiAlertCircle, className: "border-red-200 bg-red-50 text-red-700" },
@@ -529,7 +530,7 @@ export default function FormatoClinicoExamenPage() {
   const estado = estadoVisual(item, resultado);
   const templateCode = String(resultadoContexto?.detalle?.template_code || "general_basico");
   const mostrarNormalizadorPsicologia = PSICO_TEMPLATE_CODES.includes(templateCode);
-  const mostrarSignosVitales = ["evaluacion_medica_ocupacional", "ekg_basico", "lab_basico", "psicologia_basica", "epworth_test", "fobia_estres"].includes(templateCode);
+  const mostrarSignosVitales = ["evaluacion_medica_ocupacional", "ekg_basico", "altura_fisica", "lab_basico", "psicologia_basica", "epworth_test", "fobia_estres"].includes(templateCode);
   const triaje = orden?.triaje && typeof orden.triaje === "object" ? orden.triaje : {};
   const examenCodigoActual = String(item?.examen_codigo || "").toUpperCase();
   const pruebasPsicologiaRelacionadas = useMemo(() => {
@@ -793,7 +794,7 @@ export default function FormatoClinicoExamenPage() {
     try {
       await registrarEmisionPdfResultadoClinicoOcupacional({ ordenDetalleId: detalleId, formatoCodigo: form.formatoCodigo });
 
-      if (!["psicologia_basica", "evaluacion_medica_ocupacional", "oftalmologia_basica", "ekg_basico", "audiometria_basica", "dermatologico_tamizaje"].includes(templateCode)) {
+      if (!["psicologia_basica", "evaluacion_medica_ocupacional", "oftalmologia_basica", "ekg_basico", "audiometria_basica", "dermatologico_tamizaje", "altura_fisica"].includes(templateCode)) {
         window.print();
         return;
       }
@@ -807,7 +808,7 @@ export default function FormatoClinicoExamenPage() {
       const logoUrl = resolveAssetUrl(configuracionClinica?.logo_ocupacional_url || configuracionClinica?.logo_url || "");
       const logoSelloUrl = resolveAssetUrl(configuracionClinica?.logo_url || configuracionClinica?.logo_ocupacional_url || "");
       let firmaRaw = String(responsableProfesionalFirma?.firma || "").trim();
-      if (!firmaRaw && ["evaluacion_medica_ocupacional", "oftalmologia_basica", "ekg_basico", "audiometria_basica", "dermatologico_tamizaje"].includes(templateCode)) {
+      if (!firmaRaw && ["evaluacion_medica_ocupacional", "oftalmologia_basica", "ekg_basico", "audiometria_basica", "dermatologico_tamizaje", "altura_fisica"].includes(templateCode)) {
         firmaRaw = String(orden?.medico_firma_snapshot || "").trim();
       }
       if (!firmaRaw) {
@@ -848,6 +849,12 @@ export default function FormatoClinicoExamenPage() {
         });
         const ordenSegura = String(orden?.codigo || `orden_${ordenId}`).replace(/[^A-Za-z0-9_-]/g, "_");
         doc.save(`evaluacion_medica_${ordenSegura}.pdf`);
+        return;
+      }
+      if (templateCode === "altura_fisica") {
+        dibujarAlturaPdf(doc, { orden, datos, triaje, logoDataUrl, firmaDataUrl, formatoImagen: inferDataUrlImageFormat });
+        const ordenSegura = String(orden?.codigo || `orden_${ordenId}`).replace(/[^A-Za-z0-9_-]/g, "_");
+        doc.save(`evaluacion_altura_${ordenSegura}.pdf`);
         return;
       }
       if (templateCode === "dermatologico_tamizaje") {
