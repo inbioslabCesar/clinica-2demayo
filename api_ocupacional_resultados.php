@@ -681,6 +681,9 @@ function conclusiones_otros_examenes_result_ocup($conn, $ordenId, $detalleIdActu
             continue;
         }
         $partes = [];
+        if (trim((string)($datos['da_od'] ?? '')) !== '' || trim((string)($datos['da_oi'] ?? '')) !== '') {
+            $partes[] = 'OD: ' . trim((string)($datos['da_od'] ?? '-')) . ' / OI: ' . trim((string)($datos['da_oi'] ?? '-'));
+        }
         if (trim((string)($datos['d_od'] ?? '')) !== '' || trim((string)($datos['d_oi'] ?? '')) !== '') {
             $partes[] = 'OD: ' . trim((string)($datos['d_od'] ?? '-')) . ' / OI: ' . trim((string)($datos['d_oi'] ?? '-'));
         }
@@ -754,6 +757,37 @@ function build_ekg_defaults_result_ocup()
     return $d + ['conclusion' => '', 'comentario' => '', 'obs' => ''];
 }
 
+// Audiometria (AUD_0001 del original): 8 series (4 por oido) x 9 frecuencias. `od`/`oi` = via aerea (clave historica).
+function audiometria_frecuencias_result_ocup()
+{
+    return ['125', '250', '500', '1000', '2000', '3000', '4000', '6000', '8000'];
+}
+
+function audiometria_series_result_ocup()
+{
+    return ['od', 'oi', 'od_ae', 'oi_ae', 'od_vo', 'oi_vo', 'od_voe', 'oi_voe'];
+}
+
+function build_audiometria_defaults_result_ocup()
+{
+    $d = ['evaluador' => '', 'marca' => '-', 'modelo' => '-', 'calibracion' => '-', 'tapones' => '0', 'orejeras' => '0', 'apreciacion' => ''];
+    foreach (['tabaco', 'disminucion', 'militar', 'dolor', 'hobbies', 'zumbido', 'exposicion', 'mareos', 'infeccion', 'inflamacion', 'uso'] as $k) {
+        $d['ant_' . $k] = '0';
+    }
+    $d['ant_otra'] = '';
+    $vacia = array_fill_keys(audiometria_frecuencias_result_ocup(), '');
+    foreach (audiometria_series_result_ocup() as $serie) {
+        $d[$serie] = $vacia;
+    }
+    return $d + [
+        'otoscopia_od' => 'NORMAL', 'otoscopia_oi' => 'NORMAL',
+        'da_od' => 'AUDICION NORMAL', 'da_oi' => 'AUDICION NORMAL',
+        'do_od' => 'NORMOACUSIA', 'do_oi' => 'NORMOACUSIA',
+        'conclusiones_od' => '', 'conclusiones_oi' => '',
+        'impresion' => '', 'recomendaciones' => '', 'obs' => '',
+    ];
+}
+
 function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDescripcion = '', $valoresNormales = '', $labSnapshotJson = '')
 {
     switch ($templateCode) {
@@ -792,14 +826,7 @@ function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDesc
                 'recomendaciones' => '',
             ];
         case 'audiometria_basica':
-            return [
-                'od' => ['500' => '', '1000' => '', '2000' => '', '3000' => '', '4000' => '', '6000' => '', '8000' => ''],
-                'oi' => ['500' => '', '1000' => '', '2000' => '', '3000' => '', '4000' => '', '6000' => '', '8000' => ''],
-                'otoscopia_od' => '',
-                'otoscopia_oi' => '',
-                'impresion' => '',
-                'recomendaciones' => '',
-            ];
+            return build_audiometria_defaults_result_ocup();
         case 'oftalmologia_basica':
             return build_oftalmologia_defaults_result_ocup();
         case 'psicologia_basica':
@@ -924,7 +951,24 @@ function validate_finalized_data_result_ocup($templateCode, $data)
                 require_number_range_result_ocup($ear, $frequency, $earLabel . ' ' . $frequency . ' Hz', -10, 130);
             }
         }
-        require_text_result_ocup($data, 'impresion', 'Impresion audiometrica');
+        // Series opcionales (aerea enmascarada, osea, osea enmascarada): si traen valor, debe ser numerico y estar en rango.
+        foreach (audiometria_series_result_ocup() as $serie) {
+            $mapa = isset($data[$serie]) && is_array($data[$serie]) ? $data[$serie] : [];
+            foreach (audiometria_frecuencias_result_ocup() as $f) {
+                $v = trim((string)($mapa[$f] ?? ''));
+                if ($v !== '' && (!is_numeric($v) || (float)$v < -10 || (float)$v > 130)) {
+                    out_result_ocup(422, ['success' => false, 'error' => 'Audiometria ' . strtoupper($serie) . ' ' . $f . ' Hz esta fuera del rango permitido']);
+                }
+            }
+        }
+        // Formato anterior (impresion sin diagnosticos por oido) sigue siendo valido.
+        if (trim((string)($data['impresion'] ?? '')) !== '' && !array_key_exists('da_od', $data)) {
+            return;
+        }
+        require_text_result_ocup($data, 'da_od', 'Diagnostico audiometrico OD');
+        require_text_result_ocup($data, 'da_oi', 'Diagnostico audiometrico OI');
+        require_text_result_ocup($data, 'do_od', 'Diagnostico ocupacional OD');
+        require_text_result_ocup($data, 'do_oi', 'Diagnostico ocupacional OI');
         return;
     }
 
