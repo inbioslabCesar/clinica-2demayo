@@ -4,6 +4,8 @@ import { jsPDF } from "jspdf";
 import {
   DOCUMENTOS_LEGALES,
   dibujarAutorizacionFirmaPdf,
+  dibujarConsentimientoHcgPdf,
+  dibujarConsentimientoVihPdf,
   dibujarDeclaracionConsentimientoPdf,
   dibujarExoneracionRxPdf,
   fechaEnLetras,
@@ -50,6 +52,19 @@ test("la exoneración de RX deja las casillas para marcar a mano y lista los rie
   assert.match(textos, /Lima, 22 de diciembre/);
 });
 
-test("hay tres documentos disponibles", () => {
-  assert.deepEqual(DOCUMENTOS_LEGALES.map((d) => d.clave), ["consentimiento", "firma", "exoneracion_rx"]);
+test("hay cinco documentos; los consentimientos de VIH y hCG son opcionales", () => {
+  assert.deepEqual(DOCUMENTOS_LEGALES.map((d) => d.clave), ["consentimiento", "firma", "exoneracion_rx", "consentimiento_vih", "consentimiento_hcg"]);
+  assert.deepEqual(DOCUMENTOS_LEGALES.filter((d) => d.opcional).map((d) => d.clave), ["consentimiento_vih", "consentimiento_hcg"]);
+});
+
+test("los consentimientos de VIH y hCG usan el nombre de la clínica y no nombran a otra", () => {
+  const vih = textosDe(dibujarConsentimientoVihPdf, { nombre: "Clínica Santa Rosa", ciudad: "Iquitos" });
+  assert.match(vih.textos, /VIH/);
+  assert.match(vih.textos, /Clínica Santa Rosa/);
+  assert.match(vih.textos, /confidencialidad/);
+  assert.doesNotMatch(vih.textos, /Fern[aá]ndez|Pucallpa/);
+  const hcg = textosDe(dibujarConsentimientoHcgPdf, { nombre: "Clínica Santa Rosa", ciudad: "Iquitos" });
+  assert.match(hcg.textos, /hCG BETA/);
+  assert.match(hcg.textos, /Clínica Santa Rosa/);
+  assert.doesNotMatch(hcg.textos, /Fern[aá]ndez|Pucallpa/);
 });

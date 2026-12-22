@@ -8,6 +8,9 @@ export const DOCUMENTOS_LEGALES = [
   { clave: "consentimiento", titulo: "Declaración jurada y consentimiento", archivo: "declaracion_jurada_consentimiento" },
   { clave: "firma", titulo: "Autorización de firma y huella", archivo: "autorizacion_firma_huella" },
   { clave: "exoneracion_rx", titulo: "Exoneración de RX", archivo: "exoneracion_rx" },
+  // Opcionales: cada clínica los activa en Configuración si realiza esas pruebas.
+  { clave: "consentimiento_vih", titulo: "Consentimiento VIH", archivo: "consentimiento_vih", opcional: true },
+  { clave: "consentimiento_hcg", titulo: "Consentimiento hCG beta", archivo: "consentimiento_hcg", opcional: true },
 ];
 
 /** «22 de diciembre del 2026» a partir de una fecha ISO (o la de hoy si no es válida). */
@@ -112,6 +115,51 @@ export function dibujarExoneracionRxPdf(doc, { orden = {}, clinica = {}, logoDat
   L.y += 6;
   L.parrafo(`${texto(clinica.ciudad) ? `${texto(clinica.ciudad)}, ` : ""}${fechaEnLetras(orden.certificado_fecha_evaluacion || orden.fecha_orden)}`, { size: 10.5 });
   L.y += 6;
+  lineaFirmaHuella(L, doc, orden);
+  return doc;
+}
+
+/** Consentimiento informado para la prueba rápida de VIH. */
+export function dibujarConsentimientoVihPdf(doc, { orden = {}, clinica = {}, logoDataUrl = "", formatoImagen = () => "PNG" } = {}) {
+  const L = crearLienzo(doc, { formatoImagen });
+  const nombreClinica = texto(clinica.nombre) || "la clínica";
+  L.cabecera("CONSENTIMIENTO INFORMADO", logoDataUrl);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10.5);
+  doc.text("PARA REALIZAR LA PRUEBA RÁPIDA PRESUNTIVA O DIAGNÓSTICA DE VIH", MARGEN + ANCHO / 2, L.y - 2, { align: "center", maxWidth: ANCHO - 6 });
+  L.y += 9;
+  cuerpo(L, doc, [
+    `Yo, ${nombreDocumento(orden)}, identificado con DNI: ${texto(orden.documento_numero) || "________"}, certifico que: he leído (o que se me ha leído) el documento sobre consentimiento informado que contiene información sobre el propósito, interpretación y sus limitaciones, y que entiendo su contenido.`,
+    "He recibido consejería PRE-TEST (actividad realizada por un profesional de la salud para prepararme y confrontarme con relación a mis conocimientos, prácticas y conductas, antes de realizarme las pruebas diagnósticas).",
+    "Certifico que se me brindó la asesoría acerca de la infección por el Virus de la Inmunodeficiencia Humana (VIH) y el Síndrome de Inmunodeficiencia Adquirida (SIDA). Además, tuve la oportunidad de realizar preguntas que fueron satisfactoriamente respondidas por el personal de salud; del mismo modo se me informó que los resultados se me entregarán a mi persona y que estoy de acuerdo con el proceso.",
+    `También certifico que la prueba rápida de VIH que se me va a realizar es utilizada para ayudar a identificar si una persona está infectada o no con VIH; expreso que se me ha informado los pasos a seguir para la toma de muestras, procedimiento inocuo al que me someto de manera voluntaria, y manifiesto mi consentimiento para que ${nombreClinica} ejecute la prueba rápida de VIH y conozca sus resultados.`,
+    "Asimismo, he sido informado que la prueba rápida de VIH no tiene un grado de sensibilidad y especificidad del 100 %; por lo tanto, acepto de igual manera que se me realice.",
+    "Entiendo que la toma de muestra es voluntaria y fui informado de las medidas que se tomarán para proteger la confidencialidad de mis resultados.",
+  ]);
+  L.y += 4;
+  L.parrafo(`${texto(clinica.ciudad) ? `${texto(clinica.ciudad)}, ` : ""}${fechaEnLetras(orden.certificado_fecha_evaluacion || orden.fecha_orden)}`, { size: 10.5 });
+  L.y += 4;
+  lineaFirmaHuella(L, doc, orden);
+  return doc;
+}
+
+/** Consentimiento informado para la prueba de embarazo hCG beta cualitativa. */
+export function dibujarConsentimientoHcgPdf(doc, { orden = {}, clinica = {}, logoDataUrl = "", formatoImagen = () => "PNG" } = {}) {
+  const L = crearLienzo(doc, { formatoImagen });
+  const nombreClinica = texto(clinica.nombre) || "la clínica";
+  L.cabecera("CONSENTIMIENTO INFORMADO", logoDataUrl);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10.5);
+  doc.text("PARA LA REALIZACIÓN DE EXAMEN hCG BETA CUALITATIVO", MARGEN + ANCHO / 2, L.y - 2, { align: "center" });
+  L.y += 9;
+  cuerpo(L, doc, [
+    `Yo, ${nombreDocumento(orden)}, identificada con DNI: ${texto(orden.documento_numero) || "________"}, mediante el presente expreso y doy mi consentimiento voluntario al personal de ${nombreClinica} para que me realice una prueba de embarazo hCG BETA cualitativo, a requerimiento propio.`,
+    `Asimismo, expreso que se me ha informado los pasos a seguir para la toma de muestras, procedimiento inocuo al que me someto de manera voluntaria. En este sentido, manifiesto mi consentimiento para que ${nombreClinica} conozca los resultados de la prueba a la que me someto con la única finalidad de tener conocimiento de mi estado actual.`,
+    "Finalmente suscribo el contenido del presente consentimiento informado, estando totalmente de acuerdo y comprendiendo el contenido de la presente.",
+  ]);
+  L.y += 4;
+  L.parrafo(`${texto(clinica.ciudad) ? `${texto(clinica.ciudad)}, ` : ""}${fechaEnLetras(orden.certificado_fecha_evaluacion || orden.fecha_orden)}`, { size: 10.5 });
+  L.y += 4;
   lineaFirmaHuella(L, doc, orden);
   return doc;
 }

@@ -1601,6 +1601,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
     $accion = trim((string)($_GET['accion'] ?? 'obtener'));
 
+    if ($accion === 'expediente') {
+        // Todos los resultados FINALIZADOS de una orden (para armar la historia clinica completa en un solo PDF).
+        if ($esSesionEnfermero) {
+            out_result_ocup(403, ['success' => false, 'error' => 'No autorizado para ver el expediente completo']);
+        }
+        $ordenIdExp = (int)($_GET['orden_id'] ?? 0);
+        if ($ordenIdExp <= 0) {
+            out_result_ocup(422, ['success' => false, 'error' => 'orden_id es obligatorio']);
+        }
+        $stmtExp = $mysqliOcup->prepare('SELECT d.id, d.examen_codigo, d.examen_descripcion, d.estado_ejecucion,
+                                                ' . $sqlExprDetalleSnapshot . ' AS examen_snapshot_json,
+                                                ' . $sqlExprExamenSnapshot . ' AS examen_general_snapshot_json,
+                                                eg.grupo AS examen_grupo, eg.subgrupo AS examen_subgrupo,
+                                                ' . $sqlExprOrdenMedicoResponsable . ' AS medico_responsable_id,
+                                                rc.datos_json, rc.updated_at
+                                         FROM ocupacional_orden_detalle d
+                                         INNER JOIN ocupacional_ordenes o ON o.id = d.orden_id
+                                         LEFT JOIN ocupacional_examenes_generales eg ON eg.id = d.examen_id
+                                         INNER JOIN ocupacional_resultados_clinicos rc ON rc.orden_detalle_id = d.id AND rc.estado = "finalizado"
+                                         WHERE d.orden_id = ?
+                                         ORDER BY d.id ASC');
+        if (!$stmtExp) {
+            out_result_ocup(500, ['success' => false, 'error' => 'No se pudo consultar el expediente']);
+        }
+        $stmtExp->bind_param('i', $ordenIdExp);
+        $stmtExp->execute();
+        $resExp = $stmtExp->get_result();
+        $resultadosExp = [];
+        while ($r = $resExp->fetch_assoc()) {
+            if ($esSesionMedico) {
+                require_owner_medico_result_ocup((int)($r['medico_responsable_id'] ?? 0), 'expediente');
+            }
+            $snapshotExp = resolve_snapshot_json_result_ocup($r['examen_snapshot_json'] ?? '', $r['examen_general_snapshot_json'] ?? '');
+            $datosExp = json_decode((string)$r['datos_json'], true);
+            $resultadosExp[] = [
+                'detalle_id' => (int)$r['id'],
+                'examen_codigo' => (string)($r['examen_codigo'] ?? ''),
+                'examen_descripcion' => (string)($r['examen_descripcion'] ?? ''),
+                'template_code' => resolve_template_code_result_ocup($r['examen_codigo'] ?? '', $r['examen_descripcion'] ?? '', $r['examen_grupo'] ?? '', $r['examen_subgrupo'] ?? '', $snapshotExp),
+                'datos' => is_array($datosExp) ? $datosExp : [],
+                'actualizado' => (string)($r['updated_at'] ?? ''),
+            ];
+        }
+        $stmtExp->close();
+        out_result_ocup(200, ['success' => true, 'data' => $resultadosExp]);
+    }
+
     if ($accion === 'resolver_firmante_pdf') {
         $ordenDetalleId = (int)($_GET['orden_detalle_id'] ?? 0);
         if ($ordenDetalleId <= 0) {
