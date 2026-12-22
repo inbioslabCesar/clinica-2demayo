@@ -31,6 +31,7 @@ import { dibujarEkgPdf } from "../../utils/pdfEkgOcupacional";
 import { dibujarAudiometriaPdf } from "../../utils/pdfAudiometriaOcupacional";
 import { dibujarDermatologicoPdf } from "../../utils/pdfDermatologicoOcupacional";
 import { dibujarAlturaPdf } from "../../utils/pdfAlturaOcupacional";
+import { ajustarImagenEnCaja } from "../../utils/imagenProporcional";
 
 const RESULTADO_ESTADOS = {
   pendiente: { label: "Sin atender", icon: FiAlertCircle, className: "border-red-200 bg-red-50 text-red-700" },
@@ -1063,7 +1064,7 @@ export default function FormatoClinicoExamenPage() {
 
       const firmaY = 268;
       if (firmaDataUrl) {
-        doc.addImage(firmaDataUrl, inferDataUrlImageFormat(firmaDataUrl), 128, firmaY, 40, 14);
+        ajustarImagenEnCaja(doc, firmaDataUrl, inferDataUrlImageFormat(firmaDataUrl), 128, firmaY, 40, 14);
       }
       doc.setFont("helvetica", "bold");
       doc.setFontSize(8.8);

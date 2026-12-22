@@ -57,6 +57,7 @@ import {
 import { BASE_URL } from "../../config/config";
 import FormatoClinicoCampos from "../../components/ocupacional/FormatoClinicoCampos";
 import { clasificarTipoEvaluacion } from "../../utils/tipoEvaluacionOcupacional";
+import { ajustarImagenEnCaja } from "../../utils/imagenProporcional";
 import { formatProfesionalName } from "../../utils/profesionalDisplay";
 
 const APTITUD_LABELS = {
@@ -1680,7 +1681,7 @@ export default function OrdenesOcupacionalesPage() {
         nextY = 28;
       }
       if (firmaDataUrl) {
-        doc.addImage(firmaDataUrl, inferDataUrlImageFormat(firmaDataUrl), 142, nextY, 40, 16);
+        ajustarImagenEnCaja(doc, firmaDataUrl, inferDataUrlImageFormat(firmaDataUrl), 142, nextY, 40, 16);
       }
       doc.setDrawColor(100, 116, 139);
       doc.line(126, nextY + 18, 196, nextY + 18);
@@ -2228,14 +2229,9 @@ export default function OrdenesOcupacionalesPage() {
       doc.setFontSize(8.5);
       doc.text("CLINICA DOS DE MAYO PUCALLPA", 86, y + 10);
       if (firmaDataUrl) {
-        doc.addImage(
-          firmaDataUrl,
-          inferDataUrlImageFormat(firmaDataUrl),
-          80,
-          y + 10,
-          50,
-          20
-        );
+        // Recorta el espacio en blanco y ajusta sin deformar (antes se estiraba a 50 x 20 mm).
+        const firmaAjustada = await cropImageWhitespaceDataUrl(firmaDataUrl).catch(() => firmaDataUrl);
+        ajustarImagenEnCaja(doc, firmaAjustada, inferDataUrlImageFormat(firmaAjustada), 78, y + 8, 54, 20);
       }
       doc.setDrawColor(0, 0, 0);
       doc.setLineWidth(0.25);
