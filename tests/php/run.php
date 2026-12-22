@@ -4819,6 +4819,51 @@ prueba('ocupacional (BD): vigencias: lista por vencer y vencidos, excluye retiro
 }, true);
 
 
+prueba('ocupacional (BD): el detalle de la orden trae las conclusiones de la evaluacion medica (CIE-10 y recomendaciones) para el certificado de retiro', function () {
+    global $mysqli;
+    $col = $mysqli->query("SHOW COLUMNS FROM ocupacional_orden_detalle LIKE 'obligatorio'");
+    if (!$col || $col->num_rows === 0) {
+        return;
+    }
+    $E = 980041; $T = 980041; $TIPO = 980041; $P = 980041; $O = 980041; $D = 980041;
+    $limpiar = function () use ($mysqli, $E, $T, $TIPO, $P, $O) {
+        $mysqli->query("DELETE FROM ocupacional_resultados_clinicos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_eventos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_detalle WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_ordenes WHERE id = $O");
+        $mysqli->query("DELETE FROM ocupacional_protocolos_empresa WHERE id = $P");
+        $mysqli->query("DELETE FROM ocupacional_tipos_evaluacion WHERE id = $TIPO");
+        $mysqli->query("DELETE FROM pacientes_ocupacionales WHERE id = $T");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE id = $E");
+    };
+    $limpiar();
+    try {
+        $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc) VALUES ($E, 'phptest retiro', '20980041001')");
+        $mysqli->query("INSERT INTO pacientes_ocupacionales (id, empresa_id, external_patient_id, documento_numero, fecha_ingreso, puesto_trabajo) VALUES ($T, $E, 980041, '98004101', CURDATE(), 'x')");
+        $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPR', 'Retiro phptest')");
+        $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, estado) VALUES ($O, 'PHPR-1', $E, $T, $P, $TIPO, CURDATE(), 'emitida')");
+        $mysqli->query("INSERT INTO ocupacional_orden_detalle (id, orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES ($D, $O, 1, 980041, 'EVMED', 'Evaluacion medica ocupacional', 10)");
+
+        $d = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=detalle_orden&id=$O");
+        verdadero(array_key_exists('conclusiones_evaluacion', $d['data'] ?? []), 'el detalle debe incluir conclusiones_evaluacion');
+        iguales(null, $d['data']['conclusiones_evaluacion']);
+
+        $datos = ['anamnesis' => 'Buen estado', 'conclusion' => 'SANO', 'diagnosticos' => [['codigo' => 'M54.5', 'nombre' => 'Lumbago', 'tipo' => 'definitivo']], 'recomendaciones' => 'Control anual'];
+        $r = ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => $D, 'estado' => 'finalizado', 'datos_json' => $datos]));
+        verdadero(!empty($r['success']), json_encode($r));
+        $d = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=detalle_orden&id=$O");
+        $c = $d['data']['conclusiones_evaluacion'] ?? null;
+        iguales('SANO', $c['diagnostico_principal'] ?? '');
+        iguales('M54.5', $c['diagnosticos'][0]['codigo'] ?? '');
+        iguales('Lumbago', $c['diagnosticos'][0]['nombre'] ?? '');
+        iguales('Control anual', $c['recomendaciones'] ?? '');
+    } finally {
+        $limpiar();
+    }
+}, true);
+
+
 if ($conBd) {
     ob_start();
     define('SKIP_PDO_INIT', true);

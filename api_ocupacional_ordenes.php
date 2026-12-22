@@ -13,6 +13,7 @@ require_once __DIR__ . '/modules/OcupacionalEsquema.php';
 require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
 require_once __DIR__ . '/modules/OcupacionalReglaAptitud.php';
 require_once __DIR__ . '/modules/OcupacionalTrabajadorIdentidad.php';
+require_once __DIR__ . '/modules/OcupacionalConclusiones.php';
 api_liberar_sesion_lectura();
 
 function out_orden($code, $payload)
@@ -2481,6 +2482,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'total_items' => $totalItems,
                 'total_completados' => $totalCompletados,
                 'items' => $detalles,
+                // Conclusiones de la evaluacion medica (diagnosticos CIE-10 y recomendaciones): las usa el certificado de retiro.
+                'conclusiones_evaluacion' => OcupacionalConclusiones::deOrden($mysqliOcup, $ordenId),
                 'regla_aptitud' => evaluar_regla_orden($mysqliOcup, $ordenId, orden_created_at_regla($mysqliOcup, $ordenId)),
                 'triaje' => $triajeResumen,
                 'eventos' => $eventos,

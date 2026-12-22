@@ -75,6 +75,10 @@ export default function ConfiguracionOcupacionalPage() {
           <input type="checkbox" className="mt-1" checked={cfg.portal_descargar_interconsulta === "1"} onChange={(e) => setCfg((p) => ({ ...p, portal_descargar_interconsulta: e.target.checked ? "1" : "0" }))} />
           <span>Permitir descargar el documento clínico de interconsulta<br /><span className="text-xs text-slate-500">Desmarcado: la empresa solo ve el estado, no el documento (contiene datos clínicos).</span></span>
         </label>
+        <label className="mt-2 flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={cfg.portal_certificado_retiro_conclusiones === "1"} onChange={(e) => setCfg((p) => ({ ...p, portal_certificado_retiro_conclusiones: e.target.checked ? "1" : "0" }))} />
+          <span>Mostrar diagnósticos y recomendaciones en el certificado de retiro del portal<br /><span className="text-xs text-slate-500">Desmarcado (recomendado): la empresa recibe el certificado de retiro sin datos clínicos; el trabajador recibe el completo.</span></span>
+        </label>
       </section>
 
       <section className="rounded border border-slate-200 bg-white p-4">

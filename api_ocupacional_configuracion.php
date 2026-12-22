@@ -51,6 +51,8 @@ $claves = [
     'vigencia_meses' => ['12', fn($v) => ctype_digit($v) && (int)$v >= 1 && (int)$v <= 60],
     'aviso_dias_antes' => ['30', fn($v) => ctype_digit($v) && (int)$v >= 1 && (int)$v <= 180],
     'aviso_plantilla' => ['', fn($v) => mb_strlen($v, 'UTF-8') <= 250],
+    // Certificado de retiro en el portal: por defecto SIN diagnosticos ni recomendaciones (datos clinicos).
+    'portal_certificado_retiro_conclusiones' => ['0', fn($v) => in_array($v, ['0', '1'], true)],
     'trabajadores_aislados' => ['0', fn($v) => in_array($v, ['0', '1'], true)],
 ];
 
