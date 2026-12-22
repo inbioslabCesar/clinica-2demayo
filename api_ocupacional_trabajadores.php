@@ -9,6 +9,7 @@ require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/db_ocupacional.php';
 require_once __DIR__ . '/modules/OcupacionalCacheEsquema.php';
+require_once __DIR__ . '/modules/OcupacionalTrabajadorIdentidad.php';
 api_liberar_sesion_lectura();
 
 function reply($code, $payload)
@@ -146,6 +147,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $params[] = $term;
         $params[] = $term;
         $params[] = $term;
+        if (OcupacionalTrabajadorIdentidad::propiaDisponible($mysqliOcup)) {
+            $qConditions[] = 'p.nombres LIKE ?';
+            $qConditions[] = 'p.apellidos LIKE ?';
+            $qConditions[] = 'CONCAT(TRIM(p.nombres), " ", TRIM(p.apellidos)) LIKE ?';
+            $types .= 'sss';
+            $params[] = $term;
+            $params[] = $term;
+            $params[] = $term;
+        }
         if (!empty($identityIds)) {
             $qConditions[] = 'p.external_patient_id IN (' . implode(',', array_fill(0, count($identityIds), '?')) . ')';
             $types .= str_repeat('i', count($identityIds));
@@ -207,35 +217,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     }
     $stmtList->close();
 
-    $identidades = [];
-    $patientIds = array_values(array_unique(array_filter(array_map(
-        function ($row) {
-            return (int) ($row['external_patient_id'] ?? 0);
-        },
-        $rows
-    ))));
-    if (!empty($patientIds)) {
-        $placeholders = implode(',', array_fill(0, count($patientIds), '?'));
-        $stmtIdentidades = $mysqli->prepare('SELECT id, nombre, apellido FROM pacientes WHERE id IN (' . $placeholders . ')');
-        if ($stmtIdentidades) {
-            bindParamsDynamic($stmtIdentidades, str_repeat('i', count($patientIds)), $patientIds);
-            $stmtIdentidades->execute();
-            $resIdentidades = $stmtIdentidades->get_result();
-            while ($paciente = $resIdentidades->fetch_assoc()) {
-                $identidades[(int) $paciente['id']] = [
-                    'nombres' => trim((string) ($paciente['nombre'] ?? '')),
-                    'apellidos' => trim((string) ($paciente['apellido'] ?? '')),
-                ];
-            }
-            $stmtIdentidades->close();
-        }
+    $paresIdent = [];
+    foreach ($rows as $rowIdent) {
+        $paresIdent[(int) $rowIdent['id']] = (int) $rowIdent['external_patient_id'];
     }
+    $identidades = OcupacionalTrabajadorIdentidad::mapa($mysqliOcup, $mysqli, $paresIdent);
 
     foreach ($rows as &$row) {
-        $identidad = $identidades[(int) $row['external_patient_id']] ?? ['nombres' => '', 'apellidos' => ''];
+        $identidad = $identidades[(int) $row['id']] ?? OcupacionalTrabajadorIdentidad::vacia();
         $row['nombres'] = $identidad['nombres'];
         $row['apellidos'] = $identidad['apellidos'];
-        $row['nombre_completo'] = trim($identidad['nombres'] . ' ' . $identidad['apellidos']);
+        $row['nombre_completo'] = OcupacionalTrabajadorIdentidad::nombreCompleto($identidad);
+        $row['sexo'] = $identidad['sexo'];
+        $row['fecha_nacimiento'] = $identidad['fecha_nacimiento'];
+        $row['historia_clinica'] = $identidad['historia_clinica'];
     }
     unset($row);
 
@@ -279,7 +274,9 @@ if ($empresaId <= 0) {
     reply(422, ['success' => false, 'error' => 'empresa_id es obligatorio']);
 }
 
-if ($externalPatientId <= 0) {
+$aislados = OcupacionalTrabajadorIdentidad::aislados($mysqliOcup);
+
+if (!$aislados && $externalPatientId <= 0) {
     reply(422, ['success' => false, 'error' => 'external_patient_id es obligatorio']);
 }
 
@@ -318,6 +315,64 @@ $empresaStmt->close();
 
 if (!$empresa) {
     reply(422, ['success' => false, 'error' => 'La empresa no existe o esta inactiva']);
+}
+
+if ($aislados) {
+    // Trabajador aislado: la identidad se guarda en pacientes_ocupacionales y NO se crea ni se usa un paciente de la clínica.
+    $nombres = trim((string) ($payload['nombres'] ?? ''));
+    $apellidos = trim((string) ($payload['apellidos'] ?? ''));
+    $sexo = strtoupper(trim((string) ($payload['sexo'] ?? '')));
+    $fechaNacimiento = trim((string) ($payload['fecha_nacimiento'] ?? ''));
+    if ($nombres === '' || $apellidos === '') {
+        reply(422, ['success' => false, 'error' => 'nombres y apellidos son obligatorios']);
+    }
+    if (!in_array($sexo, ['M', 'F'], true)) {
+        reply(422, ['success' => false, 'error' => 'sexo debe ser M o F']);
+    }
+    $nac = DateTime::createFromFormat('Y-m-d', $fechaNacimiento);
+    if (!$nac || $nac->format('Y-m-d') !== $fechaNacimiento || $nac > $hoy) {
+        reply(422, ['success' => false, 'error' => 'fecha_nacimiento debe tener formato YYYY-MM-DD y no ser futura']);
+    }
+    $usuarioIdAis = isset($_SESSION['usuario']['id']) ? (int) $_SESSION['usuario']['id'] : null;
+
+    $stmtEx = $mysqliOcup->prepare('SELECT id, estado_laboral FROM pacientes_ocupacionales WHERE empresa_id = ? AND documento_tipo = ? AND documento_numero = ? ORDER BY id DESC LIMIT 1');
+    $stmtEx->bind_param('iss', $empresaId, $documentoTipo, $documentoNumero);
+    $stmtEx->execute();
+    $existe = $stmtEx->get_result()->fetch_assoc();
+    $stmtEx->close();
+    if ($existe && (string) $existe['estado_laboral'] === 'activo') {
+        reply(409, ['success' => false, 'error' => 'El trabajador ya está registrado como activo en esta empresa', 'data' => ['id' => (int) $existe['id']]]);
+    }
+    if ($existe) {
+        $idEx = (int) $existe['id'];
+        $up = $mysqliOcup->prepare('UPDATE pacientes_ocupacionales SET nombres = ?, apellidos = ?, sexo = ?, fecha_nacimiento = ?, puesto_trabajo = ?, area_riesgo = ?, tipo_contrato = ?,
+                                    estado_laboral = "activo", fecha_ingreso = ?, anulacion_motivo = NULL, anulado_at = NULL, anulado_by = NULL, updated_by = ?, updated_at = NOW() WHERE id = ? LIMIT 1');
+        $up->bind_param('ssssssssii', $nombres, $apellidos, $sexo, $fechaNacimiento, $puestoTrabajo, $areaRiesgo, $tipoContrato, $fechaIngreso, $usuarioIdAis, $idEx);
+        $up->execute();
+        $up->close();
+        reply(200, ['success' => true, 'message' => 'Trabajador reactivado correctamente', 'data' => ['id' => $idEx, 'empresa_id' => $empresaId, 'documento_numero' => $documentoNumero, 'reactivado' => true]]);
+    }
+
+    $ins = $mysqliOcup->prepare('INSERT INTO pacientes_ocupacionales (empresa_id, external_patient_id, nombres, apellidos, sexo, fecha_nacimiento, documento_tipo, documento_numero, puesto_trabajo, area_riesgo, tipo_contrato, estado_laboral, fecha_ingreso, created_by, updated_by)
+                                 VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, "activo", ?, ?, ?)');
+    if (!$ins) {
+        reply(500, ['success' => false, 'error' => 'No se pudo preparar la insercion']);
+    }
+    $ins->bind_param('issssssssssii', $empresaId, $nombres, $apellidos, $sexo, $fechaNacimiento, $documentoTipo, $documentoNumero, $puestoTrabajo, $areaRiesgo, $tipoContrato, $fechaIngreso, $usuarioIdAis, $usuarioIdAis);
+    try {
+        $ins->execute();
+    } catch (mysqli_sql_exception $e) {
+        $ins->close();
+        reply(500, ['success' => false, 'error' => 'No se pudo registrar el trabajador']);
+    }
+    $nuevoId = (int) $ins->insert_id;
+    $ins->close();
+    $hc = OcupacionalTrabajadorIdentidad::codigoHistoria($nuevoId);
+    $upHc = $mysqliOcup->prepare('UPDATE pacientes_ocupacionales SET historia_clinica = ? WHERE id = ? LIMIT 1');
+    $upHc->bind_param('si', $hc, $nuevoId);
+    $upHc->execute();
+    $upHc->close();
+    reply(201, ['success' => true, 'data' => ['id' => $nuevoId, 'empresa_id' => $empresaId, 'documento_numero' => $documentoNumero, 'puesto_trabajo' => $puestoTrabajo, 'estado_laboral' => 'activo', 'fecha_ingreso' => $fechaIngreso, 'historia_clinica' => $hc]]);
 }
 
 $pacStmt = $mysqli->prepare('SELECT id, dni FROM pacientes WHERE id = ? LIMIT 1');

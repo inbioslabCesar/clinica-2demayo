@@ -4833,17 +4833,77 @@
                 "external_patient_id": {
                     "orden": 3,
                     "tipo": "bigint unsigned",
-                    "nulo": false,
+                    "nulo": true,
                     "defecto": {
-                        "t": "ninguno"
+                        "t": "nulo"
                     },
                     "extra": "",
                     "collation": null,
                     "comentario": "",
                     "generada": false
                 },
-                "documento_tipo": {
+                "nombres": {
                     "orden": 4,
+                    "tipo": "varchar(120)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "apellidos": {
+                    "orden": 5,
+                    "tipo": "varchar(160)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "sexo": {
+                    "orden": 6,
+                    "tipo": "enum('M','F')",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "fecha_nacimiento": {
+                    "orden": 7,
+                    "tipo": "date",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "historia_clinica": {
+                    "orden": 8,
+                    "tipo": "varchar(30)",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "documento_tipo": {
+                    "orden": 9,
                     "tipo": "varchar(20)",
                     "nulo": false,
                     "defecto": {
@@ -4856,7 +4916,7 @@
                     "generada": false
                 },
                 "documento_numero": {
-                    "orden": 5,
+                    "orden": 10,
                     "tipo": "varchar(15)",
                     "nulo": false,
                     "defecto": {
@@ -4868,7 +4928,7 @@
                     "generada": false
                 },
                 "puesto_trabajo": {
-                    "orden": 6,
+                    "orden": 11,
                     "tipo": "varchar(180)",
                     "nulo": false,
                     "defecto": {
@@ -4880,7 +4940,7 @@
                     "generada": false
                 },
                 "area_riesgo": {
-                    "orden": 7,
+                    "orden": 12,
                     "tipo": "varchar(120)",
                     "nulo": true,
                     "defecto": {
@@ -4892,7 +4952,7 @@
                     "generada": false
                 },
                 "tipo_contrato": {
-                    "orden": 8,
+                    "orden": 13,
                     "tipo": "varchar(60)",
                     "nulo": true,
                     "defecto": {
@@ -4904,7 +4964,7 @@
                     "generada": false
                 },
                 "estado_laboral": {
-                    "orden": 9,
+                    "orden": 14,
                     "tipo": "enum('activo','retirado','anulado')",
                     "nulo": false,
                     "defecto": {
@@ -4917,7 +4977,7 @@
                     "generada": false
                 },
                 "anulacion_motivo": {
-                    "orden": 10,
+                    "orden": 15,
                     "tipo": "varchar(255)",
                     "nulo": true,
                     "defecto": {
@@ -4929,7 +4989,7 @@
                     "generada": false
                 },
                 "anulado_at": {
-                    "orden": 11,
+                    "orden": 16,
                     "tipo": "datetime",
                     "nulo": true,
                     "defecto": {
@@ -4941,7 +5001,7 @@
                     "generada": false
                 },
                 "anulado_by": {
-                    "orden": 12,
+                    "orden": 17,
                     "tipo": "bigint unsigned",
                     "nulo": true,
                     "defecto": {
@@ -4953,7 +5013,7 @@
                     "generada": false
                 },
                 "fecha_ingreso": {
-                    "orden": 13,
+                    "orden": 18,
                     "tipo": "date",
                     "nulo": false,
                     "defecto": {
@@ -4965,7 +5025,7 @@
                     "generada": false
                 },
                 "created_by": {
-                    "orden": 14,
+                    "orden": 19,
                     "tipo": "bigint unsigned",
                     "nulo": true,
                     "defecto": {
@@ -4977,7 +5037,7 @@
                     "generada": false
                 },
                 "updated_by": {
-                    "orden": 15,
+                    "orden": 20,
                     "tipo": "bigint unsigned",
                     "nulo": true,
                     "defecto": {
@@ -4989,7 +5049,7 @@
                     "generada": false
                 },
                 "created_at": {
-                    "orden": 16,
+                    "orden": 21,
                     "tipo": "datetime",
                     "nulo": false,
                     "defecto": {
@@ -5002,7 +5062,7 @@
                     "generada": false
                 },
                 "updated_at": {
-                    "orden": 17,
+                    "orden": 22,
                     "tipo": "datetime",
                     "nulo": false,
                     "defecto": {
@@ -5125,19 +5185,188 @@
                     ]
                 }
             },
-            "fks": {
-                "fk_pacientes_ocupacionales_empresa": {
-                    "columnas": [
-                        "empresa_id"
-                    ],
-                    "ref_tabla": "empresas_ocupacionales",
-                    "ref_columnas": [
-                        "id"
-                    ],
-                    "on_delete": "NO ACTION",
-                    "on_update": "CASCADE"
+            "fks": []
+        },
+        "ocupacional_avisos": {
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columnas": {
+                "id": {
+                    "orden": 1,
+                    "tipo": "int unsigned",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "auto_increment",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "orden_id": {
+                    "orden": 2,
+                    "tipo": "int unsigned",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "trabajador_id": {
+                    "orden": 3,
+                    "tipo": "bigint unsigned",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "empresa_id": {
+                    "orden": 4,
+                    "tipo": "bigint unsigned",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "ninguno"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "tipo": {
+                    "orden": 5,
+                    "tipo": "enum('vencimiento')",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": "vencimiento"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "canal": {
+                    "orden": 6,
+                    "tipo": "enum('whatsapp')",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": "whatsapp"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "destino": {
+                    "orden": 7,
+                    "tipo": "varchar(30)",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "literal",
+                        "v": ""
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "mensaje": {
+                    "orden": 8,
+                    "tipo": "text",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": "utf8mb4_unicode_ci",
+                    "comentario": "",
+                    "generada": false
+                },
+                "created_by": {
+                    "orden": 9,
+                    "tipo": "int unsigned",
+                    "nulo": true,
+                    "defecto": {
+                        "t": "nulo"
+                    },
+                    "extra": "",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
+                },
+                "created_at": {
+                    "orden": 10,
+                    "tipo": "timestamp",
+                    "nulo": false,
+                    "defecto": {
+                        "t": "expr",
+                        "v": "CURRENT_TIMESTAMP"
+                    },
+                    "extra": "DEFAULT_GENERATED",
+                    "collation": null,
+                    "comentario": "",
+                    "generada": false
                 }
-            }
+            },
+            "indices": {
+                "idx_ocup_aviso_empresa": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "empresa_id",
+                            "sub": null
+                        }
+                    ]
+                },
+                "idx_ocup_aviso_orden": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "orden_id",
+                            "sub": null
+                        }
+                    ]
+                },
+                "idx_ocup_aviso_trabajador": {
+                    "unico": false,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "trabajador_id",
+                            "sub": null
+                        },
+                        {
+                            "c": "created_at",
+                            "sub": null
+                        }
+                    ]
+                },
+                "PRIMARY": {
+                    "unico": true,
+                    "tipo": "BTREE",
+                    "expresion": false,
+                    "columnas": [
+                        {
+                            "c": "id",
+                            "sub": null
+                        }
+                    ]
+                }
+            },
+            "fks": []
         }
     },
     "semillas": []

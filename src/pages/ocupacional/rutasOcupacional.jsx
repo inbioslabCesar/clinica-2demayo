@@ -13,6 +13,7 @@ const ProtocolosOcupacionalesPage = lazy(() => import("./ProtocolosOcupacionales
 const OrdenesOcupacionalesPage = lazy(() => import("./OrdenesOcupacionalesPage.jsx"));
 const EvaluacionMedicaOcupacionalPage = lazy(() => import("./EvaluacionMedicaOcupacionalPage.jsx"));
 const FormatoClinicoExamenPage = lazy(() => import("./FormatoClinicoExamenPage.jsx"));
+const VigenciasOcupacionalesPage = lazy(() => import("./VigenciasOcupacionalesPage.jsx"));
 const ConfiguracionOcupacionalPage = lazy(() => import("./ConfiguracionOcupacionalPage.jsx"));
 const MisEvaluacionesOcupacionalesPage = lazy(() => import("./MisEvaluacionesOcupacionalesPage.jsx"));
 const MisTriajesOcupacionalesPage = lazy(() => import("./MisTriajesOcupacionalesPage.jsx"));
@@ -29,6 +30,7 @@ const RUTAS = [
   ["grupos-examenes", GESTION, GruposExamenesOcupacionalesPage],
   ["catalogo-examenes", GESTION, CatalogoEmpresaExamenesPage],
   ["protocolos", GESTION, ProtocolosOcupacionalesPage],
+  ["vigencias", REGISTRO, VigenciasOcupacionalesPage],
   ["configuracion", GESTION, ConfiguracionOcupacionalPage],
   ["ordenes", REGISTRO, OrdenesOcupacionalesPage],
   ["evaluacion-medica", REGISTRO, EvaluacionMedicaOcupacionalPage],

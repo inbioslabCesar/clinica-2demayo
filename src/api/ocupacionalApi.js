@@ -357,6 +357,38 @@ export async function verificarIdentidadClinica({ documentoTipo, documentoNumero
   return payload.data;
 }
 
+export async function listarVigenciasOcupacionales({ estado = "alerta", empresaId = 0, q = "" } = {}) {
+  const params = new URLSearchParams({ estado });
+  if (Number(empresaId) > 0) params.set("empresa_id", String(Number(empresaId)));
+  if (String(q).trim() !== "") params.set("q", String(q).trim());
+  const response = await fetch(`${BASE_URL}api_ocupacional_vigencias.php?${params.toString()}`);
+  const payload = await parseJsonOrThrow(response);
+  return { data: payload.data || [], meta: payload.meta || {} };
+}
+
+export async function registrarAvisoVigenciaOcupacional({ ordenId, destino, mensaje } = {}) {
+  const response = await fetch(`${BASE_URL}api_ocupacional_vigencias.php`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ accion: "registrar_aviso", orden_id: Number(ordenId), destino: String(destino || ""), mensaje: String(mensaje || "") }),
+  });
+  const payload = await parseJsonOrThrow(response);
+  return payload.data;
+}
+
+export async function obtenerExpedienteResultadosOcupacional(ordenId) {
+  const params = new URLSearchParams({ accion: "expediente", orden_id: String(Number(ordenId)) });
+  const response = await fetch(`${BASE_URL}api_ocupacional_resultados.php?${params.toString()}`);
+  const payload = await parseJsonOrThrow(response);
+  return payload.data || [];
+}
+
+export async function obtenerModoIdentidadTrabajadores() {
+  const response = await fetch(`${BASE_URL}api_ocupacional_consultar_identidad.php?info=1`);
+  const payload = await parseJsonOrThrow(response);
+  return payload.data?.modo_identidad === "propia" ? "propia" : "clinica";
+}
+
 export async function registrarTrabajadorOcupacional(data) {
   const response = await fetch(`${BASE_URL}api_ocupacional_trabajadores.php`, {
     method: "POST",
@@ -1078,6 +1110,7 @@ export async function obtenerResultadoClinicoOcupacional({ ordenDetalleId, forma
     data: payload.data || null,
     plantillaSugerida: payload.plantilla_sugerida || null,
     plantillasDisponibles: payload.plantillas_disponibles || [],
+    otrosResultados: payload.otros_resultados || [],
   };
 }
 

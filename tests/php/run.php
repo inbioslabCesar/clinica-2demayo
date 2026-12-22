@@ -46,6 +46,7 @@ require_once $root . '/modules/ImagenologiaCamposModule.php';
 require_once $root . '/modules/ImagenologiaAssetsModule.php';
 require_once $root . '/modules/ImagenologiaEncabezadoModule.php';
 require_once $root . '/modules/OcupacionalReglaAptitud.php';
+require_once $root . '/modules/OcupacionalVigencia.php';
 
 function licFila(array $extra = []): array {
     return $extra + ['activa' => 1, 'proximo_vencimiento' => '2026-12-31', 'dias_aviso' => 10, 'dias_gracia' => 5, 'prorroga_hasta' => null];
@@ -4419,6 +4420,31 @@ prueba('ocupacional: el estado sugerido de la orden usa los exámenes obligatori
     iguales('emitida', OcupacionalReglaAptitud::estadoOrdenSugerido([['estado_ejecucion' => 'pendiente', 'obligatorio' => 0]]), 'si ninguno es obligatorio se exige todo');
 });
 
+prueba('ocupacional: la vigencia suma meses sin pasarse del fin de mes, clasifica por días y arma el enlace de WhatsApp', function () {
+    iguales('2027-12-22', OcupacionalVigencia::fechaVencimiento('2026-12-22', 12));
+    iguales('2027-02-28', OcupacionalVigencia::fechaVencimiento('2026-08-31', 6), 'fin de mes');
+    iguales('2028-02-28', OcupacionalVigencia::fechaVencimiento('2027-02-28', 12));
+    iguales('', OcupacionalVigencia::fechaVencimiento('no-es-fecha', 12));
+    iguales(10, OcupacionalVigencia::diasRestantes('2027-01-01', '2026-12-22'));
+    iguales(-3, OcupacionalVigencia::diasRestantes('2026-12-19', '2026-12-22'));
+    iguales('vencido', OcupacionalVigencia::clasificar(-1, 30));
+    iguales('por_vencer', OcupacionalVigencia::clasificar(0, 30));
+    iguales('por_vencer', OcupacionalVigencia::clasificar(30, 30));
+    iguales('vigente', OcupacionalVigencia::clasificar(31, 30));
+    iguales(12, OcupacionalVigencia::normalizarMeses('abc'));
+    iguales(6, OcupacionalVigencia::normalizarMeses('6'));
+    iguales(30, OcupacionalVigencia::normalizarDiasAviso(0));
+    iguales('51987654321', OcupacionalVigencia::normalizarTelefono('987 654 321'));
+    iguales('51987654321', OcupacionalVigencia::normalizarTelefono('+51 987-654-321'));
+    iguales('', OcupacionalVigencia::normalizarTelefono('12345'));
+    iguales('51999111222', OcupacionalVigencia::primerTelefono(['', '123', '999 111 222']));
+    iguales('https://wa.me/51987654321?text=Hola%20mundo', OcupacionalVigencia::urlWhatsapp('987654321', 'Hola mundo'));
+    iguales('', OcupacionalVigencia::urlWhatsapp('', 'x'));
+    $txt = OcupacionalVigencia::renderPlantilla('', ['contacto' => 'Ana', 'trabajador' => 'Juan Pérez', 'tipo' => 'Periódico', 'estado_texto' => 'vence', 'fecha' => '22/12/2027', 'clinica' => 'Clínica X']);
+    verdadero(strpos($txt, 'Juan Pérez') !== false && strpos($txt, 'vence el 22/12/2027') !== false && strpos($txt, 'Clínica X') !== false, $txt);
+    iguales('Hola Ana', OcupacionalVigencia::renderPlantilla('Hola {contacto}{otra}', ['contacto' => 'Ana']));
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));
@@ -4515,6 +4541,372 @@ prueba('ocupacional (BD): observar/resolver, regla de aptitud por modo, estados 
         if ($desdeOriginal !== '') {
             $mysqli->query("UPDATE ocupacional_configuracion SET valor = '" . $mysqli->real_escape_string($desdeOriginal) . "' WHERE clave = 'regla_desde'");
         }
+        $limpiar();
+    }
+}, true);
+
+
+prueba('ocupacional (BD): la evaluacion medica valida anamnesis, hallazgos descritos y diagnostico, y expone las conclusiones de los demas examenes', function () {
+    global $mysqli;
+    $col = $mysqli->query("SHOW COLUMNS FROM ocupacional_orden_detalle LIKE 'obligatorio'");
+    if (!$col || $col->num_rows === 0) {
+        return;
+    }
+    $E = 980011; $T = 980011; $TIPO = 980011; $P = 980011; $O = 980011; $D1 = 980011; $D2 = 980012; $D3 = 980013; $D4 = 980014; $D5 = 980015; $D6 = 980016;
+    $limpiar = function () use ($mysqli, $E, $T, $TIPO, $P, $O) {
+        $mysqli->query("DELETE FROM ocupacional_resultados_clinicos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_eventos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_detalle WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_ordenes WHERE id = $O");
+        $mysqli->query("DELETE FROM ocupacional_protocolos_empresa WHERE id = $P");
+        $mysqli->query("DELETE FROM ocupacional_tipos_evaluacion WHERE id = $TIPO");
+        $mysqli->query("DELETE FROM pacientes_ocupacionales WHERE id = $T");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE id = $E");
+    };
+    $limpiar();
+    $guardar = fn(array $datos) => ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => $D1, 'estado' => 'finalizado', 'datos_json' => $datos]));
+    try {
+        $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc) VALUES ($E, 'phptest evmed', '20980011001')");
+        $mysqli->query("INSERT INTO pacientes_ocupacionales (id, empresa_id, external_patient_id, documento_numero, fecha_ingreso, puesto_trabajo) VALUES ($T, $E, 980011, '98001101', CURDATE(), 'x')");
+        $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPE', 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, estado) VALUES ($O, 'PHPE-1', $E, $T, $P, $TIPO, CURDATE(), 'emitida')");
+        $mysqli->query("INSERT INTO ocupacional_orden_detalle (id, orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES ($D1, $O, 1, 980011, 'EVMED', 'Evaluacion medica ocupacional', 10), ($D2, $O, 1, 980012, 'AUDIO', 'Audiometria', 10), ($D3, $O, 1, 980013, 'OFTAL', 'Oftalmologia', 10), ($D4, $O, 1, 980014, 'EKG', 'Electrocardiograma', 10), ($D5, $O, 1, 980015, 'DERMA', 'Tamizaje dermatologico', 10), ($D6, $O, 1, 980016, 'ALT', 'Evaluacion para trabajos sobre altura fisica', 10)");
+
+        $r = $guardar(['anamnesis' => '', 'conclusion' => 'SANO']);
+        verdadero(strpos((string)($r['error'] ?? ''), 'Anamnesis') !== false, json_encode($r));
+        $r = $guardar(['anamnesis' => 'Buen estado', 'sis_columna' => 'con', 'sis_columna_desc' => '', 'conclusion' => 'SANO']);
+        verdadero(strpos((string)($r['error'] ?? ''), 'Columna') !== false, json_encode($r));
+        $r = $guardar(['anamnesis' => 'Buen estado', 'conclusion' => '']);
+        verdadero(strpos((string)($r['error'] ?? ''), 'Diagnostico') !== false, json_encode($r));
+        $r = $guardar(['anamnesis' => 'Buen estado', 'sis_columna' => 'con', 'sis_columna_desc' => 'Contractura leve', 'conclusion' => 'SANO']);
+        verdadero(!empty($r['success']), json_encode($r));
+        iguales('realizado', $mysqli->query("SELECT estado_ejecucion FROM ocupacional_orden_detalle WHERE id = $D1")->fetch_row()[0]);
+
+        // Oftalmologia: valores normales por defecto, validaciones y diagnostico por ojo.
+        $gof = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=obtener&orden_detalle_id=$D3");
+        iguales('oftalmologia_basica', $gof['detalle']['template_code'] ?? '');
+        iguales('20/20', $gof['plantilla_sugerida']['av_viscer_sc_od'] ?? '');
+        iguales('EMETROPE', $gof['plantilla_sugerida']['d_od'] ?? '');
+        $guardarOft = fn(array $datos) => ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => $D3, 'estado' => 'finalizado', 'datos_json' => $datos]));
+        $normal = $gof['plantilla_sugerida'];
+        $r = $guardarOft(array_merge($normal, ['d_oi' => '']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'izquierdo') !== false, json_encode($r));
+        $r = $guardarOft(array_merge($normal, ['h_otros_od' => '1', 'h_otros_desc' => '']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'Otros') !== false, json_encode($r));
+        $r = $guardarOft(array_merge($normal, ['av_vislej_sc_od' => '']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'lejos') !== false, json_encode($r));
+        $r = $guardarOft($normal);
+        verdadero(!empty($r['success']), json_encode($r));
+
+        // Electrocardiograma: ritmo real y conclusion obligatorios; imagen acotada.
+        $gek = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=obtener&orden_detalle_id=$D4");
+        iguales('ekg_basico', $gek['detalle']['template_code'] ?? '');
+        iguales('-', $gek['plantilla_sugerida']['pr'] ?? '');
+        $guardarEkg = fn(array $datos) => ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => $D4, 'estado' => 'finalizado', 'datos_json' => $datos]));
+        $base = $gek['plantilla_sugerida'];
+        $r = $guardarEkg(array_merge($base, ['conclusion' => 'Normal']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'Ritmo') !== false, json_encode($r));
+        $r = $guardarEkg(array_merge($base, ['ritmo' => 'SINUSAL']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'Conclusion') !== false, json_encode($r));
+        $r = $guardarEkg(array_merge($base, ['ritmo' => 'SINUSAL', 'conclusion' => 'Normal', 'imagen' => str_repeat('x', 900001)]));
+        verdadero(strpos((string)($r['error'] ?? ''), 'imagen') !== false, json_encode($r));
+        $r = $guardarEkg(array_merge($base, ['ritmo' => 'SINUSAL', 'conclusion' => 'EKG normal']));
+        verdadero(!empty($r['success']), json_encode($r));
+
+        // Audiometria: umbrales de via aerea obligatorios, series opcionales con rango, diagnosticos por oido.
+        $gau = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=obtener&orden_detalle_id=$D2");
+        iguales('audiometria_basica', $gau['detalle']['template_code'] ?? '');
+        iguales('NORMOACUSIA', $gau['plantilla_sugerida']['do_od'] ?? '');
+        $guardarAud = fn(array $datos) => ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => $D2, 'estado' => 'finalizado', 'datos_json' => $datos]));
+        $aud = $gau['plantilla_sugerida'];
+        $r = $guardarAud($aud);
+        verdadero(strpos((string)($r['error'] ?? ''), 'numerico') !== false, json_encode($r));
+        foreach (['od', 'oi'] as $o) {
+            foreach (['500', '1000', '2000', '4000'] as $f) {
+                $aud[$o][$f] = '15';
+            }
+        }
+        $audMal = $aud;
+        $audMal['od_vo']['1000'] = '200';
+        $r = $guardarAud($audMal);
+        verdadero(strpos((string)($r['error'] ?? ''), 'rango') !== false, json_encode($r));
+        $audSinDx = $aud;
+        $audSinDx['da_oi'] = '';
+        $r = $guardarAud($audSinDx);
+        verdadero(strpos((string)($r['error'] ?? ''), 'Diagnostico audiometrico OI') !== false, json_encode($r));
+        $r = $guardarAud($aud);
+        verdadero(!empty($r['success']), json_encode($r));
+
+        // Tamizaje dermatologico: todo NO por defecto; una respuesta positiva exige descripcion.
+        $gde = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=obtener&orden_detalle_id=$D5");
+        iguales('dermatologico_tamizaje', $gde['detalle']['template_code'] ?? '');
+        iguales('NO', $gde['plantilla_sugerida']['p13'] ?? '');
+        $guardarDer = fn(array $datos) => ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => $D5, 'estado' => 'finalizado', 'datos_json' => $datos]));
+        $der = $gde['plantilla_sugerida'];
+        $r = $guardarDer(array_merge($der, ['p3' => '']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'Responda') !== false, json_encode($r));
+        $r = $guardarDer(array_merge($der, ['p6' => 'SI']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'positivas') !== false, json_encode($r));
+        $r = $guardarDer(array_merge($der, ['p6' => 'SI', 'respuesta' => 'Comezon en antebrazos']));
+        verdadero(!empty($r['success']), json_encode($r));
+
+        // Altura fisica: valores normales por defecto; medicacion SI exige descripcion; pruebas con valores validos.
+        $gal = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=obtener&orden_detalle_id=$D6");
+        iguales('altura_fisica', $gal['detalle']['template_code'] ?? '');
+        iguales('NEGATIVO', $gal['plantilla_sugerida']['romberg'] ?? '');
+        iguales('APTO', $gal['plantilla_sugerida']['condicion'] ?? '');
+        $guardarAlt = fn(array $datos) => ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => $D6, 'estado' => 'finalizado', 'datos_json' => $datos]));
+        $alt = $gal['plantilla_sugerida'];
+        $r = $guardarAlt(array_merge($alt, ['permanente' => 'SI']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'permanente') !== false, json_encode($r));
+        $r = $guardarAlt(array_merge($alt, ['romberg' => 'NORMAL']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'romberg') !== false, json_encode($r));
+        $r = $guardarAlt($alt);
+        verdadero(!empty($r['success']), json_encode($r));
+
+        // Las conclusiones finalizadas de los demas examenes aparecen en la evaluacion medica.
+        $g = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=obtener&orden_detalle_id=$D1");
+        iguales('evaluacion_medica_ocupacional', $g['detalle']['template_code'] ?? '');
+        iguales(4, count($g['otros_resultados'] ?? []));
+        $textos = array_column($g['otros_resultados'], 'texto');
+        verdadero(in_array('OD: AUDICION NORMAL / OI: AUDICION NORMAL', $textos, true), json_encode($textos));
+        verdadero(in_array('OD: EMETROPE / OI: EMETROPE', $textos, true), json_encode($textos));
+    } finally {
+        $limpiar();
+    }
+}, true);
+
+
+prueba('ocupacional (BD): trabajadores aislados: el trabajador nuevo no crea paciente clinico, su identidad sale en la orden y el modo apagado exige paciente', function () {
+    global $mysqli;
+    $col = $mysqli->query("SHOW COLUMNS FROM pacientes_ocupacionales LIKE 'nombres'");
+    $cfg = $mysqli->query("SHOW TABLES LIKE 'ocupacional_configuracion'");
+    if (!$col || $col->num_rows === 0 || !$cfg || $cfg->num_rows === 0) {
+        return; // migraciones sql/2026-12-23 y 2026-12-24 no aplicadas en esta base
+    }
+    $E = 980021; $TIPO = 980021; $P = 980021; $O = 980021;
+    $limpiar = function () use ($mysqli, $E, $TIPO, $P, $O) {
+        $mysqli->query("DELETE FROM ocupacional_orden_eventos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_detalle WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_ordenes WHERE id = $O");
+        $mysqli->query("DELETE FROM pacientes_ocupacionales WHERE empresa_id = $E");
+        $mysqli->query("DELETE FROM ocupacional_protocolos_empresa WHERE id = $P");
+        $mysqli->query("DELETE FROM ocupacional_tipos_evaluacion WHERE id = $TIPO");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE id = $E");
+    };
+    $limpiar();
+    $original = $mysqli->query("SELECT valor FROM ocupacional_configuracion WHERE clave='trabajadores_aislados'")->fetch_row()[0] ?? null;
+    $setAislados = fn($v) => $mysqli->query("INSERT INTO ocupacional_configuracion (clave, valor) VALUES ('trabajadores_aislados', '$v') ON DUPLICATE KEY UPDATE valor = '$v'");
+    $pacientesAntes = (int)$mysqli->query('SELECT COUNT(*) FROM pacientes')->fetch_row()[0];
+    $payload = fn(array $p) => json_encode(array_merge(['empresa_id' => $E, 'documento_tipo' => 'DNI', 'documento_numero' => '98002101', 'puesto_trabajo' => 'Operario', 'fecha_fingreso' => '', 'fecha_ingreso' => date('Y-m-d')], $p));
+    try {
+        $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc) VALUES ($E, 'phptest aislados', '20980021001')");
+        $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPA', 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
+
+        // Modo apagado (por defecto): sigue exigiendo el paciente clinico.
+        $setAislados('0');
+        $r = ejecutarApi('api_ocupacional_trabajadores.php', 'POST', $payload(['nombres' => 'Rosa', 'apellidos' => 'Prueba Diaz', 'sexo' => 'F', 'fecha_nacimiento' => '1990-05-10']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'external_patient_id') !== false, json_encode($r));
+
+        // Modo aislado: se registra sin paciente clinico.
+        $setAislados('1');
+        $info = ejecutarApi('api_ocupacional_consultar_identidad.php', 'GET', 'info=1');
+        iguales('propia', $info['data']['modo_identidad'] ?? '');
+        $r = ejecutarApi('api_ocupacional_trabajadores.php', 'POST', $payload(['nombres' => 'Rosa', 'apellidos' => 'Prueba Diaz']));
+        verdadero(strpos((string)($r['error'] ?? ''), 'sexo') !== false, json_encode($r));
+        $r = ejecutarApi('api_ocupacional_trabajadores.php', 'POST', $payload(['nombres' => 'Rosa', 'apellidos' => 'Prueba Diaz', 'sexo' => 'F', 'fecha_nacimiento' => '1990-05-10']));
+        verdadero(!empty($r['success']), json_encode($r));
+        $trabId = (int)$r['data']['id'];
+        iguales('OC' . str_pad((string)$trabId, 6, '0', STR_PAD_LEFT), $r['data']['historia_clinica'] ?? '');
+        iguales($pacientesAntes, (int)$mysqli->query('SELECT COUNT(*) FROM pacientes')->fetch_row()[0], 'no debe crear pacientes en la clinica');
+        $r2 = ejecutarApi('api_ocupacional_trabajadores.php', 'POST', $payload(['nombres' => 'Rosa', 'apellidos' => 'Prueba Diaz', 'sexo' => 'F', 'fecha_nacimiento' => '1990-05-10']));
+        iguales(409, null === ($r2['success'] ?? null) ? 0 : 409, 'segundo registro activo debe rechazarse');
+        verdadero(empty($r2['success']), json_encode($r2));
+
+        // La consulta de identidad usa solo el registro ocupacional.
+        $q = ejecutarApi('api_ocupacional_consultar_identidad.php', 'GET', 'documento_tipo=DNI&documento_numero=98002101');
+        iguales('Rosa', $q['data']['nombre'] ?? '');
+        $q = ejecutarApi('api_ocupacional_consultar_identidad.php', 'GET', 'documento_tipo=DNI&documento_numero=98009999');
+        verdadero(empty($q['success']), 'un documento desconocido no se busca en la clinica');
+
+        // El listado y el detalle de la orden muestran la identidad propia.
+        $l = ejecutarApi('api_ocupacional_trabajadores.php', 'GET', "empresa_id=$E&estado=todos&q=Rosa");
+        iguales('Rosa Prueba Diaz', $l['data'][0]['nombre_completo'] ?? '');
+        $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, estado) VALUES ($O, 'PHPA-1', $E, $trabId, $P, $TIPO, CURDATE(), 'emitida')");
+        $mysqli->query("INSERT INTO ocupacional_orden_detalle (orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES ($O, 1, 980021, 'X', 'Examen X', 10)");
+        $d = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=detalle_orden&id=$O");
+        iguales('Rosa Prueba Diaz', $d['data']['paciente_nombre_completo'] ?? '', json_encode($d['data']['paciente_nombre_completo'] ?? $d));
+        iguales('F', $d['data']['paciente_sexo'] ?? '');
+        iguales('OC' . str_pad((string)$trabId, 6, '0', STR_PAD_LEFT), $d['data']['paciente_historia_clinica'] ?? '');
+        $lo = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=listar_ordenes&empresa_id=$E");
+        verdadero(in_array('Rosa Prueba Diaz', array_column($lo['data'] ?? [], 'paciente_nombre_completo'), true), 'el listado de ordenes debe traer el nombre');
+    } finally {
+        if ($original === null) {
+            $mysqli->query("DELETE FROM ocupacional_configuracion WHERE clave = 'trabajadores_aislados'");
+        } else {
+            $setAislados($original);
+        }
+        $limpiar();
+    }
+}, true);
+
+
+prueba('ocupacional (BD): vigencias: lista por vencer y vencidos, excluye retiro y reevaluaciones en curso, arma el WhatsApp y registra el aviso', function () {
+    global $mysqli;
+    $a = $mysqli->query("SHOW TABLES LIKE 'ocupacional_avisos'");
+    $b = $mysqli->query("SHOW COLUMNS FROM pacientes_ocupacionales LIKE 'nombres'");
+    if (!$a || $a->num_rows === 0 || !$b || $b->num_rows === 0) {
+        return; // migraciones sql/2026-12-24 y 2026-12-25 no aplicadas en esta base
+    }
+    $E = 980031; $T1 = 980031; $T2 = 980032; $T3 = 980033; $T4 = 980034; $TP = 980031; $TR = 980032; $P = 980031;
+    $ids = [980031, 980032, 980033, 980034, 980035];
+    $limpiar = function () use ($mysqli, $E, $TP, $TR, $P, $ids) {
+        $lista = implode(',', $ids);
+        $mysqli->query("DELETE FROM ocupacional_avisos WHERE empresa_id = $E");
+        $mysqli->query("DELETE FROM ocupacional_ordenes WHERE id IN ($lista)");
+        $mysqli->query("DELETE FROM pacientes_ocupacionales WHERE empresa_id = $E");
+        $mysqli->query("DELETE FROM ocupacional_protocolos_empresa WHERE id = $P");
+        $mysqli->query("DELETE FROM ocupacional_tipos_evaluacion WHERE id IN ($TP, $TR)");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE id = $E");
+    };
+    $limpiar();
+    $f = fn(string $mod) => date('Y-m-d', strtotime($mod));
+    try {
+        $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc, telefono_1, contacto_1) VALUES ($E, 'phptest vigencias', '20980031001', '987 654 321', 'Carla')");
+        $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TP, 'PHPV', 'Periodico phptest'), ($TR, 'RETX', 'Retiro phptest')");
+        $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
+        foreach ([[$T1, 'Ana', 'Por Vencer'], [$T2, 'Beto', 'Vencido'], [$T3, 'Carlos', 'Reevaluando'], [$T4, 'Dora', 'Retiro']] as [$tid, $n, $ap]) {
+            $mysqli->query("INSERT INTO pacientes_ocupacionales (id, empresa_id, external_patient_id, nombres, apellidos, sexo, fecha_nacimiento, documento_numero, fecha_ingreso, puesto_trabajo) VALUES ($tid, $E, NULL, '$n', '$ap', 'M', '1990-01-01', '9803$tid', CURDATE(), 'x')");
+        }
+        $ins = fn($id, $trab, $tipo, $fecha, $estado = 'cerrada') => $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, certificado_fecha_evaluacion, estado, aptitud_final) VALUES ($id, 'PHPV-$id', $E, $trab, $P, $tipo, '$fecha', '$fecha', '$estado', " . ($estado === 'cerrada' ? "'APTO'" : 'NULL') . ')');
+        $ins(980031, $T1, $TP, $f('-12 months +10 days'));            // vence en 10 dias
+        $ins(980032, $T2, $TP, $f('-13 months'));                      // vencido
+        $ins(980033, $T3, $TP, $f('-13 months'));                      // vencido, pero ya tiene una reevaluacion en curso
+        $ins(980034, $T3, $TP, $f('-1 day'), 'emitida');
+        $ins(980035, $T4, $TR, $f('-13 months'));                      // retiro: no aplica
+
+        $r = ejecutarApi('api_ocupacional_vigencias.php', 'GET', "empresa_id=$E&estado=alerta");
+        verdadero(!empty($r['success']), json_encode($r));
+        $porNombre = [];
+        foreach ($r['data'] as $d) {
+            $porNombre[$d['trabajador']] = $d;
+        }
+        $nombres = array_keys($porNombre);
+        sort($nombres);
+        iguales(['Ana Por Vencer', 'Beto Vencido'], $nombres, 'solo por vencer y vencido; sin retiro ni reevaluacion en curso');
+        iguales('por_vencer', $porNombre['Ana Por Vencer']['estado']);
+        iguales(10, $porNombre['Ana Por Vencer']['dias_restantes']);
+        iguales('vencido', $porNombre['Beto Vencido']['estado']);
+        iguales('51987654321', $porNombre['Ana Por Vencer']['telefono_destino']);
+        verdadero(strpos($porNombre['Ana Por Vencer']['url_whatsapp'], 'https://wa.me/51987654321?text=') === 0);
+        verdadero(strpos($porNombre['Ana Por Vencer']['mensaje'], 'Carla') !== false && strpos($porNombre['Ana Por Vencer']['mensaje'], 'vence el') !== false, $porNombre['Ana Por Vencer']['mensaje']);
+        verdadero(strpos($porNombre['Beto Vencido']['mensaje'], 'venció el') !== false, $porNombre['Beto Vencido']['mensaje']);
+        iguales('', $porNombre['Ana Por Vencer']['ultimo_aviso']);
+
+        // Registrar el aviso y comprobar que aparece como ultimo aviso.
+        $w = ejecutarApi('api_ocupacional_vigencias.php', 'POST', json_encode(['accion' => 'registrar_aviso', 'orden_id' => 980031, 'destino' => '987654321', 'mensaje' => 'Hola']));
+        verdadero(!empty($w['success']), json_encode($w));
+        $r = ejecutarApi('api_ocupacional_vigencias.php', 'GET', "empresa_id=$E&estado=todos");
+        $ana = array_values(array_filter($r['data'], fn($d) => $d['orden_id'] === 980031))[0];
+        verdadero($ana['ultimo_aviso'] !== '', 'debe mostrar el ultimo aviso');
+        $mal = ejecutarApi('api_ocupacional_vigencias.php', 'POST', json_encode(['accion' => 'registrar_aviso', 'orden_id' => 980031, 'destino' => '123', 'mensaje' => 'Hola']));
+        verdadero(empty($mal['success']), 'un destino invalido no se registra');
+    } finally {
+        $limpiar();
+    }
+}, true);
+
+
+prueba('ocupacional (BD): el detalle de la orden trae las conclusiones de la evaluacion medica (CIE-10 y recomendaciones) para el certificado de retiro', function () {
+    global $mysqli;
+    $col = $mysqli->query("SHOW COLUMNS FROM ocupacional_orden_detalle LIKE 'obligatorio'");
+    if (!$col || $col->num_rows === 0) {
+        return;
+    }
+    $E = 980041; $T = 980041; $TIPO = 980041; $P = 980041; $O = 980041; $D = 980041;
+    $limpiar = function () use ($mysqli, $E, $T, $TIPO, $P, $O) {
+        $mysqli->query("DELETE FROM ocupacional_resultados_clinicos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_eventos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_detalle WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_ordenes WHERE id = $O");
+        $mysqli->query("DELETE FROM ocupacional_protocolos_empresa WHERE id = $P");
+        $mysqli->query("DELETE FROM ocupacional_tipos_evaluacion WHERE id = $TIPO");
+        $mysqli->query("DELETE FROM pacientes_ocupacionales WHERE id = $T");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE id = $E");
+    };
+    $limpiar();
+    try {
+        $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc) VALUES ($E, 'phptest retiro', '20980041001')");
+        $mysqli->query("INSERT INTO pacientes_ocupacionales (id, empresa_id, external_patient_id, documento_numero, fecha_ingreso, puesto_trabajo) VALUES ($T, $E, 980041, '98004101', CURDATE(), 'x')");
+        $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPR', 'Retiro phptest')");
+        $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, estado) VALUES ($O, 'PHPR-1', $E, $T, $P, $TIPO, CURDATE(), 'emitida')");
+        $mysqli->query("INSERT INTO ocupacional_orden_detalle (id, orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES ($D, $O, 1, 980041, 'EVMED', 'Evaluacion medica ocupacional', 10)");
+
+        $d = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=detalle_orden&id=$O");
+        verdadero(array_key_exists('conclusiones_evaluacion', $d['data'] ?? []), 'el detalle debe incluir conclusiones_evaluacion');
+        verdadero(array_key_exists('documentos_ciudad', $d['data'] ?? []), 'el detalle debe incluir documentos_ciudad');
+        iguales(null, $d['data']['conclusiones_evaluacion']);
+
+        $datos = ['anamnesis' => 'Buen estado', 'conclusion' => 'SANO', 'diagnosticos' => [['codigo' => 'M54.5', 'nombre' => 'Lumbago', 'tipo' => 'definitivo']], 'recomendaciones' => 'Control anual'];
+        $r = ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => $D, 'estado' => 'finalizado', 'datos_json' => $datos]));
+        verdadero(!empty($r['success']), json_encode($r));
+        $d = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=detalle_orden&id=$O");
+        $c = $d['data']['conclusiones_evaluacion'] ?? null;
+        iguales('SANO', $c['diagnostico_principal'] ?? '');
+        iguales('M54.5', $c['diagnosticos'][0]['codigo'] ?? '');
+        iguales('Lumbago', $c['diagnosticos'][0]['nombre'] ?? '');
+        iguales('Control anual', $c['recomendaciones'] ?? '');
+    } finally {
+        $limpiar();
+    }
+}, true);
+
+
+prueba('ocupacional (BD): el expediente devuelve los resultados finalizados de la orden con su formato', function () {
+    global $mysqli;
+    $col = $mysqli->query("SHOW COLUMNS FROM ocupacional_orden_detalle LIKE 'obligatorio'");
+    if (!$col || $col->num_rows === 0) {
+        return;
+    }
+    $E = 980051; $T = 980051; $TIPO = 980051; $P = 980051; $O = 980051;
+    $limpiar = function () use ($mysqli, $E, $T, $TIPO, $P, $O) {
+        $mysqli->query("DELETE FROM ocupacional_resultados_clinicos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_eventos WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_orden_detalle WHERE orden_id = $O");
+        $mysqli->query("DELETE FROM ocupacional_ordenes WHERE id = $O");
+        $mysqli->query("DELETE FROM ocupacional_protocolos_empresa WHERE id = $P");
+        $mysqli->query("DELETE FROM ocupacional_tipos_evaluacion WHERE id = $TIPO");
+        $mysqli->query("DELETE FROM pacientes_ocupacionales WHERE id = $T");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE id = $E");
+    };
+    $limpiar();
+    try {
+        $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc) VALUES ($E, 'phptest expediente', '20980051001')");
+        $mysqli->query("INSERT INTO pacientes_ocupacionales (id, empresa_id, external_patient_id, documento_numero, fecha_ingreso, puesto_trabajo) VALUES ($T, $E, 980051, '98005101', CURDATE(), 'x')");
+        $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPX', 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, estado) VALUES ($O, 'PHPX-1', $E, $T, $P, $TIPO, CURDATE(), 'emitida')");
+        $mysqli->query("INSERT INTO ocupacional_orden_detalle (id, orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES (980051, $O, 1, 980051, 'EKG', 'Electrocardiograma', 10), (980052, $O, 1, 980052, 'RXT', 'Rayos X de torax', 10), (980053, $O, 1, 980053, 'AUDIO', 'Audiometria', 10)");
+        $r = ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => 980051, 'estado' => 'finalizado', 'datos_json' => ['ritmo' => 'SINUSAL', 'conclusion' => 'EKG normal', 'f_auricular' => '-']]));
+        verdadero(!empty($r['success']), json_encode($r));
+        $r = ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => 980052, 'estado' => 'finalizado', 'datos_json' => ['hallazgos' => 'Sin alteraciones', 'conclusion' => 'Normal']]));
+        verdadero(!empty($r['success']), json_encode($r));
+        // El tercero queda en borrador: no debe aparecer.
+        ejecutarApi('api_ocupacional_resultados.php', 'POST', json_encode(['accion' => 'guardar', 'orden_detalle_id' => 980053, 'estado' => 'borrador', 'datos_json' => ['impresion' => 'x']]));
+
+        $e = ejecutarApi('api_ocupacional_resultados.php', 'GET', "accion=expediente&orden_id=$O");
+        verdadero(!empty($e['success']), json_encode($e));
+        $plantillas = array_column($e['data'], 'template_code');
+        sort($plantillas);
+        iguales(['ekg_basico', 'general_basico'], $plantillas);
+        $ekg = array_values(array_filter($e['data'], fn($x) => $x['template_code'] === 'ekg_basico'))[0];
+        iguales('SINUSAL', $ekg['datos']['ritmo'] ?? '');
+        $sin = ejecutarApi('api_ocupacional_resultados.php', 'GET', 'accion=expediente');
+        verdadero(empty($sin['success']), 'orden_id es obligatorio');
+    } finally {
         $limpiar();
     }
 }, true);

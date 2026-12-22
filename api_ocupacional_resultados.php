@@ -481,6 +481,12 @@ function build_template_codigo_ocup($codigo, $descripcion, $grupo = '', $subgrup
     if (strpos($text, 'triaje') !== false || strpos($text, 'triage') !== false || strpos($text, 'signos vitales') !== false) {
         return 'triaje_clinico';
     }
+    if (strpos($text, 'altura') !== false && strpos($text, 'talla') === false) {
+        return 'altura_fisica';
+    }
+    if (strpos($text, 'dermat') !== false) {
+        return 'dermatologico_tamizaje';
+    }
     if (strpos($text, 'hemograma') !== false || strpos($text, 'lab') !== false || strpos($text, 'laboratorio') !== false) {
         return 'lab_basico';
     }
@@ -628,6 +634,210 @@ function fetch_lab_snapshot_from_core_result_ocup($connCore, $laboratorioExamenI
     return is_string($json) ? $json : '';
 }
 
+// Sistemas del examen fisico de la evaluacion medica (EV_0001 del sistema original). Cada uno guarda sis_<clave> = 'sin'|'con'
+// (sin / con hallazgos) y sis_<clave>_desc. Por defecto todo «sin hallazgos», como la normalizacion de psicologia.
+function evaluacion_medica_sistemas_result_ocup()
+{
+    return [
+        'piel' => 'Piel y faneras', 'oidos' => 'Oidos', 'nariz' => 'Nariz', 'boca' => 'Boca y faringe', 'cuello' => 'Cuello',
+        'respiratorio' => 'Aparato respiratorio', 'cardiovascular' => 'Aparato cardiovascular', 'digestivo' => 'Aparato digestivo',
+        'genitourinario' => 'Aparato genitourinario', 'locomotor' => 'Aparato locomotor', 'marcha' => 'Marcha', 'columna' => 'Columna',
+        'superiores' => 'Miembros superiores', 'inferiores' => 'Miembros inferiores', 'linfatico' => 'Sistema linfatico', 'nervioso' => 'Sistema nervioso',
+    ];
+}
+
+function build_evaluacion_medica_defaults_result_ocup()
+{
+    $d = [
+        'anamnesis' => '',
+        'ectoscopia' => '',
+        'estado_mental' => '',
+    ];
+    foreach (evaluacion_medica_sistemas_result_ocup() as $clave => $_etiqueta) {
+        $d['sis_' . $clave] = 'sin';
+        $d['sis_' . $clave . '_desc'] = '';
+    }
+    $d['conclusion'] = '';
+    $d['diagnosticos'] = [];
+    $d['conclusion_otros'] = '';
+    $d['recomendaciones'] = '';
+    $d['observaciones'] = '';
+    return $d;
+}
+
+// Conclusiones ya finalizadas de los demas examenes de la orden (la evaluacion medica las muestra juntas, como las secciones
+// VI a XIV del formato original). Solo lectura: cada examen se edita en su propio formato.
+function conclusiones_otros_examenes_result_ocup($conn, $ordenId, $detalleIdActual)
+{
+    $stmt = $conn->prepare('SELECT rc.orden_detalle_id, rc.datos_json, d.examen_descripcion
+                            FROM ocupacional_resultados_clinicos rc
+                            INNER JOIN ocupacional_orden_detalle d ON d.id = rc.orden_detalle_id
+                            WHERE rc.orden_id = ? AND rc.estado = "finalizado" AND rc.orden_detalle_id <> ?
+                            ORDER BY d.id');
+    if (!$stmt) {
+        return [];
+    }
+    $stmt->bind_param('ii', $ordenId, $detalleIdActual);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $out = [];
+    while ($r = $res->fetch_assoc()) {
+        $datos = json_decode((string)$r['datos_json'], true);
+        if (!is_array($datos)) {
+            continue;
+        }
+        $partes = [];
+        if (trim((string)($datos['condicion'] ?? '')) !== '') {
+            $partes[] = 'Condicion para trabajo en altura: ' . trim((string)$datos['condicion']);
+        }
+        if (trim((string)($datos['da_od'] ?? '')) !== '' || trim((string)($datos['da_oi'] ?? '')) !== '') {
+            $partes[] = 'OD: ' . trim((string)($datos['da_od'] ?? '-')) . ' / OI: ' . trim((string)($datos['da_oi'] ?? '-'));
+        }
+        if (trim((string)($datos['d_od'] ?? '')) !== '' || trim((string)($datos['d_oi'] ?? '')) !== '') {
+            $partes[] = 'OD: ' . trim((string)($datos['d_od'] ?? '-')) . ' / OI: ' . trim((string)($datos['d_oi'] ?? '-'));
+        }
+        foreach (['conclusion', 'impresion', 'conclusion_cognitiva', 'conclusion_emocional', 'hallazgos'] as $k) {
+            $v = trim((string)($datos[$k] ?? ''));
+            if ($v !== '' && !in_array($v, $partes, true)) {
+                $partes[] = $v;
+            }
+        }
+        if (!empty($partes)) {
+            $out[] = [
+                'detalle_id' => (int)$r['orden_detalle_id'],
+                'examen' => (string)$r['examen_descripcion'],
+                'texto' => implode("\n", $partes),
+            ];
+        }
+    }
+    $stmt->close();
+    return $out;
+}
+
+// Evaluacion oftalmologica (OFT_0001 del sistema original). Defaults = examen normal, como la normalizacion del original.
+function oftalmologia_hallazgos_claves_result_ocup()
+{
+    return ['ptosis', 'pterigium', 'blefaritis', 'chalazion', 'dermatocalasia', 'estrabismo', 'conjuntivitis', 'otros'];
+}
+
+function oftalmologia_antecedentes_claves_result_ocup()
+{
+    return ['a_hta', 'a_glaucoma', 'a_sus_qui', 'a_diabetes', 'a_traumatismo', 'a_radiaciones', 'a_hip_ocu', 'a_soldadura', 'a_otros'];
+}
+
+function build_oftalmologia_defaults_result_ocup()
+{
+    $d = ['evaluador' => ''];
+    foreach (oftalmologia_antecedentes_claves_result_ocup() as $k) {
+        $d[$k] = '0';
+    }
+    $d['a_otros_desc'] = '';
+    foreach (['viscer', 'vislej'] as $dist) {
+        foreach (['od', 'oi'] as $ojo) {
+            $d['av_' . $dist . '_sc_' . $ojo] = '20/20';
+            $d['av_' . $dist . '_cc_' . $ojo] = '';
+        }
+    }
+    foreach (oftalmologia_hallazgos_claves_result_ocup() as $k) {
+        $d['h_' . $k . '_od'] = '0';
+        $d['h_' . $k . '_oi'] = '0';
+    }
+    $d['h_otros_desc'] = '';
+    return $d + [
+        'cp_od' => 'NORMAL', 'cp_oi' => 'NORMAL', 't_od' => '', 't_oi' => '', 'vp' => 'NORMAL',
+        'vc_od' => '17/17', 'vc_oi' => '17/17', 'vc_vn' => 'NORMAL',
+        'fo_rcd_od' => '-', 'fo_rcd_oi' => '-', 'fo_av_od' => '-', 'fo_av_oi' => '-', 'fo_macula_od' => '-', 'fo_macula_oi' => '-',
+        'd_od' => 'EMETROPE', 'd_oi' => 'EMETROPE', 'obs' => '',
+    ];
+}
+
+// Electrocardiograma (EKG_0001 del original). La imagen del trazado viaja como data URL dentro del resultado (se reduce en el navegador).
+function ekg_parametros_claves_result_ocup()
+{
+    return ['ritmo', 'f_auricular', 'f_ventricular', 'pr', 'ors', 'qt', 'vm', 'sap', 'saqrps', 'sat', 'ondap', 'complejo_qrs', 'st_ondat'];
+}
+
+function build_ekg_defaults_result_ocup()
+{
+    $d = ['evaluador' => '', 'antecedentes' => '', 'imagen' => ''];
+    foreach (ekg_parametros_claves_result_ocup() as $k) {
+        $d[$k] = '-';
+    }
+    return $d + ['conclusion' => '', 'comentario' => '', 'obs' => ''];
+}
+
+// Audiometria (AUD_0001 del original): 8 series (4 por oido) x 9 frecuencias. `od`/`oi` = via aerea (clave historica).
+function audiometria_frecuencias_result_ocup()
+{
+    return ['125', '250', '500', '1000', '2000', '3000', '4000', '6000', '8000'];
+}
+
+function audiometria_series_result_ocup()
+{
+    return ['od', 'oi', 'od_ae', 'oi_ae', 'od_vo', 'oi_vo', 'od_voe', 'oi_voe'];
+}
+
+function build_audiometria_defaults_result_ocup()
+{
+    $d = ['evaluador' => '', 'marca' => '-', 'modelo' => '-', 'calibracion' => '-', 'tapones' => '0', 'orejeras' => '0', 'apreciacion' => ''];
+    foreach (['tabaco', 'disminucion', 'militar', 'dolor', 'hobbies', 'zumbido', 'exposicion', 'mareos', 'infeccion', 'inflamacion', 'uso'] as $k) {
+        $d['ant_' . $k] = '0';
+    }
+    $d['ant_otra'] = '';
+    $vacia = array_fill_keys(audiometria_frecuencias_result_ocup(), '');
+    foreach (audiometria_series_result_ocup() as $serie) {
+        $d[$serie] = $vacia;
+    }
+    return $d + [
+        'otoscopia_od' => 'NORMAL', 'otoscopia_oi' => 'NORMAL',
+        'da_od' => 'AUDICION NORMAL', 'da_oi' => 'AUDICION NORMAL',
+        'do_od' => 'NORMOACUSIA', 'do_oi' => 'NORMOACUSIA',
+        'conclusiones_od' => '', 'conclusiones_oi' => '',
+        'impresion' => '', 'recomendaciones' => '', 'obs' => '',
+    ];
+}
+
+// Ficha de tamizaje dermatologico: p1-p11 las responde el trabajador, p12-p13 el medico; todo «NO» por defecto como el original.
+function build_dermatologico_defaults_result_ocup()
+{
+    $d = [];
+    for ($i = 1; $i <= 13; $i++) {
+        $d['p' . $i] = 'NO';
+    }
+    $d['respuesta'] = '';
+    return $d;
+}
+
+// Evaluacion para trabajos sobre altura fisica (altura_0001 del original). Defaults = lo normal, como la normalizacion del original.
+function altura_antecedentes_claves_result_ocup()
+{
+    return ['agorafobia', 'diabetes', 'acrofobia', 'insuficiencia', 'alcohol', 'hipertension', 'drogas', 'cardiovascular', 'traumatismo', 'ametropia', 'convulsiones', 'esteropsia', 'vertigos', 'asma', 'sincope', 'hipoacusia', 'mioclonias', 'primeros', 'acatisia', 'altura', 'cefalea', 'psiquiatricas'];
+}
+
+// clave => [valor normal, valor anormal]
+function altura_pruebas_result_ocup()
+{
+    $n = ['NORMAL', 'ANORMAL'];
+    return [
+        'timpanos' => $n, 'audicion' => $n, 'sustentacion' => $n, 'recta' => $n, 'vendados' => $n, 'punta' => $n, 'marcha' => $n,
+        'directa' => $n, 'cruzada' => $n, 'anatomica' => $n, 'romberg' => ['NEGATIVO', 'POSITIVO'], 'nistagmus' => ['NEGATIVO', 'POSITIVO'],
+    ];
+}
+
+function build_altura_defaults_result_ocup()
+{
+    $d = [];
+    foreach (altura_antecedentes_claves_result_ocup() as $k) {
+        $d[$k] = 'NO';
+    }
+    $d += ['eventual' => 'NO', 'eventual_desc' => '', 'permanente' => 'NO', 'permanente_desc' => '', 'obs' => ''];
+    foreach (altura_pruebas_result_ocup() as $k => $valores) {
+        $d[$k] = $valores[0];
+    }
+    $d['condicion'] = 'APTO';
+    return $d;
+}
+
 function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDescripcion = '', $valoresNormales = '', $labSnapshotJson = '')
 {
     switch ($templateCode) {
@@ -646,16 +856,7 @@ function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDesc
                 'observaciones' => '',
             ];
         case 'evaluacion_medica_ocupacional':
-            return [
-                'motivo_evaluacion' => '',
-                'antecedentes_ocupacionales' => '',
-                'antecedentes_personales' => '',
-                'anamnesis' => '',
-                'examen_fisico' => '',
-                'diagnostico' => '',
-                'conclusion' => '',
-                'recomendaciones' => '',
-            ];
+            return build_evaluacion_medica_defaults_result_ocup();
         case 'lab_basico':
             $snapshot = decode_json_any_result_ocup($labSnapshotJson);
             $parametros = !empty($snapshot)
@@ -675,22 +876,9 @@ function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDesc
                 'recomendaciones' => '',
             ];
         case 'audiometria_basica':
-            return [
-                'od' => ['500' => '', '1000' => '', '2000' => '', '3000' => '', '4000' => '', '6000' => '', '8000' => ''],
-                'oi' => ['500' => '', '1000' => '', '2000' => '', '3000' => '', '4000' => '', '6000' => '', '8000' => ''],
-                'otoscopia_od' => '',
-                'otoscopia_oi' => '',
-                'impresion' => '',
-                'recomendaciones' => '',
-            ];
+            return build_audiometria_defaults_result_ocup();
         case 'oftalmologia_basica':
-            return [
-                'agudeza_visual_od' => '',
-                'agudeza_visual_oi' => '',
-                'vision_colores' => '',
-                'impresion' => '',
-                'recomendaciones' => '',
-            ];
+            return build_oftalmologia_defaults_result_ocup();
         case 'psicologia_basica':
             return [
                 'responsable_evaluacion' => '',
@@ -755,13 +943,11 @@ function build_template_data_ocup($templateCode, $examenCodigo = '', $examenDesc
                 'obs' => '',
             ];
         case 'ekg_basico':
-            return [
-                'ritmo' => '',
-                'frecuencia' => '',
-                'eje' => '',
-                'hallazgos' => '',
-                'conclusion' => '',
-            ];
+            return build_ekg_defaults_result_ocup();
+        case 'dermatologico_tamizaje':
+            return build_dermatologico_defaults_result_ocup();
+        case 'altura_fisica':
+            return build_altura_defaults_result_ocup();
         default:
             return [
                 'motivo' => '',
@@ -819,21 +1005,106 @@ function validate_finalized_data_result_ocup($templateCode, $data)
                 require_number_range_result_ocup($ear, $frequency, $earLabel . ' ' . $frequency . ' Hz', -10, 130);
             }
         }
-        require_text_result_ocup($data, 'impresion', 'Impresion audiometrica');
+        // Series opcionales (aerea enmascarada, osea, osea enmascarada): si traen valor, debe ser numerico y estar en rango.
+        foreach (audiometria_series_result_ocup() as $serie) {
+            $mapa = isset($data[$serie]) && is_array($data[$serie]) ? $data[$serie] : [];
+            foreach (audiometria_frecuencias_result_ocup() as $f) {
+                $v = trim((string)($mapa[$f] ?? ''));
+                if ($v !== '' && (!is_numeric($v) || (float)$v < -10 || (float)$v > 130)) {
+                    out_result_ocup(422, ['success' => false, 'error' => 'Audiometria ' . strtoupper($serie) . ' ' . $f . ' Hz esta fuera del rango permitido']);
+                }
+            }
+        }
+        // Formato anterior (impresion sin diagnosticos por oido) sigue siendo valido.
+        if (trim((string)($data['impresion'] ?? '')) !== '' && !array_key_exists('da_od', $data)) {
+            return;
+        }
+        require_text_result_ocup($data, 'da_od', 'Diagnostico audiometrico OD');
+        require_text_result_ocup($data, 'da_oi', 'Diagnostico audiometrico OI');
+        require_text_result_ocup($data, 'do_od', 'Diagnostico ocupacional OD');
+        require_text_result_ocup($data, 'do_oi', 'Diagnostico ocupacional OI');
         return;
     }
 
-    if ($templateCode === 'evaluacion_medica_ocupacional') {
-        require_text_result_ocup($data, 'anamnesis', 'Anamnesis');
-        require_text_result_ocup($data, 'examen_fisico', 'Examen fisico');
-        require_text_result_ocup($data, 'conclusion', 'Conclusion');
+    if ($templateCode === 'altura_fisica') {
+        foreach (altura_antecedentes_claves_result_ocup() as $k) {
+            if (!in_array(strtoupper(trim((string)($data[$k] ?? ''))), ['SI', 'NO'], true)) {
+                out_result_ocup(422, ['success' => false, 'error' => 'Responda todos los antecedentes de la ficha (SI o NO)']);
+            }
+        }
+        foreach (['eventual', 'permanente'] as $k) {
+            $v = strtoupper(trim((string)($data[$k] ?? '')));
+            if (!in_array($v, ['SI', 'NO'], true)) {
+                out_result_ocup(422, ['success' => false, 'error' => 'Responda si usa medicacion eventual y permanente']);
+            }
+            if ($v === 'SI') {
+                require_text_result_ocup($data, $k . '_desc', 'Descripcion de la medicacion ' . $k);
+            }
+        }
+        foreach (altura_pruebas_result_ocup() as $k => $valores) {
+            if (!in_array(strtoupper(trim((string)($data[$k] ?? ''))), $valores, true)) {
+                out_result_ocup(422, ['success' => false, 'error' => 'Indique el resultado de la prueba: ' . $k]);
+            }
+        }
+        if (!in_array(strtoupper(trim((string)($data['condicion'] ?? ''))), ['APTO', 'NO APTO'], true)) {
+            out_result_ocup(422, ['success' => false, 'error' => 'Indique la condicion (APTO / NO APTO)']);
+        }
+        return;
+    }
+
+    if ($templateCode === 'dermatologico_tamizaje') {
+        $positivas = false;
+        for ($i = 1; $i <= 13; $i++) {
+            $v = strtoupper(trim((string)($data['p' . $i] ?? '')));
+            if (!in_array($v, ['SI', 'NO'], true)) {
+                out_result_ocup(422, ['success' => false, 'error' => 'Responda todas las preguntas de la ficha (SI o NO)']);
+            }
+            if ($i <= 11 && $v === 'SI') {
+                $positivas = true;
+            }
+        }
+        if ($positivas) {
+            require_text_result_ocup($data, 'respuesta', 'Descripcion de las respuestas positivas');
+        }
+        return;
+    }
+
+    if ($templateCode === 'ekg_basico') {
+        // Formato anterior (hallazgos + conclusion) sigue siendo valido.
+        $legacy = trim((string)($data['hallazgos'] ?? '')) !== '' && trim((string)($data['conclusion'] ?? '')) !== '' && !array_key_exists('f_auricular', $data);
+        if ($legacy) {
+            return;
+        }
+        $ritmo = trim((string)($data['ritmo'] ?? ''));
+        if ($ritmo === '' || $ritmo === '-') {
+            out_result_ocup(422, ['success' => false, 'error' => 'Ritmo es obligatorio para finalizar']);
+        }
+        require_text_result_ocup($data, 'conclusion', 'Conclusion del electrocardiograma');
+        if (strlen((string)($data['imagen'] ?? '')) > 900000) {
+            out_result_ocup(422, ['success' => false, 'error' => 'La imagen del trazado es demasiado grande']);
+        }
         return;
     }
 
     if ($templateCode === 'oftalmologia_basica') {
-        require_text_result_ocup($data, 'agudeza_visual_od', 'Agudeza visual OD');
-        require_text_result_ocup($data, 'agudeza_visual_oi', 'Agudeza visual OI');
-        require_text_result_ocup($data, 'impresion', 'Impresion oftalmologica');
+        // Formato anterior (agudeza_visual_* + impresion) sigue siendo valido.
+        $legacy = trim((string)($data['agudeza_visual_od'] ?? '')) !== '' && trim((string)($data['impresion'] ?? '')) !== '' && !array_key_exists('av_viscer_sc_od', $data);
+        if ($legacy) {
+            return;
+        }
+        foreach (['viscer' => 'cerca', 'vislej' => 'lejos'] as $dist => $etqDist) {
+            foreach (['od', 'oi'] as $ojo) {
+                require_text_result_ocup($data, 'av_' . $dist . '_sc_' . $ojo, 'Agudeza visual de ' . $etqDist . ' sin correccion (' . strtoupper($ojo) . ')');
+            }
+        }
+        if (trim((string)($data['a_otros'] ?? '0')) === '1') {
+            require_text_result_ocup($data, 'a_otros_desc', 'Especificacion del antecedente Otros');
+        }
+        if (trim((string)($data['h_otros_od'] ?? '0')) === '1' || trim((string)($data['h_otros_oi'] ?? '0')) === '1') {
+            require_text_result_ocup($data, 'h_otros_desc', 'Especificacion del hallazgo Otros');
+        }
+        require_text_result_ocup($data, 'd_od', 'Diagnostico del ojo derecho');
+        require_text_result_ocup($data, 'd_oi', 'Diagnostico del ojo izquierdo');
         return;
     }
 
@@ -854,6 +1125,26 @@ function validate_finalized_data_result_ocup($templateCode, $data)
             out_result_ocup(422, ['success' => false, 'error' => 'Registre al menos un parametro de laboratorio con nombre y resultado']);
         }
         require_text_result_ocup($data, 'conclusion', 'Conclusion de laboratorio');
+        return;
+    }
+
+    if ($templateCode === 'evaluacion_medica_ocupacional') {
+        // Resultados guardados con el formato anterior (examen_fisico + conclusion) siguen siendo validos.
+        $legacyResult = trim((string)($data['examen_fisico'] ?? '')) !== '' && trim((string)($data['conclusion'] ?? '')) !== '';
+        if ($legacyResult && trim((string)($data['anamnesis'] ?? '')) === '') {
+            return;
+        }
+        require_text_result_ocup($data, 'anamnesis', 'Anamnesis');
+        foreach (evaluacion_medica_sistemas_result_ocup() as $clave => $etiqueta) {
+            $estado = trim((string)($data['sis_' . $clave] ?? 'sin'));
+            if (!in_array($estado, ['sin', 'con'], true)) {
+                out_result_ocup(422, ['success' => false, 'error' => 'Estado invalido en ' . $etiqueta]);
+            }
+            if ($estado === 'con' && trim((string)($data['sis_' . $clave . '_desc'] ?? '')) === '') {
+                out_result_ocup(422, ['success' => false, 'error' => 'Describa los hallazgos de: ' . $etiqueta]);
+            }
+        }
+        require_text_result_ocup($data, 'conclusion', 'Diagnostico medico ocupacional');
         return;
     }
 
@@ -1310,6 +1601,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
     $accion = trim((string)($_GET['accion'] ?? 'obtener'));
 
+    if ($accion === 'expediente') {
+        // Todos los resultados FINALIZADOS de una orden (para armar la historia clinica completa en un solo PDF).
+        if ($esSesionEnfermero) {
+            out_result_ocup(403, ['success' => false, 'error' => 'No autorizado para ver el expediente completo']);
+        }
+        $ordenIdExp = (int)($_GET['orden_id'] ?? 0);
+        if ($ordenIdExp <= 0) {
+            out_result_ocup(422, ['success' => false, 'error' => 'orden_id es obligatorio']);
+        }
+        $stmtExp = $mysqliOcup->prepare('SELECT d.id, d.examen_codigo, d.examen_descripcion, d.estado_ejecucion,
+                                                ' . $sqlExprDetalleSnapshot . ' AS examen_snapshot_json,
+                                                ' . $sqlExprExamenSnapshot . ' AS examen_general_snapshot_json,
+                                                eg.grupo AS examen_grupo, eg.subgrupo AS examen_subgrupo,
+                                                ' . $sqlExprOrdenMedicoResponsable . ' AS medico_responsable_id,
+                                                rc.datos_json, rc.updated_at
+                                         FROM ocupacional_orden_detalle d
+                                         INNER JOIN ocupacional_ordenes o ON o.id = d.orden_id
+                                         LEFT JOIN ocupacional_examenes_generales eg ON eg.id = d.examen_id
+                                         INNER JOIN ocupacional_resultados_clinicos rc ON rc.orden_detalle_id = d.id AND rc.estado = "finalizado"
+                                         WHERE d.orden_id = ?
+                                         ORDER BY d.id ASC');
+        if (!$stmtExp) {
+            out_result_ocup(500, ['success' => false, 'error' => 'No se pudo consultar el expediente']);
+        }
+        $stmtExp->bind_param('i', $ordenIdExp);
+        $stmtExp->execute();
+        $resExp = $stmtExp->get_result();
+        $resultadosExp = [];
+        while ($r = $resExp->fetch_assoc()) {
+            if ($esSesionMedico) {
+                require_owner_medico_result_ocup((int)($r['medico_responsable_id'] ?? 0), 'expediente');
+            }
+            $snapshotExp = resolve_snapshot_json_result_ocup($r['examen_snapshot_json'] ?? '', $r['examen_general_snapshot_json'] ?? '');
+            $datosExp = json_decode((string)$r['datos_json'], true);
+            $resultadosExp[] = [
+                'detalle_id' => (int)$r['id'],
+                'examen_codigo' => (string)($r['examen_codigo'] ?? ''),
+                'examen_descripcion' => (string)($r['examen_descripcion'] ?? ''),
+                'template_code' => resolve_template_code_result_ocup($r['examen_codigo'] ?? '', $r['examen_descripcion'] ?? '', $r['examen_grupo'] ?? '', $r['examen_subgrupo'] ?? '', $snapshotExp),
+                'datos' => is_array($datosExp) ? $datosExp : [],
+                'actualizado' => (string)($r['updated_at'] ?? ''),
+            ];
+        }
+        $stmtExp->close();
+        out_result_ocup(200, ['success' => true, 'data' => $resultadosExp]);
+    }
+
     if ($accion === 'resolver_firmante_pdf') {
         $ordenDetalleId = (int)($_GET['orden_detalle_id'] ?? 0);
         if ($ordenDetalleId <= 0) {
@@ -1534,6 +1872,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         'data' => $dataRow,
         'plantilla_sugerida' => (count($catalog) > 0 ? $catalog[0]['datos_json'] : $templateData),
         'plantillas_disponibles' => $plantillasDisponibles,
+        'otros_resultados' => $templateCode === 'evaluacion_medica_ocupacional'
+            ? conclusiones_otros_examenes_result_ocup($mysqliOcup, (int)$detalle['orden_id'], (int)$detalle['id'])
+            : [],
     ]);
 }
 

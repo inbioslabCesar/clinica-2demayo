@@ -46,6 +46,18 @@ $claves = [
     'regla_aptitud' => ['aviso', fn($v) => in_array($v, OcupacionalReglaAptitud::MODOS, true)],
     'portal_mostrar_monto' => ['1', fn($v) => in_array($v, ['0', '1'], true)],
     'portal_descargar_interconsulta' => ['1', fn($v) => in_array($v, ['0', '1'], true)],
+    // Trabajadores aislados de los pacientes de la clinica (requiere sql/2026-12-24; por defecto apagado).
+    // Vigencia de las evaluaciones y aviso de vencimiento (sql/2026-12-25 para el registro de avisos).
+    'vigencia_meses' => ['12', fn($v) => ctype_digit($v) && (int)$v >= 1 && (int)$v <= 60],
+    'aviso_dias_antes' => ['30', fn($v) => ctype_digit($v) && (int)$v >= 1 && (int)$v <= 180],
+    'aviso_plantilla' => ['', fn($v) => mb_strlen($v, 'UTF-8') <= 250],
+    // Certificado de retiro en el portal: por defecto SIN diagnosticos ni recomendaciones (datos clinicos).
+    'portal_certificado_retiro_conclusiones' => ['0', fn($v) => in_array($v, ['0', '1'], true)],
+    // Ciudad que se imprime en los documentos legales de apoyo.
+    // Consentimientos de VIH y hCG beta: solo las clinicas que hacen esas pruebas los activan.
+    'documentos_vih_hcg' => ['0', fn($v) => in_array($v, ['0', '1'], true)],
+    'documentos_ciudad' => ['', fn($v) => mb_strlen($v, 'UTF-8') <= 60],
+    'trabajadores_aislados' => ['0', fn($v) => in_array($v, ['0', '1'], true)],
 ];
 
 function leer_config_ocup($conn, array $claves)
@@ -88,6 +100,9 @@ foreach ($cambios as $clave => $valor) {
         out_config_ocup(422, ['success' => false, 'error' => 'Clave de configuracion desconocida: ' . $clave]);
     }
     $v = trim((string)(is_bool($valor) ? ($valor ? '1' : '0') : $valor));
+    if ($clave === 'trabajadores_aislados' && $v === '1' && !OcupacionalCacheEsquema::columnaExiste($mysqliOcup, 'pacientes_ocupacionales', 'nombres')) {
+        out_config_ocup(409, ['success' => false, 'error' => 'Primero aplique la migracion sql/2026-12-24 (identidad propia de trabajadores)']);
+    }
     if (!$claves[$clave][1]($v)) {
         out_config_ocup(422, ['success' => false, 'error' => 'Valor no valido para ' . $clave]);
     }

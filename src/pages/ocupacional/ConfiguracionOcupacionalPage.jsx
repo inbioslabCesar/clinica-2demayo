@@ -75,6 +75,45 @@ export default function ConfiguracionOcupacionalPage() {
           <input type="checkbox" className="mt-1" checked={cfg.portal_descargar_interconsulta === "1"} onChange={(e) => setCfg((p) => ({ ...p, portal_descargar_interconsulta: e.target.checked ? "1" : "0" }))} />
           <span>Permitir descargar el documento clínico de interconsulta<br /><span className="text-xs text-slate-500">Desmarcado: la empresa solo ve el estado, no el documento (contiene datos clínicos).</span></span>
         </label>
+        <label className="mt-2 flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={cfg.portal_certificado_retiro_conclusiones === "1"} onChange={(e) => setCfg((p) => ({ ...p, portal_certificado_retiro_conclusiones: e.target.checked ? "1" : "0" }))} />
+          <span>Mostrar diagnósticos y recomendaciones en el certificado de retiro del portal<br /><span className="text-xs text-slate-500">Desmarcado (recomendado): la empresa recibe el certificado de retiro sin datos clínicos; el trabajador recibe el completo.</span></span>
+        </label>
+      </section>
+
+      <section className="rounded border border-slate-200 bg-white p-4">
+        <h2 className="text-base font-semibold text-slate-900">Vigencia y avisos</h2>
+        <p className="mb-3 text-xs text-slate-500">Una evaluación vence a los N meses de su fecha. El sistema lista a quienes están por vencer o vencidos para avisar por WhatsApp.</p>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <label className="text-sm">Vigencia de la evaluación (meses)
+            <input type="number" min="1" max="60" className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5" value={cfg.vigencia_meses ?? "12"} onChange={(e) => setCfg((p) => ({ ...p, vigencia_meses: e.target.value }))} />
+          </label>
+          <label className="text-sm">Avisar cuando falten (días)
+            <input type="number" min="1" max="180" className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5" value={cfg.aviso_dias_antes ?? "30"} onChange={(e) => setCfg((p) => ({ ...p, aviso_dias_antes: e.target.value }))} />
+          </label>
+        </div>
+        <label className="mt-3 block text-sm">Mensaje de WhatsApp (opcional, máx. 250 caracteres)
+          <textarea rows={3} maxLength={250} className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-xs" placeholder="Estimado(a) {contacto}: la evaluación ocupacional de {trabajador} ({tipo}) {estado_texto} el {fecha}. Para programar su reevaluación comuníquese con {clinica}." value={cfg.aviso_plantilla ?? ""} onChange={(e) => setCfg((p) => ({ ...p, aviso_plantilla: e.target.value }))} />
+          <span className="text-[11px] text-slate-500">Variables: {"{contacto} {trabajador} {empresa} {tipo} {estado_texto} {fecha} {dias} {clinica}"}. Vacío = mensaje por defecto.</span>
+        </label>
+      </section>
+
+      <section className="rounded border border-slate-200 bg-white p-4">
+        <h2 className="text-base font-semibold text-slate-900">Documentos legales de apoyo</h2>
+        <p className="mb-3 text-xs text-slate-500">Declaración jurada y consentimiento, autorización de firma y huella, y exoneración de RX. Usan el nombre de la clínica y esta ciudad. Los textos legales deben ser validados por el médico o la administración.</p>
+        <label className="mb-4 block text-sm">Ciudad que se imprime junto a la fecha
+          <input className="mt-1 w-full max-w-xs rounded border border-slate-300 px-2 py-1.5" maxLength={60} placeholder="Ej.: Pucallpa" value={cfg.documentos_ciudad ?? ""} onChange={(e) => setCfg((p) => ({ ...p, documentos_ciudad: e.target.value }))} />
+        </label>
+        <label className="mb-4 flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={cfg.documentos_vih_hcg === "1"} onChange={(e) => setCfg((p) => ({ ...p, documentos_vih_hcg: e.target.checked ? "1" : "0" }))} />
+          <span>Ofrecer los consentimientos de VIH y hCG beta<br /><span className="text-xs text-slate-500">Actívelo solo si la clínica realiza esas pruebas.</span></span>
+        </label>
+        <h2 className="text-base font-semibold text-slate-900">Trabajadores</h2>
+        <p className="mb-3 text-xs text-slate-500">Dónde se guarda la identidad de los trabajadores.</p>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={cfg.trabajadores_aislados === "1"} onChange={(e) => setCfg((p) => ({ ...p, trabajadores_aislados: e.target.checked ? "1" : "0" }))} />
+          <span>Trabajadores aislados de los pacientes de la clínica<br /><span className="text-xs text-slate-500">Activado: los trabajadores nuevos se registran solo en Salud Ocupacional (nombres, apellidos, sexo y fecha de nacimiento) y no aparecen entre los pacientes de la clínica. Los trabajadores ya registrados siguen funcionando; para aislarlos también, ejecute el script de migración.</span></span>
+        </label>
       </section>
 
       <button type="button" className="rounded bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50" onClick={guardar} disabled={saving}>
