@@ -6,6 +6,7 @@ import {
   actualizarExamenDetalleOcupacional,
   guardarResultadoClinicoOcupacional,
 } from "../api/ocupacionalApi";
+import { debeLimpiarSeleccion } from "../utils/seleccionLaboratorioOcupacional";
 
 const LAB_KEYWORDS = [
   "LABORATORIO",
@@ -451,6 +452,9 @@ export default function OcupacionalLaboratorioReadOnlyPanel() {
   }, []);
 
   const cargarOrdenes = useCallback(async () => {
+    // Con enlace contextual (?orden_id=…) la lista no se muestra: no se pide (ahorra una consulta pesada) y asi tampoco
+    // puede quitar la orden del enlace cuando esta no esta en la primera pagina.
+    if (ordenIdFromQuery > 0) return;
     const requestId = ++listaRequestRef.current;
     setLoading(true);
     setError("");
@@ -516,7 +520,7 @@ export default function OcupacionalLaboratorioReadOnlyPanel() {
       }
 
       const selectedStillExists = filtered.some((item) => Number(item.id) === Number(selectedOrdenId));
-      if (selectedOrdenId > 0 && !selectedStillExists) {
+      if (debeLimpiarSeleccion({ ordenSeleccionadaId: selectedOrdenId, ordenContextoId: ordenIdFromQuery, existeEnLista: selectedStillExists })) {
         setSelectedOrdenId(0);
         setSelectedOrden(null);
       }
