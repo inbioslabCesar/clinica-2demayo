@@ -93,7 +93,22 @@ $ruc = '';
 $website = '';
 $logoUrl = '';
 
-$stmtConfig = $mysqli->prepare('SELECT nombre_clinica, direccion, telefono, email, ruc, website, logo_url FROM configuracion_clinica LIMIT 1');
+// El eslogan y su color se configuran en Configuración del sistema; en clínicas antiguas las columnas pueden no existir aún.
+$sloganClinica = '';
+$sloganColor = '';
+$columnasSlogan = '';
+try {
+    $resCols = $mysqli->query("SHOW COLUMNS FROM configuracion_clinica WHERE Field IN ('slogan', 'slogan_color')");
+    $presentes = [];
+    while ($resCols && ($filaCol = $resCols->fetch_assoc())) { $presentes[] = $filaCol['Field']; }
+    foreach (['slogan', 'slogan_color'] as $colSlogan) {
+        if (in_array($colSlogan, $presentes, true)) { $columnasSlogan .= ', ' . $colSlogan; }
+    }
+} catch (Throwable $e) {
+    $columnasSlogan = '';
+}
+
+$stmtConfig = $mysqli->prepare('SELECT nombre_clinica, direccion, telefono, email, ruc, website, logo_url' . $columnasSlogan . ' FROM configuracion_clinica LIMIT 1');
 if ($stmtConfig) {
     $stmtConfig->execute();
     $configRow = $stmtConfig->get_result()->fetch_assoc();
@@ -105,6 +120,9 @@ if ($stmtConfig) {
         $email = trim((string)($configRow['email'] ?? ''));
         $ruc = trim((string)($configRow['ruc'] ?? ''));
         $website = trim((string)($configRow['website'] ?? ''));
+        $sloganClinica = trim((string)($configRow['slogan'] ?? ''));
+        $sloganColorCfg = trim((string)($configRow['slogan_color'] ?? ''));
+        $sloganColor = preg_match('/^#[0-9a-fA-F]{3,8}$/', $sloganColorCfg) ? $sloganColorCfg : '#555555';
         // mPDF no aplica las máscaras de los SVG: sin esto el logo sale con fondo negro.
         $logoUrl = LogoParaPdf::paraPdf(trim((string)($configRow['logo_url'] ?? '')), __DIR__);
     }
@@ -806,7 +824,8 @@ $html = '
         
         <!-- Columna 2: Datos de clínica -->
         <td style="width: 60%; text-align: center; vertical-align: middle; padding: 0 15px;">
-            <div style="font-size: 20px; font-weight: bold; color: #0066cc; margin-bottom: 8px;">' . htmlspecialchars($nombreClinica) . '</div>
+            <div style="font-size: 20px; font-weight: bold; color: #0066cc; margin-bottom: ' . ($sloganClinica !== '' ? '2px' : '8px') . ';">' . htmlspecialchars($nombreClinica) . '</div>
+            ' . ($sloganClinica !== '' ? '<div style="font-size: 10px; font-style: italic; color: ' . $sloganColor . '; margin-bottom: 8px;">' . htmlspecialchars($sloganClinica) . '</div>' : '') . '
             
             <table style="width: 100%; margin: 0 auto;">
                 <tr>
