@@ -4912,6 +4912,18 @@ prueba('ocupacional (BD): el expediente devuelve los resultados finalizados de l
 }, true);
 
 
+prueba('ocupacional (BD): la lista, el resumen y el reporte de ordenes aceptan filtrar por el estado «observada»', function () {
+    $a = ejecutarApi('api_ocupacional_ordenes.php', 'GET', 'accion=listar_ordenes&estado=observada');
+    verdadero(!empty($a['success']), json_encode($a));
+    $b = ejecutarApi('api_ocupacional_ordenes.php', 'GET', 'accion=resumen_ordenes&estado=observada');
+    verdadero(!empty($b['success']), json_encode($b));
+    $c = ejecutarApi('api_ocupacional_ordenes.php', 'GET', 'accion=reporte_ordenes&estado=observada');
+    verdadero(!empty($c['success']), json_encode($c));
+    $d = ejecutarApi('api_ocupacional_ordenes.php', 'GET', 'accion=listar_ordenes&estado=inventado');
+    verdadero(empty($d['success']), 'un estado inventado se sigue rechazando');
+}, true);
+
+
 if ($conBd) {
     ob_start();
     define('SKIP_PDO_INIT', true);
