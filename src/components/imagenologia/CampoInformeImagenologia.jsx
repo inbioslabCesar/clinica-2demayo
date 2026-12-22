@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { pegarConNegritas } from '../../utils/textoRico';
 import { parseJson, instanciaVaciaGrupo } from '../../utils/imagenologiaCampos';
 import { resolveAppUrl } from '../../utils/apiClient';
 
@@ -48,7 +49,7 @@ export function ControlSimple({ campo, valor, onChange, compacto = false }) {
     return <input type="number" step="any" value={v} onChange={(e) => onChange(e.target.value)} className={cls} placeholder={campo.placeholder || ''} />;
   }
   if (tipo === 'textarea') {
-    return <textarea value={v} onChange={(e) => onChange(e.target.value)} className={cls} rows={3} placeholder={campo.placeholder || ''} />;
+    return <textarea value={v} onChange={(e) => onChange(e.target.value)} onPaste={(e) => pegarConNegritas(e, v, onChange)} className={cls} rows={3} placeholder={campo.placeholder || ''} title="Pegar desde Word conserva las negritas (se ven como **texto**). También puede escribir **texto** para ponerlo en negrita en el PDF." />;
   }
   if (tipo === 'checkbox') {
     return (

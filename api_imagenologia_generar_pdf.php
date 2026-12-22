@@ -1168,7 +1168,7 @@ if (!empty($plantillaSections)) {
                                 $html .= '<div class="field-inline"><strong>' . htmlspecialchars((string)$item['label']) . ':</strong> ' . nl2br(htmlspecialchars((string)$item['text'])) . '</div>';
                             } else {
                                 $html .= '<span class="field-name">' . htmlspecialchars((string)$item['label']) . '</span>';
-                                $html .= '<div class="content">' . nl2br(htmlspecialchars((string)$item['text'])) . '</div>';
+                                $html .= '<div class="content">' . (strtolower((string)($item['type'] ?? '')) === 'textarea' ? img_texto_rico_html((string)$item['text']) : nl2br(htmlspecialchars((string)$item['text']))) . '</div>';
                             }
                             $html .= '</td>';
                         }
@@ -1230,7 +1230,7 @@ if (!empty($plantillaSections)) {
 
                         $html .= '<div class="field-row">';
                         $html .= '<span class="field-name">' . htmlspecialchars($fieldLabel) . '</span>';
-                        $html .= '<div class="content">' . nl2br(htmlspecialchars($fieldValueText)) . '</div>';
+                        $html .= '<div class="content">' . ($fieldType === 'textarea' ? img_texto_rico_html($fieldValueText) : nl2br(htmlspecialchars($fieldValueText))) . '</div>';
                         $html .= '</div>';
                     }
                 }

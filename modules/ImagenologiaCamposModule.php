@@ -592,6 +592,26 @@ function img_pdf_runs_campos(array $section): array {
  * se toman de la plantilla vigente para que también los informes ya creados (borradores) salgan con el diseño nuevo; solo se
  * copian esos dos ajustes de las secciones con el mismo id, nunca contenido ni campos.
  */
+/**
+ * Texto de un campo de texto largo para el PDF, con formato ligero:
+ *  - `**texto**` se imprime en negrita y azul oscuro (así se conservan las negritas al pegar desde Word).
+ *  - Si el texto trae dos o más rótulos del tipo «Cabeza:», «Cuello:» (inicio de línea o después de un punto) y no tiene
+ *    marcas `**`, esos rótulos se resaltan solos, como en el formato original del doctor.
+ * Todo lo demás se escapa igual que antes (nunca se imprime HTML del usuario).
+ */
+function img_texto_rico_html(string $texto): string {
+    $t = htmlspecialchars($texto, ENT_QUOTES, 'UTF-8');
+    if (strpos($t, '**') !== false) {
+        $t = (string)preg_replace('/\*\*(.+?)\*\*/su', '<b style="color:#0b2a63;">$1</b>', $t);
+        return nl2br($t);
+    }
+    $re = '/(^|\n|[.;]\s*)(\p{Lu}[\p{L}\/\-]*(?:\s[\p{L}\/\-()]+){0,4}):(?=\s|$)/u';
+    if (preg_match_all($re, $t) >= 2) {
+        $t = (string)preg_replace($re, '$1<b style="color:#0b2a63;">$2:</b>', $t);
+    }
+    return nl2br($t);
+}
+
 function img_pdf_aplicar_disposicion(array $sections, array $vigentes): array {
     $porId = [];
     foreach ($vigentes as $v) {
@@ -673,7 +693,7 @@ function img_pdf_seccion_especial_html(array $section, array $contenido, ?mysqli
                 $valor = trim((string)($c['valor_base'] ?? ''));
             }
             if ($valor !== '') {
-                $izq .= '<div class="content">' . nl2br(htmlspecialchars($valor, ENT_QUOTES, 'UTF-8')) . '</div>';
+                $izq .= '<div class="content">' . img_texto_rico_html($valor) . '</div>';
             }
         }
         $der = img_campos_html($imagen, $contenido[(string)($imagen['id'] ?? '')] ?? '', $db);

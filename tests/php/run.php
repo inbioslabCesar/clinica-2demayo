@@ -4517,6 +4517,27 @@ prueba('imagenologia: un informe ya creado hereda de la plantilla vigente solo e
     verdadero(strpos($conTitulo, '<tr><td colspan="2"') !== false && strpos($conTitulo, 'Maternas') < strpos($conTitulo, 'Peso') && strpos($conTitulo, 'page-break-inside:avoid') !== false, $conTitulo);
 });
 
+prueba('imagenologia: el texto largo imprime en negrita lo marcado con ** (pegado desde Word) y resalta solos los rotulos tipo «Cabeza:», sin dejar pasar HTML', function () {
+    $b = '<b style="color:#0b2a63;">';
+    // Marcas explicitas.
+    iguales($b . 'Cabeza:</b> normal', img_texto_rico_html('**Cabeza:** normal'));
+    // Rotulos automaticos (2 o mas), incluso tras un punto sin espacio y en lineas nuevas.
+    $auto = img_texto_rico_html("Cabeza: Craneo integro.\nCuello: Forma normal.Corazón: Situs solitus.");
+    iguales(3, substr_count($auto, '<b '), $auto);
+    verdadero(strpos($auto, $b . 'Cabeza:</b> Craneo') !== false && strpos($auto, $b . 'Corazón:</b> Situs') !== false, $auto);
+    verdadero(strpos($auto, '<br />') !== false, 'conserva los saltos de linea');
+    // Un solo rotulo, una hora o un texto normal NO se tocan.
+    iguales('Hallazgo: normal', img_texto_rico_html('Hallazgo: normal'));
+    iguales('A las 10:30 horas', img_texto_rico_html('A las 10:30 horas'));
+    iguales('Texto sin rotulos.', img_texto_rico_html('Texto sin rotulos.'));
+    // Con marcas explicitas no se resaltan rotulos automaticos (lo decide el medico).
+    $mixto = img_texto_rico_html("**Cabeza:** ok\nCuello: ok");
+    iguales(1, substr_count($mixto, '<b '), $mixto);
+    // El HTML del usuario se escapa.
+    verdadero(strpos(img_texto_rico_html('**<script>alert(1)</script>**'), '<script>') === false);
+    verdadero(strpos(img_texto_rico_html("Cabeza: <img src=x onerror=1>\nCuello: ok"), '<img') === false);
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));
