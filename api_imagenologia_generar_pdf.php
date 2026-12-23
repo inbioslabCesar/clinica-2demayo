@@ -985,7 +985,7 @@ if (!empty($plantillaSections)) {
                 }
                 if ($bloqueV2 !== '') {
                     if ($tituloPendiente !== '') {
-                        $html .= '<div style="page-break-inside:avoid;">' . $tituloPendiente . $bloqueV2 . '</div>';
+                        $html .= img_pdf_bloque_con_titulo($tituloPendiente, $bloqueV2);
                         $tituloPendiente = '';
                     } else {
                         $html .= $bloqueV2;

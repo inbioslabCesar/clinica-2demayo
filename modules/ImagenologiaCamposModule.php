@@ -799,6 +799,18 @@ function img_normalize_pdf_layout_mode($value): string {
     return $mode === 'compact' ? 'compact' : 'normal';
 }
 
+/**
+ * Une el titulo de una seccion con su primer bloque. Si el bloque es corto (<= $maxFilas filas) se imprime entero
+ * sin partirse; si es largo (p. ej. un checklist de 35 filas) el titulo y la tabla fluyen y la tabla se corta entre
+ * filas, en vez de saltar completa a otra hoja y dejar media hoja en blanco.
+ */
+function img_pdf_bloque_con_titulo(string $titulo, string $bloque, int $maxFilas = 12): string {
+    if (substr_count($bloque, '<tr') > $maxFilas) {
+        return $titulo . $bloque;
+    }
+    return '<div style="page-break-inside:avoid;">' . $titulo . $bloque . '</div>';
+}
+
 /** Tamaño de letra del PDF de la plantilla: pequena | normal | grande | muy_grande. */
 function img_normalize_pdf_font_scale($value): string {
     $v = strtolower(trim((string)$value));
