@@ -4589,6 +4589,16 @@ prueba('paciente: el nombre sigue el orden configurado por clinica', function ()
     iguales('apellido_nombre', nombre_paciente_normalizar_orden(' Apellido_Nombre '));
 });
 
+prueba('imagenologia: un bloque corto con su titulo no se parte y uno largo si puede cortarse entre filas', function () {
+    $corto = '<table>' . str_repeat('<tr><td>x</td></tr>', 5) . '</table>';
+    $largo = '<table>' . str_repeat('<tr><td>x</td></tr>', 35) . '</table>';
+    $o1 = img_pdf_bloque_con_titulo('<h3>T</h3>', $corto);
+    verdadero(strpos($o1, 'page-break-inside:avoid') !== false, 'corto: se mantiene junto');
+    $o2 = img_pdf_bloque_con_titulo('<h3>T</h3>', $largo);
+    verdadero(strpos($o2, 'page-break-inside:avoid') === false, 'largo: puede cortarse');
+    iguales('<h3>T</h3>' . $largo, $o2);
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));
