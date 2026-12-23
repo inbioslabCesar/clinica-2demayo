@@ -5,6 +5,7 @@
 //   GET  ?accion=resumen&paciente_id=X
 //   GET  ?accion=precarga&paciente_id=X&consulta_id=Y&claves=a,b   antecedentes sugeridos para una consulta nueva
 //   GET  ?accion=laboratorio_dia&paciente_id=X&fecha=AAAA-MM-DD   todos los parámetros de los exámenes de ese día
+//   GET  ?accion=informe_imagen|informe_pdf&paciente_id=X&informe_id=Y   informe de imagenologia emitido (solo lectura)
 //   GET  ?accion=historial&paciente_id=X&categoria=laboratorio|imagenologia|procedimientos&pagina=1
 //   POST ?accion=alerta_fijar   {paciente_id, texto, tipo, severidad, consulta_id}
 //   POST ?accion=alerta_resolver {paciente_id, id}
@@ -113,6 +114,29 @@ if ($metodo === 'GET' && $accion === 'laboratorio_dia') {
     $dia = ContextoClinicoPaciente::laboratorioDelDia($conn, $pacienteId, (string)($_GET['fecha'] ?? ''));
     if ($dia === null) cc_responder(422, ['success' => false, 'error' => 'Fecha no válida (use AAAA-MM-DD)']);
     cc_responder(200, ['success' => true] + $dia);
+}
+
+// Informe de imagenologia emitido (cualquier medico lo lee; solo lectura, no genera ni cambia nada). Cada apertura queda registrada.
+if ($metodo === 'GET' && in_array($accion, ['informe_imagen', 'informe_pdf'], true)) {
+    $informeId = (int)($_GET['informe_id'] ?? 0);
+    $inf = $informeId > 0 ? ContextoClinicoPaciente::informeImagenLegible($conn, $pacienteId, $informeId) : null;
+    if ($inf === null) {
+        cc_responder(404, ['success' => false, 'error' => 'El informe no está disponible (no existe o aún está en elaboración)']);
+    }
+    if (!cc_registrar_acceso($conn, $actor, $pacienteId, null, 'informe_imagen', $ip)) {
+        cc_responder(500, ['success' => false, 'error' => 'No se pudo registrar el acceso; no se entrega el informe']);
+    }
+    if ($accion === 'informe_pdf') {
+        if (!$inf['tiene_pdf']) cc_responder(404, ['success' => false, 'error' => 'Este informe no tiene PDF emitido']);
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: inline; filename="informe_imagenologia_' . $informeId . '.pdf"');
+        header('Content-Length: ' . filesize($inf['_pdf_ruta']));
+        header('X-Content-Type-Options: nosniff');
+        readfile($inf['_pdf_ruta']);
+        exit;
+    }
+    unset($inf['_pdf_ruta']);
+    cc_responder(200, ['success' => true] + $inf);
 }
 
 if ($metodo === 'GET' && $accion === 'historial') {

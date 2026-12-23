@@ -824,6 +824,66 @@ class ContextoClinicoPaciente {
         return $pg + ['total' => $total, 'items' => $items];
     }
 
+    /** Estados de un informe de imagenologia que ya puede leer otro medico (los borradores siguen siendo del autor). */
+    public const INFORME_ESTADOS_LEIBLES = ['completado', 'firmado', 'finalizado'];
+
+    /**
+     * Informe de imagenologia emitido, en solo lectura: titulo, quien lo realizo, secciones legibles y ruta del PDF emitido.
+     * null si no existe, no es de ese paciente o aun esta en borrador. No genera ni cambia nada.
+     * @return array<string,mixed>|null
+     */
+    public static function informeImagenLegible(\mysqli $conn, int $pacienteId, int $informeId): ?array {
+        $st = $conn->prepare("SELECT ii.id, ii.titulo, ii.estado, ii.contenido_json, ii.plantilla_json, ii.pdf_path, ii.fecha_redaccion, ii.created_at,
+                oi.fecha AS orden_fecha, mi.nombre AS mn, mi.apellido AS ma, mo.nombre AS on_, mo.apellido AS oa
+            FROM imagenologia_informes ii INNER JOIN ordenes_imagen oi ON oi.id = ii.orden_imagen_id
+            LEFT JOIN medicos mi ON mi.id = ii.medico_id LEFT JOIN medicos mo ON mo.id = oi.medico_id
+            WHERE ii.id = ? AND oi.paciente_id = ? LIMIT 1");
+        $st->bind_param('ii', $informeId, $pacienteId);
+        $st->execute();
+        $r = $st->get_result()->fetch_assoc();
+        $st->close();
+        if (!$r || !in_array(strtolower((string)$r['estado']), self::INFORME_ESTADOS_LEIBLES, true)) return null;
+
+        require_once __DIR__ . '/ImagenologiaCamposModule.php';
+        $contenido = json_decode((string)$r['contenido_json'], true);
+        $plantilla = json_decode((string)$r['plantilla_json'], true);
+        $contenido = is_array($contenido) ? $contenido : [];
+        $secciones = [];
+        $defs = is_array($plantilla) ? ($plantilla['estructura_json']['sections'] ?? $plantilla['sections'] ?? []) : [];
+        foreach (is_array($defs) ? $defs : [] as $sec) {
+            $sid = (string)($sec['id'] ?? '');
+            $vals = is_array($contenido[$sid] ?? null) ? $contenido[$sid] : [];
+            $campos = [];
+            foreach ((array)($sec['campos'] ?? []) as $campo) {
+                if (!is_array($campo)) continue;
+                $texto = trim(img_campos_texto_legible($campo, $vals[(string)($campo['id'] ?? '')] ?? ''));
+                if ($texto !== '') $campos[] = ['label' => trim((string)($campo['label'] ?? '')), 'texto' => $texto];
+            }
+            if ($campos) $secciones[] = ['titulo' => empty($sec['sin_titulo']) ? trim((string)($sec['nombre'] ?? '')) : '', 'campos' => $campos];
+        }
+        $realizo = self::nombreMedico($r['mn'], $r['ma']);
+        if ($realizo === '') $realizo = self::nombreMedico($r['on_'], $r['oa']);
+
+        // El PDF solo se entrega si esta dentro de la carpeta de informes (nada de rutas arbitrarias).
+        $pdfRel = '';
+        $ruta = trim((string)($r['pdf_path'] ?? ''));
+        if ($ruta !== '') {
+            $base = realpath(dirname(__DIR__) . '/uploads/informes_imagenologia');
+            $real = realpath(dirname(__DIR__) . '/' . ltrim($ruta, '/\\'));
+            if ($base !== false && $real !== false && strpos($real, $base . DIRECTORY_SEPARATOR) === 0 && is_file($real)) $pdfRel = $real;
+        }
+        return [
+            'informe_id' => (int)$r['id'],
+            'titulo' => (string)$r['titulo'],
+            'estado' => (string)$r['estado'],
+            'fecha' => $r['fecha_redaccion'] ?: ($r['orden_fecha'] ?: $r['created_at']),
+            'realizo' => $realizo,
+            'secciones' => $secciones,
+            'tiene_pdf' => $pdfRel !== '',
+            '_pdf_ruta' => $pdfRel,
+        ];
+    }
+
     private static function historialProcedimientos(\mysqli $conn, int $pacienteId, array $pg): array {
         $conPa = self::tablaExiste($conn, 'procedimientos_atenciones');
         $filtroItem = self::columnaExiste($conn, 'cotizaciones_detalle', 'estado_item') ? " AND cd.estado_item <> 'eliminado'" : '';

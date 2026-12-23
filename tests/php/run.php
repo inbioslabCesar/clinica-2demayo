@@ -4607,6 +4607,44 @@ prueba('imagenologia: un bloque corto con su titulo no se parte y uno largo si p
     iguales('<h3>T</h3>' . $largo, $o2);
 });
 
+prueba('contexto clinico (BD): un medico lee el informe de imagenologia emitido de otro; borrador, otro paciente y rutas raras no', function () {
+    global $mysqli;
+    require_once dirname(__DIR__, 2) . '/modules/ContextoClinicoPaciente.php';
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('INFLEC', 'PHPTEST', 'HCINFL1', '97100011', 'F')");
+    $pid = (int)$mysqli->insert_id;
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('OTRO', 'PHPTEST', 'HCINFL2', '97100012', 'F')");
+    $pid2 = (int)$mysqli->insert_id;
+    $mid = (int)($mysqli->query('SELECT id FROM medicos LIMIT 1')->fetch_assoc()['id'] ?? 0);
+    $ids = [];
+    try {
+        $mysqli->query("INSERT INTO ordenes_imagen (paciente_id, tipo, indicaciones, estado, fecha, medico_id) VALUES ($pid, 'ecografia', 'Detalle #1 - ECO PRUEBA', 'completado', NOW(), $mid)");
+        $oid = (int)$mysqli->insert_id;
+        $plantilla = json_encode(['estructura_json' => ['sections' => [['id' => 'h', 'nombre' => 'Hallazgos', 'campos' => [['id' => 'a', 'label' => 'Riñón', 'type' => 'textarea'], ['id' => 'b', 'label' => 'Vacio', 'type' => 'text']]]]]]);
+        $cont = json_encode(['h' => ['a' => 'Sin lesiones focales', 'b' => '']]);
+        $ins = function (string $estado, string $pdf, int $oid) use ($mysqli, $pid, $mid, $plantilla, $cont): int {
+            $st = $mysqli->prepare('INSERT INTO imagenologia_informes (orden_imagen_id, paciente_id, medico_id, titulo, contenido_json, plantilla_json, estado, pdf_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            $t = 'Eco prueba';
+            $st->bind_param('iiisssss', $oid, $pid, $mid, $t, $cont, $plantilla, $estado, $pdf);
+            $st->execute();
+            return (int)$mysqli->insert_id;
+        };
+        $iOk = $ins('completado', '../config/db_resolver.php', $oid);
+        $inf = ContextoClinicoPaciente::informeImagenLegible($mysqli, $pid, $iOk);
+        iguales('Sin lesiones focales', $inf['secciones'][0]['campos'][0]['texto'] ?? null, 'contenido legible');
+        iguales(1, count($inf['secciones'][0]['campos']), 'los campos vacios no salen');
+        iguales(false, $inf['tiene_pdf'], 'una ruta fuera de la carpeta de informes no se entrega');
+        iguales(null, ContextoClinicoPaciente::informeImagenLegible($mysqli, $pid2, $iOk), 'otro paciente: no');
+        $mysqli->query("INSERT INTO ordenes_imagen (paciente_id, tipo, indicaciones, estado, fecha, medico_id) VALUES ($pid, 'ecografia', 'Detalle #2 - ECO BORRADOR', 'completado', NOW(), $mid)");
+        $iBor = $ins('borrador', '', (int)$mysqli->insert_id);
+        iguales(null, ContextoClinicoPaciente::informeImagenLegible($mysqli, $pid, $iBor), 'un borrador sigue siendo del autor');
+        iguales(null, ContextoClinicoPaciente::informeImagenLegible($mysqli, $pid, 999999999), 'informe inexistente');
+    } finally {
+        $mysqli->query("DELETE FROM imagenologia_informes WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM ordenes_imagen WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM pacientes WHERE id IN ($pid, $pid2)");
+    }
+}, true);
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));
