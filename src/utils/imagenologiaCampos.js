@@ -185,7 +185,7 @@ export function valorInicialCampo(campo) {
     let alguno = false;
     (campo.items || []).forEach((i) => {
       if (i.grupo) return;
-      const d = i.default || campo.default || '';
+      const d = i.opciones ? (i.default || '') : (i.default || campo.default || '');
       o[i.id] = { v: d, c: '' };
       if (d) alguno = true;
     });
@@ -476,7 +476,10 @@ export function campoParaEstructura(c, normalizarAncho = (w) => w) {
     out.items = (Array.isArray(c.items) ? c.items : []).map((i) => {
       const it = { id: i.id, label: i.label };
       if (i.grupo) it.grupo = true;
-      else if (i.default && out.options.includes(i.default)) it.default = i.default;
+      else if (Array.isArray(i.opciones) && i.opciones.map((x) => String(x).trim()).filter(Boolean).length) {
+        it.opciones = i.opciones.map((x) => String(x).trim()).filter(Boolean).slice(0, 8);
+        if (i.default && it.opciones.includes(i.default)) it.default = i.default;
+      } else if (i.default && out.options.includes(i.default)) it.default = i.default;
       return it;
     });
     out.default = out.options.includes(c.default) ? c.default : '';
@@ -490,6 +493,7 @@ export function campoParaEstructura(c, normalizarAncho = (w) => w) {
     out.col_estructura = String(c.col_estructura ?? 'ESTRUCTURA');
     out.col_descripcion = String(c.col_descripcion || 'DESCRIPCIÓN');
     out.cols_extra = (Array.isArray(c.cols_extra) ? c.cols_extra : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 3);
+    if (Number(c.pares) === 2 && out.cols_extra.length === 0) out.pares = 2;
     out.filas = (Array.isArray(c.filas) ? c.filas : []).map((f) => ({
       id: f.id, label: f.label, nivel: f.nivel >= 1 ? 1 : 0, template: String(f.template || ''),
       slots: sincronizarSlots(String(f.template || ''), f.slots),
@@ -627,21 +631,31 @@ export function textoAItemsChecklist(texto, previos = [], opciones = []) {
     const esGrupo = /^\s*#\s*/.test(linea);
     const limpio = linea.replace(/^\s*#\s*/, '');
     const [labelRaw, defRaw] = limpio.split('|');
-    const label = (labelRaw || '').trim();
+    // «Etiqueta = A / B / C | A»: fila con sus propias opciones (se elige de una lista).
+    const [labelSolo, opcionesRaw] = String(labelRaw || '').split('=');
+    const opcionesFila = opcionesRaw ? opcionesRaw.split('/').map((x) => x.trim()).filter(Boolean).slice(0, 8) : [];
+    const label = (labelSolo || '').trim();
     if (!label) return;
     const prev = porLabel.get(label);
     let id;
     if (prev && !usados.has(prev)) { id = prev; usados.add(prev); } else { id = idUnico(label, usados); }
     const it = { id, label };
     if (esGrupo) it.grupo = true;
-    else if (defRaw && opciones.includes(defRaw.trim())) it.default = defRaw.trim();
+    else if (opcionesFila.length) {
+      it.opciones = opcionesFila;
+      if (defRaw && opcionesFila.includes(defRaw.trim())) it.default = defRaw.trim();
+    } else if (defRaw && opciones.includes(defRaw.trim())) it.default = defRaw.trim();
     items.push(it);
   });
   return items;
 }
 
 export function itemsChecklistATexto(items) {
-  return (Array.isArray(items) ? items : []).map((i) => (i.grupo ? `# ${i.label}` : i.default ? `${i.label} | ${i.default}` : i.label)).join('\n');
+  return (Array.isArray(items) ? items : []).map((i) => {
+    if (i.grupo) return `# ${i.label}`;
+    const base = Array.isArray(i.opciones) && i.opciones.length ? `${i.label} = ${i.opciones.join(' / ')}` : i.label;
+    return i.default ? `${base} | ${i.default}` : base;
+  }).join('\n');
 }
 
 /**

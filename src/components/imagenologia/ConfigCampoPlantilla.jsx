@@ -137,6 +137,13 @@ function ConfigFicha({ campo, onChange }) {
         </div>
       </div>
       <div>
+        <label className={LBL}>Disposición</label>
+        <select value={Number(campo.pares) === 2 ? 2 : 1} onChange={(e) => onChange({ pares: Number(e.target.value) === 2 ? 2 : 1 })} className={INP}>
+          <option value={1}>Una pareja por renglón (Estructura | Descripción)</option>
+          <option value={2}>Dos parejas por renglón (Característica | Resultado × 2) — compacta, sin columnas adicionales</option>
+        </select>
+      </div>
+      <div>
         <label className={LBL}>Columnas adicionales de texto libre (opcional, una por línea; máx. 3)</label>
         <input
           type="text"

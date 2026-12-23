@@ -60,151 +60,212 @@
       {
         "id": "caracteristicas",
         "nombre": "Carácterísticas Matenas y del Embarazo",
-        "columnas": 3,
         "campos": [
           {
-            "id": "linea_peso",
+            "id": "tabla_caracteristicas",
             "label": "",
-            "type": "sentence",
+            "type": "ficha",
             "width": "full",
-            "template": "Peso – kg : {{peso}}     Talla - cm: {{talla}}     Partos nates de 34 semanas: {{partos34}}",
-            "slots": [
+            "col_estructura": "CARACTERÍSTICA",
+            "col_descripcion": "RESULTADO",
+            "pares": 2,
+            "filas": [
               {
                 "id": "peso",
-                "label": "peso",
-                "type": "number"
+                "label": "Peso – kg",
+                "nivel": 0,
+                "template": "{{peso}}",
+                "slots": [
+                  {
+                    "id": "peso",
+                    "label": "peso",
+                    "type": "number"
+                  }
+                ]
               },
               {
                 "id": "talla",
-                "label": "talla",
-                "type": "number"
+                "label": "Talla - cm",
+                "nivel": 0,
+                "template": "{{talla}}",
+                "slots": [
+                  {
+                    "id": "talla",
+                    "label": "talla",
+                    "type": "number"
+                  }
+                ]
               },
               {
-                "id": "partos34",
-                "label": "partos34",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
-                ]
-              }
-            ]
-          },
-          {
-            "id": "linea_pa",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "Presión arterial Brazo derecho : {{pad}} mmHg     Presión arterial Brazo izquierdo : {{pai}} mmHg",
-            "slots": [
-              {
                 "id": "pad",
-                "label": "pad",
-                "type": "text"
+                "label": "Presión arterial Brazo derecho",
+                "nivel": 0,
+                "template": "{{pad}} mmHg",
+                "slots": [
+                  {
+                    "id": "pad",
+                    "label": "pad",
+                    "type": "text"
+                  }
+                ]
               },
               {
                 "id": "pai",
-                "label": "pai",
-                "type": "text"
-              }
-            ]
-          },
-          {
-            "id": "linea_habitos",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "Fuma: {{fuma}}     Diabetes: {{diabetes}}     Hipertensión crónica: {{hta}}",
-            "slots": [
+                "label": "Presión arterial Brazo izquierdo",
+                "nivel": 0,
+                "template": "{{pai}} mmHg",
+                "slots": [
+                  {
+                    "id": "pai",
+                    "label": "pai",
+                    "type": "text"
+                  }
+                ]
+              },
+              {
+                "id": "partos34",
+                "label": "Partos antes de 34 semanas",
+                "nivel": 0,
+                "template": "{{partos34}}",
+                "slots": [
+                  {
+                    "id": "partos34",
+                    "label": "partos34",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
+                ]
+              },
               {
                 "id": "fuma",
-                "label": "fuma",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
+                "label": "Fuma",
+                "nivel": 0,
+                "template": "{{fuma}}",
+                "slots": [
+                  {
+                    "id": "fuma",
+                    "label": "fuma",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
                 ]
               },
               {
                 "id": "diabetes",
-                "label": "diabetes",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
+                "label": "Diabetes",
+                "nivel": 0,
+                "template": "{{diabetes}}",
+                "slots": [
+                  {
+                    "id": "diabetes",
+                    "label": "diabetes",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
                 ]
               },
               {
                 "id": "hta",
-                "label": "hta",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
+                "label": "Hipertensión crónica",
+                "nivel": 0,
+                "template": "{{hta}}",
+                "slots": [
+                  {
+                    "id": "hta",
+                    "label": "hta",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
                 ]
-              }
-            ]
-          },
-          {
-            "id": "linea_autoinmune",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "Lupus Eritematoso sistémico: {{lupus}}     Síndrome antifosfolipídico: {{saf}}",
-            "slots": [
+              },
               {
                 "id": "lupus",
-                "label": "lupus",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
+                "label": "Lupus Eritematoso sistémico",
+                "nivel": 0,
+                "template": "{{lupus}}",
+                "slots": [
+                  {
+                    "id": "lupus",
+                    "label": "lupus",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
                 ]
               },
               {
                 "id": "saf",
-                "label": "saf",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
+                "label": "Síndrome antifosfolipídico",
+                "nivel": 0,
+                "template": "{{saf}}",
+                "slots": [
+                  {
+                    "id": "saf",
+                    "label": "saf",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
                 ]
-              }
-            ]
-          },
-          {
-            "id": "linea_preeclamsia",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "Antecedente de preeclamsia: {{preeclamsia}}     Tipo de concepción: {{concepcion}}",
-            "slots": [
+              },
               {
                 "id": "preeclamsia",
-                "label": "preeclamsia",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
+                "label": "Antecedente de preeclamsia",
+                "nivel": 0,
+                "template": "{{preeclamsia}}",
+                "slots": [
+                  {
+                    "id": "preeclamsia",
+                    "label": "preeclamsia",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
                 ]
               },
               {
                 "id": "concepcion",
-                "label": "concepcion",
-                "type": "select",
-                "valor_base": "Espontánea",
-                "options": [
-                  "Espontánea",
-                  "inducción de ovulación",
-                  "FIV",
-                  "ICSI"
+                "label": "Tipo de concepción",
+                "nivel": 0,
+                "template": "{{concepcion}}",
+                "slots": [
+                  {
+                    "id": "concepcion",
+                    "label": "concepcion",
+                    "type": "select",
+                    "valor_base": "Espontánea",
+                    "options": [
+                      "Espontánea",
+                      "inducción de ovulación",
+                      "FIV",
+                      "ICSI"
+                    ]
+                  }
                 ]
               }
             ]
@@ -214,147 +275,207 @@
       {
         "id": "ultrasonido",
         "nombre": "Ultrasonido",
-        "columnas": 2,
         "campos": [
           {
-            "id": "linea_1",
+            "id": "tabla_ultrasonido",
             "label": "",
-            "type": "sentence",
+            "type": "ficha",
             "width": "full",
-            "template": "Ultrasonido:   Visualización: {{vis}}     Frecuencia cardiaca fetal: {{fcf}} lpm",
-            "slots": [
+            "col_estructura": "PARÁMETRO",
+            "col_descripcion": "RESULTADO",
+            "pares": 2,
+            "filas": [
               {
-                "id": "vis",
-                "label": "vis",
-                "type": "select",
-                "valor_base": "Limitada",
-                "options": [
-                  "Adecuada",
-                  "Limitada"
+                "id": "visualizacion",
+                "label": "Visualización",
+                "nivel": 0,
+                "template": "{{vis}}",
+                "slots": [
+                  {
+                    "id": "vis",
+                    "label": "vis",
+                    "type": "select",
+                    "valor_base": "Limitada",
+                    "options": [
+                      "Adecuada",
+                      "Limitada"
+                    ]
+                  }
                 ]
               },
               {
                 "id": "fcf",
-                "label": "fcf",
-                "type": "number"
-              }
-            ]
-          },
-          {
-            "id": "linea_2",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "Longitud céfalo nalgas LCN: {{lcn}} mm     Edad gestacional (LCN): {{sem}} SEMANAS {{dias}} DIAS",
-            "slots": [
+                "label": "Frecuencia cardiaca fetal",
+                "nivel": 0,
+                "template": "{{fcf}} lpm",
+                "slots": [
+                  {
+                    "id": "fcf",
+                    "label": "fcf",
+                    "type": "number"
+                  }
+                ]
+              },
               {
                 "id": "lcn",
-                "label": "lcn",
-                "type": "number"
+                "label": "Longitud céfalo nalgas LCN",
+                "nivel": 0,
+                "template": "{{lcn}} mm",
+                "slots": [
+                  {
+                    "id": "lcn",
+                    "label": "lcn",
+                    "type": "number"
+                  }
+                ]
               },
               {
-                "id": "sem",
-                "label": "sem",
-                "type": "number"
+                "id": "eg_lcn",
+                "label": "Edad gestacional (LCN)",
+                "nivel": 0,
+                "template": "{{sem}} SEMANAS {{dias}} DIAS",
+                "slots": [
+                  {
+                    "id": "sem",
+                    "label": "sem",
+                    "type": "number"
+                  },
+                  {
+                    "id": "dias",
+                    "label": "dias",
+                    "type": "number"
+                  }
+                ]
               },
-              {
-                "id": "dias",
-                "label": "dias",
-                "type": "number"
-              }
-            ]
-          },
-          {
-            "id": "linea_3",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "Translucencia nucal (TN): {{tn}} mm     Hueso nasal: {{hn}}",
-            "slots": [
               {
                 "id": "tn",
-                "label": "tn",
-                "type": "number"
-              },
-              {
-                "id": "hn",
-                "label": "hn",
-                "type": "select",
-                "valor_base": "PRESENTE",
-                "options": [
-                  "PRESENTE",
-                  "AUSENTE"
+                "label": "Translucencia nucal (TN)",
+                "nivel": 0,
+                "template": "{{tn}} mm",
+                "slots": [
+                  {
+                    "id": "tn",
+                    "label": "tn",
+                    "type": "number"
+                  }
                 ]
-              }
-            ]
-          },
-          {
-            "id": "linea_4",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "IP Ductus Venoso: Onda A positiva  IP : {{ipdv}}     Doppler tricuspídeo: {{dt}}",
-            "slots": [
-              {
-                "id": "ipdv",
-                "label": "ipdv",
-                "type": "number"
               },
               {
-                "id": "dt",
-                "label": "dt",
-                "type": "text",
-                "valor_base": "<60cm/s"
-              }
-            ]
-          },
-          {
-            "id": "linea_5",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "Placenta: {{pl}}     Líquido: {{liq}}",
-            "slots": [
-              {
-                "id": "pl",
-                "label": "pl",
-                "type": "text",
-                "valor_base": "Posterior Baja"
+                "id": "hueso_nasal",
+                "label": "Hueso nasal",
+                "nivel": 0,
+                "template": "{{hn}}",
+                "slots": [
+                  {
+                    "id": "hn",
+                    "label": "hn",
+                    "type": "select",
+                    "valor_base": "PRESENTE",
+                    "options": [
+                      "PRESENTE",
+                      "AUSENTE"
+                    ]
+                  }
+                ]
               },
               {
-                "id": "liq",
-                "label": "liq",
-                "type": "text",
-                "valor_base": "Volumen adecuado"
-              }
-            ]
-          },
-          {
-            "id": "linea_6",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "IP arteria uterina derecha : {{a}}     IP arteria uterina izquierda : {{b}}     IP medio: {{c}}",
-            "slots": [
-              {
-                "id": "a",
-                "label": "a",
-                "type": "number"
+                "id": "ip_ductus",
+                "label": "IP Ductus Venoso",
+                "nivel": 0,
+                "template": "Onda A positiva  IP : {{ipdv}}",
+                "slots": [
+                  {
+                    "id": "ipdv",
+                    "label": "ipdv",
+                    "type": "number"
+                  }
+                ]
               },
               {
-                "id": "b",
-                "label": "b",
-                "type": "number"
+                "id": "doppler_tricuspideo",
+                "label": "Doppler tricuspídeo",
+                "nivel": 0,
+                "template": "{{dt}}",
+                "slots": [
+                  {
+                    "id": "dt",
+                    "label": "dt",
+                    "type": "text",
+                    "valor_base": "<60cm/s"
+                  }
+                ]
               },
               {
-                "id": "c",
-                "label": "c",
-                "type": "number"
+                "id": "placenta",
+                "label": "Placenta",
+                "nivel": 0,
+                "template": "{{pl}}",
+                "slots": [
+                  {
+                    "id": "pl",
+                    "label": "pl",
+                    "type": "text",
+                    "valor_base": "Posterior Baja"
+                  }
+                ]
+              },
+              {
+                "id": "liquido",
+                "label": "Líquido",
+                "nivel": 0,
+                "template": "{{liq}}",
+                "slots": [
+                  {
+                    "id": "liq",
+                    "label": "liq",
+                    "type": "text",
+                    "valor_base": "Volumen adecuado"
+                  }
+                ]
+              },
+              {
+                "id": "ip_uterina_der",
+                "label": "IP arteria uterina derecha",
+                "nivel": 0,
+                "template": "{{a}}",
+                "slots": [
+                  {
+                    "id": "a",
+                    "label": "a",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "ip_uterina_izq",
+                "label": "IP arteria uterina izquierda",
+                "nivel": 0,
+                "template": "{{b}}",
+                "slots": [
+                  {
+                    "id": "b",
+                    "label": "b",
+                    "type": "number"
+                  }
+                ]
+              },
+              {
+                "id": "ip_medio",
+                "label": "IP medio",
+                "nivel": 0,
+                "template": "{{c}}",
+                "slots": [
+                  {
+                    "id": "c",
+                    "label": "c",
+                    "type": "number"
+                  }
+                ]
               }
             ]
           }
         ],
-        "sin_titulo": true
+        "sin_titulo": false
       },
       {
         "id": "detalles_visualizacion",
