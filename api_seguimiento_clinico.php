@@ -79,6 +79,10 @@ if ($accion === 'historial') {
         sc_responder(500, ['success' => false, 'error' => 'No se pudo registrar el acceso; no se entrega el historial']);
     }
     $historial = SeguimientoClinico::historial($conn, $pacienteId, $_GET['pagina'] ?? 1, $_GET['por_pagina'] ?? 0, $actor['medico_id']);
+    // Atenciones sin consulta (ecografias, laboratorio, procedimientos): solo en la primera pagina del historial.
+    if ((int)($historial['pagina'] ?? 1) <= 1) {
+        $historial['otras_atenciones'] = SeguimientoClinico::atencionesSinConsulta($conn, $pacienteId, (int)$actor['medico_id']);
+    }
     sc_responder(200, ['success' => true, 'paciente' => $paciente] + $historial);
 }
 
