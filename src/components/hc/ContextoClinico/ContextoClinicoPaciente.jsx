@@ -14,6 +14,7 @@ import {
   conReintentos,
 } from "./contextoClinicoUtils";
 import DetalleLaboratorioDia from "./DetalleLaboratorioDia";
+import InformeImagenologiaLectura from "./InformeImagenologiaLectura";
 
 const TIPOS = [
   ["alergia", "Alergia"],
@@ -234,7 +235,8 @@ function TarjetaSignos({ tendencia }) {
   );
 }
 
-function ItemHistorial({ it }) {
+function ItemHistorial({ it, pacienteId }) {
+  const [leyendo, setLeyendo] = useState(false);
   return (
     <li className="rounded-lg border border-slate-200 bg-white px-3 py-2">
       <div className="flex items-start justify-between gap-2">
@@ -252,6 +254,10 @@ function ItemHistorial({ it }) {
           {it.solicito ? `Solicitó: ${it.solicito}` : ""}{it.solicito && it.realizo ? " · " : ""}{it.realizo ? `Realizó: ${it.realizo}` : ""}
         </p>
       )}
+      {it.categoria === "imagenologia" && it.tiene_resultado && it.informe_id && !/borrador/i.test(String(it.resumen || "")) && (
+        <button type="button" onClick={() => setLeyendo(true)} className="mt-1.5 rounded border border-blue-300 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-100">Ver informe</button>
+      )}
+      {leyendo && <InformeImagenologiaLectura pacienteId={pacienteId} informeId={it.informe_id} onCerrar={() => setLeyendo(false)} />}
     </li>
   );
 }
@@ -317,7 +323,7 @@ function TarjetaHistorial({ pacienteId, categoria, abierta }) {
       {estado.items.length > 0 && categoria === "laboratorio" && (
         <ul className="space-y-2">{agruparPorDia(estado.items).map((g) => <GrupoLaboratorioDia key={g.dia} grupo={g} onVerDia={setDiaAbierto} />)}</ul>
       )}
-      {estado.items.length > 0 && categoria !== "laboratorio" && <ul className="space-y-2">{estado.items.map((it) => <ItemHistorial key={`${it.categoria}-${it.id}`} it={it} />)}</ul>}
+      {estado.items.length > 0 && categoria !== "laboratorio" && <ul className="space-y-2">{estado.items.map((it) => <ItemHistorial key={`${it.categoria}-${it.id}`} it={it} pacienteId={pacienteId} />)}</ul>}
       {diaAbierto && <DetalleLaboratorioDia pacienteId={pacienteId} dia={diaAbierto} onCerrar={() => setDiaAbierto(null)} />}
       {estado.items.length < estado.total && (
         <button type="button" disabled={estado.cargando} onClick={() => cargar(estado.pagina + 1)} className="w-full rounded border border-slate-300 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50">

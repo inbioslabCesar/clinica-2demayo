@@ -319,14 +319,19 @@ final class SeguimientoClinico {
         };
 
         try {
-            $st = $conn->prepare("SELECT o.id, o.tipo, o.indicaciones, o.estado, o.fecha, o.medico_id, m.nombre AS mn, m.apellido AS ma
+            $st = $conn->prepare("SELECT o.id, o.tipo, o.indicaciones, o.estado, o.fecha, o.medico_id, m.nombre AS mn, m.apellido AS ma,
+                    inf.id AS informe_id, inf.estado AS informe_estado
                 FROM ordenes_imagen o LEFT JOIN medicos m ON m.id = o.medico_id
+                LEFT JOIN imagenologia_informes inf ON inf.id = (SELECT MAX(i2.id) FROM imagenologia_informes i2 WHERE i2.orden_imagen_id = o.id AND i2.estado <> 'archivado')
                 WHERE o.paciente_id = ? AND (o.consulta_id IS NULL OR o.consulta_id = 0)
                   AND LOWER(COALESCE(o.estado, '')) NOT IN ('cancelado', 'cancelada') ORDER BY o.fecha DESC, o.id DESC LIMIT $limite");
             $st->bind_param('i', $pacienteId);
             $st->execute();
             foreach ($st->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
-                $out[] = $armar('imagenologia', $r['id'], $r['fecha'], \ContextoClinicoPaciente::nombreEstudioImagen((string)$r['indicaciones'], (string)$r['tipo']), (string)$r['estado'], (int)$r['medico_id'], $nom($r['mn'], $r['ma']));
+                $item = $armar('imagenologia', $r['id'], $r['fecha'], \ContextoClinicoPaciente::nombreEstudioImagen((string)$r['indicaciones'], (string)$r['tipo']), (string)$r['estado'], (int)$r['medico_id'], $nom($r['mn'], $r['ma']));
+                $leible = $r['informe_id'] !== null && in_array(strtolower((string)$r['informe_estado']), \ContextoClinicoPaciente::INFORME_ESTADOS_LEIBLES, true);
+                $item['informe_id'] = $leible ? (int)$r['informe_id'] : null;
+                $out[] = $item;
             }
             $st->close();
         } catch (\Throwable $e) {

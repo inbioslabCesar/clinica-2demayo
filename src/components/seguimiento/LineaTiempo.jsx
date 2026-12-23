@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { historialPaciente } from "../../api/seguimientoClinicoApi";
 import { formatearFechaCorta, formatearHora, insigniaEstado, paginasVisibles, textoDiagnostico } from "../../utils/seguimientoClinico";
 import DetalleConsulta from "./DetalleConsulta";
+import InformeImagenologiaLectura from "../hc/ContextoClinico/InformeImagenologiaLectura";
 
 const POR_PAGINA = 10;
 
@@ -13,7 +14,8 @@ function Contador({ valor, etiqueta }) {
 const ROTULO_TIPO = { imagenologia: "Imagen", laboratorio: "Laboratorio", procedimiento: "Procedimiento" };
 
 /** Ecografías, exámenes y procedimientos pedidos sin una consulta: sin esto el médico no ve que otro profesional ya atendió al paciente. */
-function OtrasAtenciones({ items }) {
+function OtrasAtenciones({ items, pacienteId }) {
+  const [leyendo, setLeyendo] = useState(null);
   if (!Array.isArray(items) || items.length === 0) return null;
   return (
     <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3">
@@ -33,9 +35,13 @@ function OtrasAtenciones({ items }) {
               {a.medico?.nombre || "Médico no registrado"}
               {a.es_mia && <span className="ml-2 font-semibold text-blue-700">Mi orden</span>}
             </p>
+            {a.informe_id && (
+              <button type="button" onClick={() => setLeyendo(a.informe_id)} className="mt-1 rounded border border-blue-300 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-100">Ver informe</button>
+            )}
           </li>
         ))}
       </ul>
+      {leyendo && <InformeImagenologiaLectura pacienteId={pacienteId} informeId={leyendo} onCerrar={() => setLeyendo(null)} />}
     </div>
   );
 }
@@ -94,7 +100,7 @@ export default function LineaTiempo({ paciente }) {
       </div>
 
       {estado.error && <p className="mb-2 text-xs text-red-600" role="alert">{estado.error}</p>}
-      <OtrasAtenciones items={otras} />
+      <OtrasAtenciones items={otras} pacienteId={paciente.id} />
       {!estado.cargando && !estado.error && items.length === 0 && <p className="text-sm text-slate-500">Este paciente no tiene atenciones registradas.</p>}
 
       <ol className="space-y-3">
