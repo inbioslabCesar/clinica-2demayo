@@ -70,3 +70,17 @@ test("una fila de checklist con opciones propias se conserva en el constructor y
   const c = campoParaEstructura({ id: "k", type: "checklist", options: ["Normal", "Anormal"], items });
   assert.deepEqual(c.items[1].opciones, ["FEMENINO", "MASCULINO", "SORPRESA"]);
 });
+
+test("Genética: «Ultrasonido» es una tabla Parámetro | Resultado de dos parejas con todos sus datos", () => {
+  const j = JSON.parse(fs.readFileSync("plantillas/dorcas/genetica.json", "utf8"));
+  const u = j.estructura_json.sections.find((s) => s.id === "ultrasonido");
+  assert.equal(u.columnas, undefined);
+  assert.equal(u.campos.length, 1);
+  const t = u.campos[0];
+  assert.equal(t.type, "ficha");
+  assert.equal(t.pares, 2);
+  const slots = t.filas.flatMap((f) => f.slots.map((s) => s.id));
+  for (const id of ["vis", "fcf", "lcn", "sem", "dias", "tn", "hn", "ipdv", "dt", "pl", "liq", "a", "b", "c"]) assert.ok(slots.includes(id), `falta el dato ${id}`);
+  assert.equal(new Set(t.filas.map((f) => f.id)).size, t.filas.length, "ids de fila únicos");
+  for (const f of t.filas) for (const s of f.slots) assert.ok(f.template.includes(`{{${s.id}}}`), `la fila ${f.id} usa ${s.id}`);
+});
