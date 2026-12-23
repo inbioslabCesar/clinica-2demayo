@@ -275,7 +275,7 @@
             "label": "",
             "type": "sentence",
             "width": "full",
-            "template": "ULTRASONIDO:   Visualización: {{vis}}     FCF: {{fcf}} lpm     SPP: {{spp}}",
+            "template": "Visualización: {{vis}}     FCF: {{fcf}} lpm     SPP: {{spp}}",
             "slots": [
               {
                 "id": "vis",
@@ -387,7 +387,7 @@
             ]
           }
         ],
-        "sin_titulo": true
+        "sin_titulo": false
       },
       {
         "id": "corazon",

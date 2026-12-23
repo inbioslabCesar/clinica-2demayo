@@ -234,7 +234,14 @@ function Checklist({ campo, valor, onChange }) {
             return (
               <tr key={i.id}>
                 <td className="border px-2 py-1">{i.label}</td>
-                {opts.map((o) => (
+                {Array.isArray(i.opciones) && i.opciones.length ? (
+                  <td colSpan={opts.length} className="border px-2 py-0.5 text-center">
+                    <select value={e.v || ''} onChange={(ev) => set(i.id, { v: ev.target.value })} className={`${INPUT_SM} w-full text-center`}>
+                      <option value="">—</option>
+                      {i.opciones.map((o) => <option key={o} value={o}>{o}</option>)}
+                    </select>
+                  </td>
+                ) : opts.map((o) => (
                   <td key={o} className="border px-2 py-1 text-center">
                     <input
                       type="radio"

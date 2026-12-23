@@ -435,7 +435,7 @@
             ]
           }
         ],
-        "sin_titulo": true
+        "sin_titulo": false
       },
       {
         "id": "anatomia",
@@ -640,22 +640,20 @@
                 "id": "genitales",
                 "label": "Genitales",
                 "grupo": true
+              },
+              {
+                "id": "sexo_fetal",
+                "label": "Sexo fetal",
+                "opciones": [
+                  "FEMENINO",
+                  "MASCULINO",
+                  "SORPRESA"
+                ],
+                "default": "SORPRESA"
               }
             ],
             "default": "",
             "comentario": true
-          },
-          {
-            "id": "sexo_fetal",
-            "label": "Sexo fetal",
-            "type": "select",
-            "width": "half",
-            "valor_base": "SORPRESA",
-            "options": [
-              "FEMENINO",
-              "MASCULINO",
-              "SORPRESA"
-            ]
           }
         ],
         "sin_titulo": true
@@ -796,7 +794,8 @@
                 "label": "ipp",
                 "type": "number"
               }
-            ]
+            ],
+            "siempre": true
           }
         ]
       },

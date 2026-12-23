@@ -186,8 +186,15 @@ function img_campos_config_tipo(array $c, string $tipo): array {
             $fila = ['id' => $id, 'label' => $label];
             if (!empty($it['grupo'])) {
                 $fila['grupo'] = true; // fila de encabezado (Cabeza, Cara…), sin opciones
-            } elseif (isset($it['default']) && in_array((string)$it['default'], $opts, true)) {
-                $fila['default'] = (string)$it['default'];
+            } else {
+                // Fila con sus propias opciones (p. ej. «Sexo fetal»): se elige de una lista y el PDF imprime el valor en la fila.
+                $opsFila = img_campos_lista_opciones($it['opciones'] ?? [], 8);
+                if ($opsFila) {
+                    $fila['opciones'] = $opsFila;
+                    if (isset($it['default']) && in_array((string)$it['default'], $opsFila, true)) $fila['default'] = (string)$it['default'];
+                } elseif (isset($it['default']) && in_array((string)$it['default'], $opts, true)) {
+                    $fila['default'] = (string)$it['default'];
+                }
             }
             $items[] = $fila;
             if (count($items) >= 200) break;
@@ -529,8 +536,13 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
             if ($v === '' && $c === '') continue;
             $hayItem = true;
             $filas .= '<tr style="page-break-inside:avoid;"><td style="' . IMG_CAMPOS_TD . 'padding-left:14px;">' . img_campos_esc($it['label']) . '</td>';
-            foreach ($opts as $o) {
-                $filas .= '<td style="' . IMG_CAMPOS_TD . 'text-align:center;width:11%;">' . ($v === $o ? '<b>X</b>' : '') . '</td>';
+            if (!empty($it['opciones']) && $opts) {
+                // Fila con valor propio: el valor ocupa las columnas de opciones (como «SORPRESA» en el formato del doctor).
+                $filas .= '<td colspan="' . count($opts) . '" style="' . IMG_CAMPOS_TD . 'text-align:center;font-weight:bold;">' . img_campos_esc($v) . '</td>';
+            } else {
+                foreach ($opts as $o) {
+                    $filas .= '<td style="' . IMG_CAMPOS_TD . 'text-align:center;width:11%;">' . ($v === $o ? '<b>X</b>' : '') . '</td>';
+                }
             }
             if ($conComentario) $filas .= '<td style="' . IMG_CAMPOS_TD . '">' . img_campos_esc($c) . '</td>';
             $filas .= '</tr>';
@@ -881,10 +893,12 @@ function img_normalize_pdf_layout_mode($value): string {
  * filas, en vez de saltar completa a otra hoja y dejar media hoja en blanco.
  */
 function img_pdf_bloque_con_titulo(string $titulo, string $bloque, int $maxFilas = 12): string {
-    if (substr_count($bloque, '<tr') > $maxFilas) {
+    // Bloques largos (tabla de muchas filas o texto extenso) no se fuerzan en una sola hoja: fluyen y pueden cortarse.
+    if (substr_count($bloque, '<tr') > $maxFilas || strlen(trim(strip_tags($bloque))) > 900) {
         return $titulo . $bloque;
     }
-    return '<div style="page-break-inside:avoid;">' . $titulo . $bloque . '</div>';
+    // Tabla contenedora (no un div): mPDF mueve la fila completa a la hoja siguiente sin dejar fondos fantasma en la anterior.
+    return '<table style="width:100%;border-collapse:collapse;page-break-inside:avoid;"><tr><td style="padding:0;">' . $titulo . $bloque . '</td></tr></table>';
 }
 
 /** Tamaño de letra del PDF de la plantilla: pequena | normal | grande | muy_grande. */
@@ -995,7 +1009,8 @@ function img_campos_validar_defaults(array $secciones): array {
             }
             if ($tipo === 'checklist') {
                 foreach ($c['items'] ?? [] as $it) {
-                    if (isset($it['default']) && !in_array($it['default'], $c['options'] ?? [], true)) {
+                    $opcionesValidas = !empty($it['opciones']) ? $it['opciones'] : ($c['options'] ?? []); // fila con opciones propias
+                    if (isset($it['default']) && !in_array($it['default'], $opcionesValidas, true)) {
                         $problemas[] = "$donde.{$it['id']}: el valor por defecto no es una de sus opciones";
                     }
                 }

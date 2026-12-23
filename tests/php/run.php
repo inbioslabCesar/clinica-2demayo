@@ -4687,6 +4687,28 @@ prueba('imagenologia: titulo de seccion estilo Dorcas y ficha en dos parejas por
     verdadero(!isset($sinPares['pares']), 'con columnas adicionales no aplica');
 });
 
+prueba('imagenologia: fila de checklist con opciones propias (Sexo fetal) y titulo que viaja con su contenido', function () {
+    $c = img_campos_config_tipo(['type' => 'checklist', 'options' => ['Normal', 'Anormal'], 'items' => [
+        ['id' => 'g', 'label' => 'Genitales', 'grupo' => true],
+        ['id' => 'sexo', 'label' => 'Sexo fetal', 'opciones' => ['FEMENINO', 'MASCULINO', 'SORPRESA'], 'default' => 'SORPRESA'],
+        ['id' => 'otra', 'label' => 'Otra', 'default' => 'Normal'],
+    ]], 'checklist');
+    iguales(['FEMENINO', 'MASCULINO', 'SORPRESA'], $c['items'][1]['opciones'], 'se conservan las opciones de la fila');
+    iguales('SORPRESA', $c['items'][1]['default']);
+    iguales('Normal', $c['items'][2]['default']);
+    $campo = $c + ['type' => 'checklist', 'label' => ''];
+    $html = img_campos_html($campo, json_encode(['sexo' => ['v' => 'MASCULINO', 'c' => ''], 'otra' => ['v' => 'Normal', 'c' => '']]), null);
+    verdadero(strpos($html, 'colspan="2"') !== false && strpos($html, 'MASCULINO') !== false, 'el valor ocupa las columnas de opciones');
+    verdadero(strpos($html, 'Genitales') !== false, 'el grupo aparece porque tiene filas con dato');
+    $malo = img_validate_structure_ids([['id' => 's', 'nombre' => 'S', 'campos' => [$campo]]]);
+    iguales('', $malo, 'la estructura es valida');
+    // titulo + bloque: corto se mantiene junto (tabla contenedora sin fondos fantasma), largo fluye
+    $corto = img_pdf_bloque_con_titulo('<t/>', '<div>breve</div>');
+    verdadero(strpos($corto, 'page-break-inside:avoid') !== false && strpos($corto, '<table') === 0, 'texto corto: contenedor que no se parte');
+    $largo = img_pdf_bloque_con_titulo('<t/>', '<div>' . str_repeat('palabra ', 200) . '</div>');
+    iguales('<t/><div>' . str_repeat('palabra ', 200) . '</div>', $largo, 'texto largo: fluye y puede cortarse');
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));

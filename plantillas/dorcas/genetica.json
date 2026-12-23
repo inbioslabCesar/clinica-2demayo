@@ -282,7 +282,7 @@
             "label": "",
             "type": "sentence",
             "width": "full",
-            "template": "Ultrasonido:   Visualización: {{vis}}     Frecuencia cardiaca fetal: {{fcf}} lpm",
+            "template": "Visualización: {{vis}}     Frecuencia cardiaca fetal: {{fcf}} lpm",
             "slots": [
               {
                 "id": "vis",
@@ -323,7 +323,8 @@
                 "label": "dias",
                 "type": "number"
               }
-            ]
+            ],
+            "siempre": true
           },
           {
             "id": "linea_3",
@@ -412,10 +413,11 @@
                 "label": "c",
                 "type": "number"
               }
-            ]
+            ],
+            "siempre": true
           }
         ],
-        "sin_titulo": true
+        "sin_titulo": false
       },
       {
         "id": "detalles_visualizacion",

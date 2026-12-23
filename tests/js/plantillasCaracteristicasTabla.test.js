@@ -36,3 +36,37 @@ test("el constructor conserva «dos parejas por renglón» al guardar la plantil
   const conExtra = campoParaEstructura({ id: "t", label: "", type: "ficha", pares: 2, cols_extra: ["Anormal"], filas: [] });
   assert.equal(conExtra.pares, undefined, "con columnas adicionales no aplica");
 });
+
+test("Morfológica: «Ultrasonido» como título, «Sexo fetal» dentro de la tabla de anatomía y el tamizaje de disfunción placentaria siempre se imprime", () => {
+  const j = JSON.parse(fs.readFileSync("plantillas/dorcas/morfologica.json", "utf8"));
+  const sec = (id) => j.estructura_json.sections.find((s) => s.id === id);
+  assert.equal(sec("ultrasonido").sin_titulo, false, "el título «Ultrasonido» debe verse");
+  const anat = sec("anatomia");
+  assert.equal(anat.campos.some((c) => c.id === "sexo_fetal"), false, "ya no es un campo suelto");
+  const items = anat.campos.find((c) => c.type === "checklist").items;
+  const g = items.findIndex((i) => i.id === "genitales");
+  assert.equal(items[g + 1].id, "sexo_fetal", "«Sexo fetal» va bajo «Genitales», dentro de la misma tabla");
+  assert.deepEqual(items[g + 1].opciones, ["FEMENINO", "MASCULINO", "SORPRESA"]);
+  assert.equal(items[g + 1].default, "SORPRESA");
+  assert.equal(sec("disfuncion_placentaria").campos[0].siempre, true, "se imprime aunque no se llene (___)");
+});
+
+test("el título «Ultrasonido» de las plantillas Dorcas no se repite dentro de la primera frase", () => {
+  for (const f of ["doppler", "ecocardiografia", "genetica", "menor_11_semanas", "morfologica", "neurosonografia"]) {
+    const j = JSON.parse(fs.readFileSync(`plantillas/dorcas/${f}.json`, "utf8"));
+    const u = j.estructura_json.sections.find((s) => s.id === "ultrasonido");
+    assert.equal(u.sin_titulo, false, `${f}: título visible`);
+    assert.ok(!/^\s*ultrasonido:/i.test(u.campos[0].template || ""), `${f}: la primera frase ya no repite «Ultrasonido:»`);
+  }
+});
+
+test("una fila de checklist con opciones propias se conserva en el constructor y se edita como «Etiqueta = A / B | A»", async () => {
+  const { textoAItemsChecklist, itemsChecklistATexto } = await import("../../src/utils/imagenologiaCampos.js");
+  const items = textoAItemsChecklist("# Genitales\nSexo fetal = FEMENINO / MASCULINO / SORPRESA | SORPRESA\nOtra fila", [], ["Normal", "Anormal"]);
+  assert.deepEqual(items[1].opciones, ["FEMENINO", "MASCULINO", "SORPRESA"]);
+  assert.equal(items[1].default, "SORPRESA");
+  assert.equal(items[2].opciones, undefined);
+  assert.equal(itemsChecklistATexto(items), "# Genitales\nSexo fetal = FEMENINO / MASCULINO / SORPRESA | SORPRESA\nOtra fila");
+  const c = campoParaEstructura({ id: "k", type: "checklist", options: ["Normal", "Anormal"], items });
+  assert.deepEqual(c.items[1].opciones, ["FEMENINO", "MASCULINO", "SORPRESA"]);
+});

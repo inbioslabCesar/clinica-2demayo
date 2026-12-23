@@ -171,7 +171,8 @@
                 "label": "ap",
                 "type": "number"
               }
-            ]
+            ],
+            "siempre": true
           },
           {
             "id": "tabla_estructuras",
@@ -264,7 +265,7 @@
             ]
           }
         ],
-        "sin_titulo": true
+        "sin_titulo": false
       },
       {
         "id": "impresion",
