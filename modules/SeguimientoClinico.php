@@ -303,6 +303,88 @@ final class SeguimientoClinico {
         return ['total' => $total, 'pagina' => $pg['pagina'], 'por_pagina' => $pg['por_pagina'], 'items' => $items];
     }
 
+    /**
+     * Atenciones del paciente que NO pasaron por una consulta (ecografias y examenes pedidos directo desde el cotizador,
+     * laboratorio y procedimientos sin consulta). Sin esto el historial solo muestra consultas y el medico no se entera de
+     * que otro profesional ya atendio al paciente. Mas reciente primero. @return array<int,array>
+     */
+    public static function atencionesSinConsulta(\mysqli $conn, int $pacienteId, int $medicoActorId, int $limite = 40): array {
+        require_once __DIR__ . '/ContextoClinicoPaciente.php';
+        $limite = max(1, min(100, $limite));
+        $nom = static fn($n, $a) => trim(trim((string)$n) . ' ' . trim((string)$a));
+        $out = [];
+        $armar = static function (string $tipo, $id, $fecha, string $desc, string $estado, int $medId, string $medNombre) use ($medicoActorId): array {
+            return ['tipo' => $tipo, 'id' => (int)$id, 'fecha' => $fecha, 'descripcion' => $desc, 'estado' => $estado,
+                'medico' => ['id' => $medId, 'nombre' => $medNombre], 'es_mia' => $medicoActorId > 0 && $medId === $medicoActorId];
+        };
+
+        try {
+            $st = $conn->prepare("SELECT o.id, o.tipo, o.indicaciones, o.estado, o.fecha, o.medico_id, m.nombre AS mn, m.apellido AS ma
+                FROM ordenes_imagen o LEFT JOIN medicos m ON m.id = o.medico_id
+                WHERE o.paciente_id = ? AND (o.consulta_id IS NULL OR o.consulta_id = 0)
+                  AND LOWER(COALESCE(o.estado, '')) NOT IN ('cancelado', 'cancelada') ORDER BY o.fecha DESC, o.id DESC LIMIT $limite");
+            $st->bind_param('i', $pacienteId);
+            $st->execute();
+            foreach ($st->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
+                $out[] = $armar('imagenologia', $r['id'], $r['fecha'], \ContextoClinicoPaciente::nombreEstudioImagen((string)$r['indicaciones'], (string)$r['tipo']), (string)$r['estado'], (int)$r['medico_id'], $nom($r['mn'], $r['ma']));
+            }
+            $st->close();
+        } catch (\Throwable $e) {
+            // tabla o columna ausente en esta clinica: se omite este origen
+        }
+
+        try {
+            $st = $conn->prepare("SELECT o.id, o.examenes, o.estado, o.fecha,
+                    (SELECT cd.medico_id FROM cotizaciones_detalle cd WHERE cd.cotizacion_id = o.cotizacion_id AND cd.medico_id > 0 ORDER BY cd.id LIMIT 1) AS med_id
+                FROM ordenes_laboratorio o
+                WHERE o.paciente_id = ? AND (o.consulta_id IS NULL OR o.consulta_id = 0)
+                  AND LOWER(COALESCE(o.estado, '')) NOT IN ('cancelado', 'cancelada') ORDER BY o.fecha DESC, o.id DESC LIMIT $limite");
+            $st->bind_param('i', $pacienteId);
+            $st->execute();
+            $labs = $st->get_result()->fetch_all(MYSQLI_ASSOC);
+            $st->close();
+            foreach ($labs as $r) {
+                $ex = json_decode((string)$r['examenes'], true);
+                $nombres = [];
+                foreach (is_array($ex) ? $ex : [] as $e) {
+                    $n = trim((string)($e['nombre'] ?? $e['descripcion'] ?? ''));
+                    if ($n !== '') $nombres[] = $n;
+                }
+                $desc = $nombres === [] ? 'Examenes de laboratorio' : implode(', ', array_slice($nombres, 0, 4)) . (count($nombres) > 4 ? ' y ' . (count($nombres) - 4) . ' mas' : '');
+                $medId = (int)($r['med_id'] ?? 0);
+                $out[] = $armar('laboratorio', $r['id'], $r['fecha'], $desc, (string)$r['estado'], $medId, $medId > 0 ? self::nombreMedicoPorId($conn, $medId) : '');
+            }
+        } catch (\Throwable $e) {
+        }
+
+        try {
+            $st = $conn->prepare("SELECT cd.id, cd.descripcion, ct.fecha, ct.estado, cd.medico_id, m.nombre AS mn, m.apellido AS ma
+                FROM cotizaciones_detalle cd INNER JOIN cotizaciones ct ON ct.id = cd.cotizacion_id LEFT JOIN medicos m ON m.id = cd.medico_id
+                WHERE ct.paciente_id = ? AND LOWER(TRIM(cd.servicio_tipo)) IN ('procedimiento', 'procedimientos')
+                  AND (cd.consulta_id IS NULL OR cd.consulta_id = 0) AND LOWER(TRIM(ct.estado)) NOT IN ('anulado', 'anulada')
+                ORDER BY ct.fecha DESC, cd.id DESC LIMIT $limite");
+            $st->bind_param('i', $pacienteId);
+            $st->execute();
+            foreach ($st->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
+                $out[] = $armar('procedimiento', $r['id'], $r['fecha'], (string)$r['descripcion'], (string)$r['estado'], (int)$r['medico_id'], $nom($r['mn'], $r['ma']));
+            }
+            $st->close();
+        } catch (\Throwable $e) {
+        }
+
+        usort($out, static fn($a, $b) => strcmp((string)$b['fecha'], (string)$a['fecha']) ?: ($b['id'] <=> $a['id']));
+        return array_slice($out, 0, $limite);
+    }
+
+    private static function nombreMedicoPorId(\mysqli $conn, int $id): string {
+        $st = $conn->prepare('SELECT nombre, apellido FROM medicos WHERE id = ? LIMIT 1');
+        $st->bind_param('i', $id);
+        $st->execute();
+        $r = $st->get_result()->fetch_assoc();
+        $st->close();
+        return $r ? trim(trim((string)$r['nombre']) . ' ' . trim((string)$r['apellido'])) : '';
+    }
+
     /** ID del paciente de una consulta (para registrar el acceso antes de leer el detalle). */
     public static function pacienteDeConsulta(\mysqli $conn, int $consultaId): int {
         $stmt = $conn->prepare('SELECT paciente_id FROM consultas WHERE id = ? LIMIT 1');

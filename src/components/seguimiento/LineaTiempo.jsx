@@ -10,6 +10,36 @@ function Contador({ valor, etiqueta }) {
   return <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700">{etiqueta} {valor}</span>;
 }
 
+const ROTULO_TIPO = { imagenologia: "Imagen", laboratorio: "Laboratorio", procedimiento: "Procedimiento" };
+
+/** Ecografías, exámenes y procedimientos pedidos sin una consulta: sin esto el médico no ve que otro profesional ya atendió al paciente. */
+function OtrasAtenciones({ items }) {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  return (
+    <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3">
+      <h4 className="text-sm font-bold text-amber-900">Otras atenciones sin consulta</h4>
+      <p className="mb-2 text-xs text-amber-800">Estudios y exámenes registrados directamente (sin pasar por una consulta), con el médico que los pidió.</p>
+      <ul className="space-y-1.5">
+        {items.map((a) => (
+          <li key={`${a.tipo}-${a.id}`} className="rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-slate-800">
+                {formatearFechaCorta(a.fecha)} · <span className="text-amber-800">{ROTULO_TIPO[a.tipo] || a.tipo}</span>
+              </span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">{a.estado || "—"}</span>
+            </div>
+            <p className="mt-0.5 text-slate-800">{a.descripcion}</p>
+            <p className="text-slate-600">
+              {a.medico?.nombre || "Médico no registrado"}
+              {a.es_mia && <span className="ml-2 font-semibold text-blue-700">Mi orden</span>}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** Línea de tiempo ligera del paciente (más reciente primero); el contenido de cada HC se carga al abrirla. */
 export default function LineaTiempo({ paciente }) {
   const [items, setItems] = useState([]);
@@ -17,12 +47,14 @@ export default function LineaTiempo({ paciente }) {
   const [pagina, setPagina] = useState(1);
   const [estado, setEstado] = useState({ cargando: true, error: "" });
   const [abierta, setAbierta] = useState(null);
+  const [otras, setOtras] = useState([]);
 
   const cargar = useCallback(async (pag) => {
     setEstado({ cargando: true, error: "" });
     try {
       const r = await historialPaciente(paciente.id, pag, POR_PAGINA);
       setItems(r.items);
+      if (Array.isArray(r.otras_atenciones)) setOtras(r.otras_atenciones);
       setTotal(r.total);
       setPagina(pag);
       setAbierta(null);
@@ -34,6 +66,7 @@ export default function LineaTiempo({ paciente }) {
 
   useEffect(() => {
     setItems([]);
+    setOtras([]);
     setTotal(0);
     setAbierta(null);
     cargar(1);
@@ -61,6 +94,7 @@ export default function LineaTiempo({ paciente }) {
       </div>
 
       {estado.error && <p className="mb-2 text-xs text-red-600" role="alert">{estado.error}</p>}
+      <OtrasAtenciones items={otras} />
       {!estado.cargando && !estado.error && items.length === 0 && <p className="text-sm text-slate-500">Este paciente no tiene atenciones registradas.</p>}
 
       <ol className="space-y-3">

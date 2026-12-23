@@ -367,6 +367,13 @@ prueba('seguimiento clínico (BD): busca en toda la clínica, historial ligero y
         $conHc = $h['items'][1];
         iguales(['N95.2', true, 2, 1, true], [$conHc['diagnostico_principal']['codigo'], $conHc['tiene_hc'], $conHc['recetas'], $conHc['laboratorio'], $conHc['es_mia']]);
         verdadero(!array_key_exists('datos', $conHc) && !array_key_exists('hc_datos', $conHc), 'la línea de tiempo no trae la HC completa');
+        // Atenciones sin consulta: una ecografia pedida por otro medico directo desde el cotizador aparece con su medico.
+        $mysqli->query("INSERT INTO ordenes_imagen (consulta_id, paciente_id, tipo, indicaciones, estado, fecha, medico_id) VALUES (NULL, $pacienteId, 'ecografia', 'Detalle #1 - ECOGRAFIA RENAL | Orden creada desde cotización #1', 'completado', NOW(), $medicoId)");
+        $otras = SeguimientoClinico::atencionesSinConsulta($mysqli, $pacienteId, $medicoId);
+        iguales(['imagenologia', true], [$otras[0]['tipo'] ?? null, $otras[0]['es_mia'] ?? null], 'ecografia sin consulta, del propio medico');
+        verdadero(stripos((string)($otras[0]['descripcion'] ?? ''), 'RENAL') !== false, 'descripcion legible');
+        iguales(false, SeguimientoClinico::atencionesSinConsulta($mysqli, $pacienteId, $medicoId + 9999)[0]['es_mia'], 'de otro medico no es mia');
+        iguales(1, count($otras), 'las ordenes con consulta no se repiten aqui');
         iguales(false, SeguimientoClinico::historial($mysqli, $pacienteId, 1, 5, $medicoId + 9999)['items'][0]['es_mia'], 'es_mia solo para el médico de la consulta');
 
         // Detalle completo bajo demanda: se entrega TODO lo guardado, incluidas claves propias de la plantilla.
@@ -385,6 +392,7 @@ prueba('seguimiento clínico (BD): busca en toda la clínica, historial ligero y
     } finally {
         $mysqli->query("DELETE FROM seguimiento_clinico_accesos WHERE paciente_id = $pacienteId");
         $mysqli->query("DELETE FROM resultados_laboratorio WHERE consulta_id IN (" . (implode(',', $ids) ?: '0') . ")");
+        $mysqli->query("DELETE FROM ordenes_imagen WHERE paciente_id = $pacienteId");
         $mysqli->query("DELETE FROM ordenes_laboratorio WHERE paciente_id = $pacienteId");
         $mysqli->query("DELETE FROM historia_clinica WHERE paciente_id = $pacienteId");
         $mysqli->query("DELETE FROM consultas WHERE paciente_id = $pacienteId");
