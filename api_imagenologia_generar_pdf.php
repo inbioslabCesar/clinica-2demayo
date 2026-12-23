@@ -902,16 +902,17 @@ $html = '
 $plantillaEnc = is_array($informe['plantilla_json'] ?? null) ? $informe['plantilla_json'] : [];
 $encabezadoPdf = img_encabezado_normalizar($plantillaEnc['encabezado_pdf'] ?? ($plantillaEnc['estructura_json']['encabezado_pdf'] ?? null));
 if ($encabezadoPdf !== null) {
-    $encHtml = img_encabezado_html(
-        $encabezadoPdf,
-        img_assets_data_uri($mysqli, (int)$encabezadoPdf['logo_izq_asset_id']),
-        img_assets_data_uri($mysqli, (int)$encabezadoPdf['logo_der_asset_id']),
-        !empty($logoUrl) ? (string)$logoUrl : '',
-        (string)$nombreClinica
-    );
-    $html = (string)preg_replace_callback(
+    // El encabezado (logos + banner) se repite en TODAS las hojas como encabezado de pagina de mPDF (no en el cuerpo).
+    $encLogoIzq = img_assets_data_uri($mysqli, (int)$encabezadoPdf['logo_izq_asset_id']);
+    $encLogoDer = img_assets_data_uri($mysqli, (int)$encabezadoPdf['logo_der_asset_id']);
+    $armarEncabezadoHoja = static function (string $tituloHoja) use ($encabezadoPdf, $encLogoIzq, $encLogoDer, $logoUrl, $nombreClinica): string {
+        $enc = $encabezadoPdf;
+        if (trim($tituloHoja) !== '') $enc['titulo'] = trim($tituloHoja);
+        return img_encabezado_html($enc, $encLogoIzq, $encLogoDer, !empty($logoUrl) ? (string)$logoUrl : '', (string)$nombreClinica);
+    };
+    $html = (string)preg_replace(
         '/<!-- ENCABEZADO -->.*?<!-- INFORMACIÓN DEL PACIENTE -->/s',
-        static fn($m) => '<!-- ENCABEZADO DORCAS -->' . $encHtml . "\n<!-- INFORMACIÓN DEL PACIENTE -->",
+        "<!-- INFORMACIÓN DEL PACIENTE -->",
         $html,
         1
     );
@@ -943,6 +944,8 @@ if (!empty($plantillaSections)) {
             // En secciones con campos v2, si el estudio no llenó nada de la sección (p. ej. un tamizaje no
             // realizado) no se imprime ni su título. Las secciones antiguas siguen igual que siempre.
             $posAntesTitulo = strlen($html);
+            // Seccion que empieza hoja nueva / lleva su propio titulo de banner (si la seccion queda vacia, esto se descarta con ella).
+            $html .= img_pdf_marcador_hoja($section);
             $tituloHtml = empty($section['sin_titulo']) ? '<div class="section-title">' . htmlspecialchars($sectionNombre) . '</div>' : '';
             $seccionTieneV2 = count(array_filter((array)($section['campos'] ?? []), fn($c) => img_campos_es_complejo_pdf((string)($c['type'] ?? '')))) > 0;
             // En secciones v2 el título se imprime junto con su primer contenido (así no queda solo al pie de
@@ -962,6 +965,8 @@ if (!empty($plantillaSections)) {
             if ($bloqueEspecial !== null) {
                 if ($bloqueEspecial !== '') {
                     $html .= $bloqueEspecial;
+                } else {
+                    $html = substr($html, 0, $posAntesTitulo); // seccion vacia: tampoco deja su salto de hoja
                 }
                 continue;
             }
@@ -1403,7 +1408,7 @@ try {
     $defaultFontConfig = (new FontVariables())->getDefaults();
     $fontData = $defaultFontConfig['fontdata'];
     
-    $mpdf = new Mpdf([
+    $opcionesMpdf = [
         'fontDir' => $fontDirs,
         'fontdata' => $fontData,
         'margin_left' => 10,
@@ -1412,13 +1417,25 @@ try {
         'margin_bottom' => 44,
         'margin_footer' => 4,
         'encoding' => 'UTF-8',
-    ]);
+    ];
+    if (isset($armarEncabezadoHoja)) {
+        // Con encabezado en cada hoja el margen superior se estira solo hasta alojar logos + banner.
+        $opcionesMpdf += ['margin_header' => 8, 'setAutoTopMargin' => 'stretch', 'autoMarginPadding' => 3];
+    }
+    $mpdf = new Mpdf($opcionesMpdf);
 
     // Footer fijo con firma/sello + datos de clinica y numeracion en todas las paginas.
     $mpdf->SetHTMLFooter($footerHtml);
     
     // Escribir HTML
-    $mpdf->WriteHTML(img_pdf_escalar_cuerpo($html, img_pdf_font_scale_factor($pdfFontScale)));
+    $htmlFinal = img_pdf_escalar_cuerpo($html, img_pdf_font_scale_factor($pdfFontScale));
+    if (isset($armarEncabezadoHoja)) {
+        [$htmlFinal, $encabezadoPrimeraHoja] = img_pdf_encabezados_por_hoja($htmlFinal, $armarEncabezadoHoja);
+        $mpdf->SetHTMLHeader($encabezadoPrimeraHoja);
+    } else {
+        $htmlFinal = (string)preg_replace('/<!--HOJA:[01]\|[A-Za-z0-9+\/=]*-->/', '', $htmlFinal);
+    }
+    $mpdf->WriteHTML($htmlFinal);
     
     // Generar nombre de archivo
     $nombreArchivo = 'informe_imagenologia_' . $informeId . '_' . date('YmdHis') . '.pdf';

@@ -637,6 +637,8 @@ function img_pdf_aplicar_disposicion(array $sections, array $vigentes): array {
         if (!$v) continue;
         if (!isset($s['columnas']) && !empty($v['columnas'])) $sections[$i]['columnas'] = (int)$v['columnas'];
         if (!isset($s['disposicion']) && !empty($v['disposicion'])) $sections[$i]['disposicion'] = (string)$v['disposicion'];
+        if (!isset($s['nueva_hoja']) && !empty($v['nueva_hoja'])) $sections[$i]['nueva_hoja'] = true;
+        if (!isset($s['encabezado_titulo']) && !empty($v['encabezado_titulo'])) $sections[$i]['encabezado_titulo'] = (string)$v['encabezado_titulo'];
         // En «texto + imagen» el tamano de la imagen tambien es parte del diseno (debe caber junto al texto).
         if (($sections[$i]['disposicion'] ?? '') === 'texto_imagen') {
             $anchos = [];
@@ -649,6 +651,42 @@ function img_pdf_aplicar_disposicion(array $sections, array $vigentes): array {
         }
     }
     return $sections;
+}
+
+/** Marcador (comentario HTML) al inicio de una seccion que empieza hoja nueva o lleva su propio titulo de banner; '' si no aplica. */
+function img_pdf_marcador_hoja(array $section): string {
+    $nueva = !empty($section['nueva_hoja']);
+    $titulo = trim((string)($section['encabezado_titulo'] ?? ''));
+    if (!$nueva && $titulo === '') return '';
+    return '<!--HOJA:' . ($nueva ? '1' : '0') . '|' . base64_encode($titulo) . '-->';
+}
+
+/**
+ * Convierte los marcadores de hoja en saltos de pagina con nombre y su encabezado propio (mPDF: @page + htmlpageheader).
+ * `$armarEncabezado(titulo)` devuelve el HTML del encabezado con ese titulo ('' = el de la plantilla).
+ * Devuelve [html, encabezado de la primera hoja]. La primera seccion con titulo propio cambia el encabezado de la hoja 1.
+ * @return array{0:string,1:string}
+ */
+function img_pdf_encabezados_por_hoja(string $html, callable $armarEncabezado): array {
+    $inicial = null;
+    $estilos = '';
+    $n = 0;
+    $html = (string)preg_replace_callback('/<!--HOJA:([01])\|([A-Za-z0-9+\/=]*)-->/', function ($m) use (&$inicial, &$estilos, &$n, $armarEncabezado) {
+        $titulo = (string)base64_decode($m[2], true);
+        if ($m[1] === '0') {
+            if ($inicial === null && $n === 0) $inicial = $armarEncabezado($titulo);
+            $n++;
+            return '';
+        }
+        $n++;
+        $nombre = 'hoja' . $n;
+        $estilos .= '@page ' . $nombre . ' { header: html_' . $nombre . '; }';
+        return '<htmlpageheader name="' . $nombre . '">' . $armarEncabezado($titulo) . '</htmlpageheader><pagebreak page-selector="' . $nombre . '" />';
+    }, $html);
+    if ($estilos !== '') {
+        $html = str_replace('</head>', '<style>' . $estilos . '</style></head>', $html);
+    }
+    return [$html, $inicial ?? $armarEncabezado('')];
 }
 
 function img_pdf_secciones_vigentes(mysqli $db, string $titulo, string $tipoExamen): array {
@@ -788,6 +826,10 @@ function img_normalize_secciones(array $sections): array {
             $colsSec = (int)($s['columnas'] ?? 0);
             if ($colsSec >= 2 && $colsSec <= 4) $secNueva['columnas'] = $colsSec;
             if ((string)($s['disposicion'] ?? '') === 'texto_imagen') $secNueva['disposicion'] = 'texto_imagen';
+            // Encabezado por hoja: la seccion puede empezar en hoja nueva y/o llevar su propio titulo en el banner.
+            if (!empty($s['nueva_hoja'])) $secNueva['nueva_hoja'] = true;
+            $tituloHoja = trim(mb_substr((string)($s['encabezado_titulo'] ?? ''), 0, 80, 'UTF-8'));
+            if ($tituloHoja !== '') $secNueva['encabezado_titulo'] = $tituloHoja;
             $clean[] = $secNueva;
         }
     }

@@ -142,6 +142,8 @@ function estructuraToBuilder(estructura) {
     sin_titulo: Boolean(s.sin_titulo),
     columnas: [2, 3, 4].includes(Number(s.columnas)) ? Number(s.columnas) : 1,
     disposicion: s.disposicion === "texto_imagen" ? "texto_imagen" : "",
+    nueva_hoja: Boolean(s.nueva_hoja),
+    encabezado_titulo: String(s.encabezado_titulo || ""),
     campos: (Array.isArray(s.campos) ? s.campos : []).map((c) => ({
       ...c,
       _id: nextId("c"),
@@ -174,6 +176,8 @@ function builderToEstructura(secciones, pdfLayoutMode = "normal", encabezado = n
       ...(s.sin_titulo ? { sin_titulo: true } : {}),
       ...([2, 3, 4].includes(Number(s.columnas)) ? { columnas: Number(s.columnas) } : {}),
       ...(s.disposicion === "texto_imagen" ? { disposicion: "texto_imagen" } : {}),
+      ...(s.nueva_hoja ? { nueva_hoja: true } : {}),
+      ...(String(s.encabezado_titulo || "").trim() ? { encabezado_titulo: String(s.encabezado_titulo).trim().slice(0, 80) } : {}),
       campos: (s.campos || []).map((c) => campoParaEstructura(c, normalizeCampoWidth)),
     })),
   };
@@ -899,6 +903,19 @@ export default function PlantillasImagenologiaPage() {
                             <input type="checkbox" checked={sec.disposicion === "texto_imagen"} onChange={(e) => updateSeccion(sec._id, { disposicion: e.target.checked ? "texto_imagen" : "" })} />
                             Texto + imagen
                           </label>
+                          <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer" title="En el PDF, esta sección empieza en una hoja nueva (útil cuando un informe junta varias ecografías)">
+                            <input type="checkbox" checked={Boolean(sec.nueva_hoja)} onChange={(e) => updateSeccion(sec._id, { nueva_hoja: e.target.checked })} />
+                            Hoja nueva
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={sec.encabezado_titulo || ""}
+                            onChange={(e) => updateSeccion(sec._id, { encabezado_titulo: e.target.value })}
+                            placeholder="Título del banner en sus hojas"
+                            title="Título que muestra el encabezado en las hojas de esta sección (vacío = el de la plantilla)"
+                            className="w-44 rounded-lg border border-slate-300 px-2 py-0.5 text-[11px]"
+                          />
                           <label className="ml-auto flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer" title="No imprimir el nombre de la sección como título en el PDF">
                             <input type="checkbox" checked={Boolean(sec.sin_titulo)} onChange={(e) => updateSeccion(sec._id, { sin_titulo: e.target.checked })} />
                             Ocultar título en PDF

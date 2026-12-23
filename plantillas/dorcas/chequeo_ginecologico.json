@@ -8,6 +8,7 @@
       {
         "id": "pelvico",
         "nombre": "PÉLVICO",
+      "encabezado_titulo": "PÉLVICO",
         "campos": [
           {
             "id": "fur",
@@ -427,6 +428,8 @@
       {
         "id": "mama",
         "nombre": "MAMA",
+      "nueva_hoja": true,
+      "encabezado_titulo": "MAMA",
         "campos": [
           {
             "id": "via_mama",

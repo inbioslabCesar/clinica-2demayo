@@ -4645,6 +4645,29 @@ prueba('contexto clinico (BD): un medico lee el informe de imagenologia emitido 
     }
 }, true);
 
+prueba('imagenologia: el encabezado se repite por hoja y cada ecografia puede empezar hoja nueva con su propio titulo', function () {
+    iguales('', img_pdf_marcador_hoja(['id' => 'a']), 'sin marca no hay marcador');
+    $m1 = img_pdf_marcador_hoja(['nueva_hoja' => true, 'encabezado_titulo' => 'MAMA']);
+    verdadero(strpos($m1, '<!--HOJA:1|') === 0, 'nueva hoja');
+    $m0 = img_pdf_marcador_hoja(['encabezado_titulo' => 'PÉLVICO']);
+    verdadero(strpos($m0, '<!--HOJA:0|') === 0, 'solo titulo');
+    $arma = fn(string $t) => '[ENC:' . $t . ']';
+    $html = '<html><head></head><body>' . $m0 . '<p>PEL</p>' . $m1 . '<p>MAM</p></body></html>';
+    [$out, $inicial] = img_pdf_encabezados_por_hoja($html, $arma);
+    iguales('[ENC:PÉLVICO]', $inicial, 'la primera seccion con titulo propio define el encabezado de la hoja 1');
+    verdadero(strpos($out, '<pagebreak page-selector="hoja2" />') !== false, 'salto con nombre');
+    verdadero(strpos($out, '<htmlpageheader name="hoja2">[ENC:MAMA]</htmlpageheader>') !== false, 'encabezado de la hoja nueva');
+    verdadero(strpos($out, '@page hoja2 { header: html_hoja2; }') !== false, 'regla @page');
+    verdadero(strpos($out, '<!--HOJA') === false, 'no quedan marcadores');
+    [, $ini2] = img_pdf_encabezados_por_hoja('<head></head><p>x</p>', $arma);
+    iguales('[ENC:]', $ini2, 'sin marcadores: el encabezado de la plantilla');
+    // se conserva al normalizar la plantilla y se hereda en informes ya creados
+    $norm = img_normalize_secciones([['id' => 's', 'nombre' => 'S', 'nueva_hoja' => true, 'encabezado_titulo' => '  MAMA ', 'campos' => [['id' => 'c', 'type' => 'text', 'label' => 'C']]]]);
+    iguales([true, 'MAMA'], [$norm[0]['nueva_hoja'] ?? null, $norm[0]['encabezado_titulo'] ?? null]);
+    $her = img_pdf_aplicar_disposicion([['id' => 's', 'campos' => []]], [['id' => 's', 'nueva_hoja' => true, 'encabezado_titulo' => 'MAMA']]);
+    iguales([true, 'MAMA'], [$her[0]['nueva_hoja'] ?? null, $her[0]['encabezado_titulo'] ?? null], 'un informe ya creado toma el diseno vigente');
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));
@@ -4933,15 +4956,15 @@ prueba('ocupacional (BD): trabajadores aislados: el trabajador nuevo no crea pac
 
         // El listado y el detalle de la orden muestran la identidad propia.
         $l = ejecutarApi('api_ocupacional_trabajadores.php', 'GET', "empresa_id=$E&estado=todos&q=Rosa");
-        iguales('Rosa Prueba Diaz', $l['data'][0]['nombre_completo'] ?? '');
+        iguales(nombre_paciente_formatear('Rosa', 'Prueba Diaz', nombre_paciente_orden_config($mysqli)), $l['data'][0]['nombre_completo'] ?? '');
         $mysqli->query("INSERT INTO ocupacional_ordenes (id, codigo, empresa_id, trabajador_id, protocolo_id, tipo_evaluacion_id, fecha_orden, estado) VALUES ($O, 'PHPA-1', $E, $trabId, $P, $TIPO, CURDATE(), 'emitida')");
         $mysqli->query("INSERT INTO ocupacional_orden_detalle (orden_id, catalogo_id, examen_id, examen_codigo, examen_descripcion, monto) VALUES ($O, 1, 980021, 'X', 'Examen X', 10)");
         $d = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=detalle_orden&id=$O");
-        iguales('Rosa Prueba Diaz', $d['data']['paciente_nombre_completo'] ?? '', json_encode($d['data']['paciente_nombre_completo'] ?? $d));
+        iguales(nombre_paciente_formatear('Rosa', 'Prueba Diaz', nombre_paciente_orden_config($mysqli)), $d['data']['paciente_nombre_completo'] ?? '', json_encode($d['data']['paciente_nombre_completo'] ?? $d));
         iguales('F', $d['data']['paciente_sexo'] ?? '');
         iguales('OC' . str_pad((string)$trabId, 6, '0', STR_PAD_LEFT), $d['data']['paciente_historia_clinica'] ?? '');
         $lo = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=listar_ordenes&empresa_id=$E");
-        verdadero(in_array('Rosa Prueba Diaz', array_column($lo['data'] ?? [], 'paciente_nombre_completo'), true), 'el listado de ordenes debe traer el nombre');
+        verdadero(in_array(nombre_paciente_formatear('Rosa', 'Prueba Diaz', nombre_paciente_orden_config($mysqli)), array_column($lo['data'] ?? [], 'paciente_nombre_completo'), true), 'el listado de ordenes debe traer el nombre');
     } finally {
         if ($original === null) {
             $mysqli->query("DELETE FROM ocupacional_configuracion WHERE clave = 'trabajadores_aislados'");
