@@ -146,6 +146,8 @@ function img_campos_config_tipo(array $c, string $tipo): array {
         $extra['col_descripcion'] = img_campos_texto_corto($c['col_descripcion'] ?? 'DESCRIPCIÓN', 60) ?: 'DESCRIPCIÓN';
         // Columnas adicionales de texto libre (p. ej. «Anormal» y «No visible» junto a «Normal»).
         $extra['cols_extra'] = array_slice(img_campos_lista_opciones($c['cols_extra'] ?? [], 3), 0, 3);
+        // «pares» = 2: la tabla muestra dos parejas «Caracteristica | Resultado» por renglon (ordenada y compacta).
+        if ((int)($c['pares'] ?? 1) === 2 && empty($extra['cols_extra'])) $extra['pares'] = 2;
         $filas = [];
         $usados = [];
         foreach ((array)($c['filas'] ?? []) as $f) {
@@ -452,6 +454,28 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
         $vals = img_campos_json($raw, []);
         if (!is_array($vals)) $vals = [];
         $extras = array_values((array)($campo['cols_extra'] ?? []));
+        if ((int)($campo['pares'] ?? 1) === 2 && !$extras) {
+            $items = [];
+            foreach ((array)($campo['filas'] ?? []) as $f) {
+                $fila = (array)($vals[$f['id']] ?? []);
+                $txt = trim((string)$f['template']) === '' ? '' : nl2br(img_campos_frase_de((string)$f['template'], (array)$f['slots'], $fila, true, true));
+                $items[] = [img_campos_esc($f['label']), $txt];
+            }
+            if (!$items) return '';
+            $thp = 'background:#002060;color:#ffffff;border:1px solid #002060;padding:3px 5px;font-size:9px;text-align:center;';
+            $c1 = img_campos_esc($campo['col_estructura'] ?? 'CARACTERÍSTICA');
+            $c2 = img_campos_esc($campo['col_descripcion'] ?? 'RESULTADO');
+            $cab = '<tr><th style="' . $thp . 'width:30%;">' . $c1 . '</th><th style="' . $thp . 'width:20%;">' . $c2 . '</th><th style="' . $thp . 'width:30%;">' . $c1 . '</th><th style="' . $thp . 'width:20%;">' . $c2 . '</th></tr>';
+            $filasPares = '';
+            for ($i = 0; $i < count($items); $i += 2) {
+                $a = $items[$i];
+                $b = $items[$i + 1] ?? ['', ''];
+                $tdl = IMG_CAMPOS_TD . 'background:#eef3f9;color:#1f2937;';
+                $filasPares .= '<tr style="page-break-inside:avoid;"><td style="' . $tdl . '">' . $a[0] . '</td><td style="' . IMG_CAMPOS_TD . '">' . $a[1] . '</td>'
+                    . '<td style="' . ($b[0] !== '' ? $tdl : IMG_CAMPOS_TD) . '">' . $b[0] . '</td><td style="' . IMG_CAMPOS_TD . '">' . $b[1] . '</td></tr>';
+            }
+            return '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;"><thead>' . $cab . '</thead><tbody>' . $filasPares . '</tbody></table>';
+        }
         $rows = '';
         foreach ((array)($campo['filas'] ?? []) as $f) {
             $fila = (array)($vals[$f['id']] ?? []);
@@ -651,6 +675,16 @@ function img_pdf_aplicar_disposicion(array $sections, array $vigentes): array {
         }
     }
     return $sections;
+}
+
+/** Titulo de seccion del PDF. Con el encabezado estilo Dorcas: barra de acento + fondo claro + texto azul marino grande. */
+function img_pdf_titulo_seccion_html(string $nombre, bool $estiloDorcas): string {
+    $n = htmlspecialchars($nombre);
+    if (!$estiloDorcas) return '<div class="section-title">' . $n . '</div>';
+    return '<table style="width:100%;border-collapse:collapse;margin:14px 0 6px 0;"><tr>'
+        . '<td style="width:1.4mm;background-color:#126C95;">&nbsp;</td>'
+        . '<td style="background-color:#eef3f9;padding:2mm 3mm;font-size:15px;font-weight:bold;color:#002060;">' . $n . '</td>'
+        . '</tr></table>';
 }
 
 /** Marcador (comentario HTML) al inicio de una seccion que empieza hoja nueva o lleva su propio titulo de banner; '' si no aplica. */

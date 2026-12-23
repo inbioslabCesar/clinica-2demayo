@@ -135,6 +135,34 @@ function Ficha({ campo, valor, onChange }) {
     const sig = { ...vals, [filaId]: { ...(vals[filaId] || {}), [slotId]: v } };
     onChange(Object.values(sig).some((f) => Object.values(f || {}).some((x) => String(x ?? '').trim() !== '')) ? JSON.stringify(sig) : '');
   };
+  if (Number(campo.pares) === 2 && !(campo.cols_extra || []).length) {
+    const filas = campo.filas || [];
+    const pares = [];
+    for (let i = 0; i < filas.length; i += 2) pares.push([filas[i], filas[i + 1] || null]);
+    const celdas = (f) => (f ? [
+      <td key={`l-${f.id}`} className="border border-slate-300 px-2 py-1 bg-[#eef3f9] align-middle text-slate-800">{f.label}</td>,
+      <td key={`v-${f.id}`} className="border border-slate-300 px-2 py-0.5">
+        {f.template ? <FraseEditable template={f.template} slots={f.slots} vals={vals[f.id] || {}} onPoner={(slotId, v) => poner(f.id, slotId, v)} /> : null}
+      </td>,
+    ] : [<td key="l0" className="border border-slate-300" />, <td key="v0" className="border border-slate-300" />]);
+    return (
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm border-collapse">
+          <thead>
+            <tr className="bg-[#002060] text-white">
+              {[0, 1].flatMap((k) => [
+                <th key={`a${k}`} className="border border-[#002060] px-2 py-1 text-center font-medium w-[30%]">{campo.col_estructura ?? 'CARACTERÍSTICA'}</th>,
+                <th key={`b${k}`} className="border border-[#002060] px-2 py-1 text-center font-medium w-[20%]">{campo.col_descripcion || 'RESULTADO'}</th>,
+              ])}
+            </tr>
+          </thead>
+          <tbody>
+            {pares.map(([a, b], i) => <tr key={i}>{[...celdas(a), ...celdas(b)]}</tr>)}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm border-collapse">

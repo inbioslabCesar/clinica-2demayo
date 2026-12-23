@@ -490,6 +490,7 @@ export function campoParaEstructura(c, normalizarAncho = (w) => w) {
     out.col_estructura = String(c.col_estructura ?? 'ESTRUCTURA');
     out.col_descripcion = String(c.col_descripcion || 'DESCRIPCIÓN');
     out.cols_extra = (Array.isArray(c.cols_extra) ? c.cols_extra : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 3);
+    if (Number(c.pares) === 2 && out.cols_extra.length === 0) out.pares = 2;
     out.filas = (Array.isArray(c.filas) ? c.filas : []).map((f) => ({
       id: f.id, label: f.label, nivel: f.nivel >= 1 ? 1 : 0, template: String(f.template || ''),
       slots: sincronizarSlots(String(f.template || ''), f.slots),

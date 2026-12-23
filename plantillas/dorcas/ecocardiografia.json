@@ -60,146 +60,207 @@
       {
         "id": "caracteristicas",
         "nombre": "Carácterísticas Matenas y del Embarazo",
-        "columnas": 3,
         "campos": [
           {
-            "id": "linea_peso",
+            "id": "tabla_caracteristicas",
             "label": "",
-            "type": "sentence",
+            "type": "ficha",
             "width": "full",
-            "template": "Peso – kg : {{peso}}     Talla - cm: {{talla}}     Partos nates de 34 semanas: {{partos34}}",
-            "slots": [
+            "col_estructura": "CARACTERÍSTICA",
+            "col_descripcion": "RESULTADO",
+            "pares": 2,
+            "filas": [
               {
                 "id": "peso",
-                "label": "peso",
-                "type": "number"
+                "label": "Peso – kg",
+                "nivel": 0,
+                "template": "{{peso}}",
+                "slots": [
+                  {
+                    "id": "peso",
+                    "label": "peso",
+                    "type": "number"
+                  }
+                ]
               },
               {
                 "id": "talla",
-                "label": "talla",
-                "type": "number"
+                "label": "Talla - cm",
+                "nivel": 0,
+                "template": "{{talla}}",
+                "slots": [
+                  {
+                    "id": "talla",
+                    "label": "talla",
+                    "type": "number"
+                  }
+                ]
               },
               {
-                "id": "partos34",
-                "label": "partos34",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
-                ]
-              }
-            ]
-          },
-          {
-            "id": "linea_pa",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "Presión arterial Brazo derecho : {{pad}} mmHg     Presión arterial Brazo izquierdo : {{pai}} mmHg",
-            "slots": [
-              {
                 "id": "pad",
-                "label": "pad",
-                "type": "text"
+                "label": "Presión arterial Brazo derecho",
+                "nivel": 0,
+                "template": "{{pad}} mmHg",
+                "slots": [
+                  {
+                    "id": "pad",
+                    "label": "pad",
+                    "type": "text"
+                  }
+                ]
               },
               {
                 "id": "pai",
-                "label": "pai",
-                "type": "text"
-              }
-            ]
-          },
-          {
-            "id": "linea_sustancias",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "Drogas: {{drogas}}     Alcohol: {{alcohol}}     Antecedente TORCH: {{torch}}",
-            "slots": [
+                "label": "Presión arterial Brazo izquierdo",
+                "nivel": 0,
+                "template": "{{pai}} mmHg",
+                "slots": [
+                  {
+                    "id": "pai",
+                    "label": "pai",
+                    "type": "text"
+                  }
+                ]
+              },
+              {
+                "id": "partos34",
+                "label": "Partos antes de 34 semanas",
+                "nivel": 0,
+                "template": "{{partos34}}",
+                "slots": [
+                  {
+                    "id": "partos34",
+                    "label": "partos34",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
+                ]
+              },
               {
                 "id": "drogas",
-                "label": "drogas",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
+                "label": "Drogas",
+                "nivel": 0,
+                "template": "{{drogas}}",
+                "slots": [
+                  {
+                    "id": "drogas",
+                    "label": "drogas",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
                 ]
               },
               {
                 "id": "alcohol",
-                "label": "alcohol",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
+                "label": "Alcohol",
+                "nivel": 0,
+                "template": "{{alcohol}}",
+                "slots": [
+                  {
+                    "id": "alcohol",
+                    "label": "alcohol",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
                 ]
               },
               {
                 "id": "torch",
-                "label": "torch",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
+                "label": "Antecedente TORCH",
+                "nivel": 0,
+                "template": "{{torch}}",
+                "slots": [
+                  {
+                    "id": "torch",
+                    "label": "torch",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
                 ]
-              }
-            ]
-          },
-          {
-            "id": "linea_antecedentes",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "Antecedente de cardiopatías: {{cardiopatias}}     Embarazo anterior con malformación: {{malformacion}}",
-            "slots": [
+              },
               {
                 "id": "cardiopatias",
-                "label": "cardiopatias",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
+                "label": "Antecedente de cardiopatías",
+                "nivel": 0,
+                "template": "{{cardiopatias}}",
+                "slots": [
+                  {
+                    "id": "cardiopatias",
+                    "label": "cardiopatias",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
                 ]
               },
               {
                 "id": "malformacion",
-                "label": "malformacion",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
+                "label": "Embarazo anterior con malformación",
+                "nivel": 0,
+                "template": "{{malformacion}}",
+                "slots": [
+                  {
+                    "id": "malformacion",
+                    "label": "malformacion",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
                 ]
-              }
-            ]
-          },
-          {
-            "id": "linea_preeclamsia",
-            "label": "",
-            "type": "sentence",
-            "width": "full",
-            "template": "Antecedente de preeclamsia: {{preeclamsia}}     Patología en embarazo actual: {{patologia}}",
-            "slots": [
+              },
               {
                 "id": "preeclamsia",
-                "label": "preeclamsia",
-                "type": "select",
-                "valor_base": "no",
-                "options": [
-                  "no",
-                  "sí"
+                "label": "Antecedente de preeclamsia",
+                "nivel": 0,
+                "template": "{{preeclamsia}}",
+                "slots": [
+                  {
+                    "id": "preeclamsia",
+                    "label": "preeclamsia",
+                    "type": "select",
+                    "valor_base": "no",
+                    "options": [
+                      "no",
+                      "sí"
+                    ]
+                  }
                 ]
               },
               {
                 "id": "patologia",
-                "label": "patologia",
-                "type": "text",
-                "valor_base": "espontánea"
+                "label": "Patología en embarazo actual",
+                "nivel": 0,
+                "template": "{{patologia}}",
+                "slots": [
+                  {
+                    "id": "patologia",
+                    "label": "patologia",
+                    "type": "text",
+                    "valor_base": "espontánea"
+                  }
+                ]
               }
             ]
           }

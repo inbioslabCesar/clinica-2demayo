@@ -946,7 +946,7 @@ if (!empty($plantillaSections)) {
             $posAntesTitulo = strlen($html);
             // Seccion que empieza hoja nueva / lleva su propio titulo de banner (si la seccion queda vacia, esto se descarta con ella).
             $html .= img_pdf_marcador_hoja($section);
-            $tituloHtml = empty($section['sin_titulo']) ? '<div class="section-title">' . htmlspecialchars($sectionNombre) . '</div>' : '';
+            $tituloHtml = empty($section['sin_titulo']) ? img_pdf_titulo_seccion_html($sectionNombre, $encabezadoPdf !== null) : '';
             $seccionTieneV2 = count(array_filter((array)($section['campos'] ?? []), fn($c) => img_campos_es_complejo_pdf((string)($c['type'] ?? '')))) > 0;
             // En secciones v2 el título se imprime junto con su primer contenido (así no queda solo al pie de
             // una página, separado de su tabla). En las antiguas va primero, como siempre.

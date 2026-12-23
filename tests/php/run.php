@@ -4668,6 +4668,25 @@ prueba('imagenologia: el encabezado se repite por hoja y cada ecografia puede em
     iguales([true, 'MAMA'], [$her[0]['nueva_hoja'] ?? null, $her[0]['encabezado_titulo'] ?? null], 'un informe ya creado toma el diseno vigente');
 });
 
+prueba('imagenologia: titulo de seccion estilo Dorcas y ficha en dos parejas por renglon', function () {
+    $t = img_pdf_titulo_seccion_html('Impresión', true);
+    verdadero(strpos($t, '#002060') !== false && strpos($t, '#126C95') !== false && strpos($t, 'font-size:15px') !== false, 'azul marino, barra de acento y 15px');
+    iguales('<div class="section-title">X &amp; Y</div>', img_pdf_titulo_seccion_html('X & Y', false), 'sin encabezado Dorcas queda como siempre');
+    $campo = img_campos_config_tipo(['type' => 'ficha', 'pares' => 2, 'filas' => [
+        ['id' => 'a', 'label' => 'Peso', 'template' => '{{a}}', 'slots' => [['id' => 'a', 'type' => 'text']]],
+        ['id' => 'b', 'label' => 'Talla', 'template' => '{{b}}', 'slots' => [['id' => 'b', 'type' => 'text']]],
+        ['id' => 'c', 'label' => 'Fuma', 'template' => '{{c}}', 'slots' => [['id' => 'c', 'type' => 'text']]],
+    ]], 'ficha');
+    iguales(2, $campo['pares'] ?? null, 'la configuracion conserva pares');
+    $campo += ['type' => 'ficha', 'label' => ''];
+    $html = img_campos_html($campo, json_encode(['a' => ['a' => '80'], 'b' => ['b' => '1.7'], 'c' => ['c' => 'no']]), null);
+    iguales(2, substr_count($html, '<tr style="page-break-inside:avoid;">'), '3 items = 2 renglones de parejas');
+    iguales(4, substr_count($html, '<th '), '4 encabezados: Caracteristica | Resultado x 2');
+    verdadero(strpos($html, '80') !== false && strpos($html, '1.7') !== false, 'valores en su celda');
+    $sinPares = img_campos_config_tipo(['type' => 'ficha', 'pares' => 2, 'cols_extra' => ['Anormal'], 'filas' => []], 'ficha');
+    verdadero(!isset($sinPares['pares']), 'con columnas adicionales no aplica');
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));

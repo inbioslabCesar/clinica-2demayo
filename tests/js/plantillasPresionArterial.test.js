@@ -11,10 +11,13 @@ test("los campos de presión arterial de las plantillas Dorcas aceptan texto (12
     const j = JSON.parse(fs.readFileSync(path.join(dir, archivo), "utf8"));
     for (const sec of j.estructura_json.sections) {
       for (const campo of sec.campos || []) {
-        if (campo.type !== "sentence" || !/presi[oó]n arterial/i.test(campo.template || "")) continue;
-        for (const slot of campo.slots || []) {
-          revisados += 1;
-          assert.equal(slot.type, "text", `${archivo}: el hueco ${slot.id} debe ser texto para poder escribir 120/80`);
+        // Frases con huecos o filas de la tabla «Característica | Resultado»
+        const bloques = campo.type === "ficha" ? (campo.filas || []).filter((x) => /presi[oó]n arterial/i.test(x.label || "")) : (campo.type === "sentence" && /presi[oó]n arterial/i.test(campo.template || "") ? [campo] : []);
+        for (const b of bloques) {
+          for (const slot of b.slots || []) {
+            revisados += 1;
+            assert.equal(slot.type, "text", `${archivo}: el hueco ${slot.id} debe ser texto para poder escribir 120/80`);
+          }
         }
       }
     }
