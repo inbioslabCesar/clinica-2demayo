@@ -277,33 +277,59 @@
         "nombre": "Ultrasonido",
         "campos": [
           {
-            "id": "linea_ultrasonido",
+            "id": "tabla_ultrasonido",
             "label": "",
-            "type": "sentence",
+            "type": "ficha",
             "width": "full",
-            "template": "Visualización: {{vis}}     FCF: {{fcf}} lpm     SPP: {{spp}}",
-            "slots": [
+            "col_estructura": "PARÁMETRO",
+            "col_descripcion": "RESULTADO",
+            "pares": 2,
+            "filas": [
               {
-                "id": "vis",
-                "label": "vis",
-                "type": "select",
-                "valor_base": "Limitada",
-                "options": [
-                  "Adecuada",
-                  "Limitada"
+                "id": "visualizacion",
+                "label": "Visualización",
+                "nivel": 0,
+                "template": "{{vis}}",
+                "slots": [
+                  {
+                    "id": "vis",
+                    "label": "vis",
+                    "type": "select",
+                    "valor_base": "Limitada",
+                    "options": [
+                      "Adecuada",
+                      "Limitada"
+                    ]
+                  }
                 ]
               },
               {
                 "id": "fcf",
-                "label": "fcf",
-                "type": "number",
-                "valor_base": "140"
+                "label": "Frecuencia cardiaca fetal (FCF)",
+                "nivel": 0,
+                "template": "{{fcf}} lpm",
+                "slots": [
+                  {
+                    "id": "fcf",
+                    "label": "fcf",
+                    "type": "number",
+                    "valor_base": "140"
+                  }
+                ]
               },
               {
                 "id": "spp",
-                "label": "spp",
-                "type": "text",
-                "valor_base": "Longitudinal cefálico izquierdo"
+                "label": "SPP",
+                "nivel": 0,
+                "template": "{{spp}}",
+                "slots": [
+                  {
+                    "id": "spp",
+                    "label": "spp",
+                    "type": "text",
+                    "valor_base": "Longitudinal cefálico izquierdo"
+                  }
+                ]
               }
             ]
           },
@@ -571,21 +597,23 @@
               {
                 "id": "columna",
                 "label": "Columna"
+              },
+              {
+                "id": "genitales",
+                "label": "Genitales",
+                "grupo": true
+              },
+              {
+                "id": "sexo_fetal",
+                "label": "Sexo fetal",
+                "opciones": [
+                  "FEMENINO",
+                  "MASCULINO"
+                ]
               }
             ],
             "default": "",
             "comentario": true
-          },
-          {
-            "id": "sexo_fetal",
-            "label": "Sexo fetal",
-            "type": "select",
-            "width": "half",
-            "valor_base": "",
-            "options": [
-              "FEMENINO",
-              "MASCULINO"
-            ]
           }
         ],
         "sin_titulo": true

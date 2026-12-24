@@ -472,7 +472,7 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
             $thp = 'background:#002060;color:#ffffff;border:1px solid #002060;padding:3px 5px;font-size:9px;text-align:center;';
             $c1 = img_campos_esc($campo['col_estructura'] ?? 'CARACTERÍSTICA');
             $c2 = img_campos_esc($campo['col_descripcion'] ?? 'RESULTADO');
-            $cab = '<tr><th style="' . $thp . 'width:30%;">' . $c1 . '</th><th style="' . $thp . 'width:20%;">' . $c2 . '</th><th style="' . $thp . 'width:30%;">' . $c1 . '</th><th style="' . $thp . 'width:20%;">' . $c2 . '</th></tr>';
+            $cab = '<tr style="page-break-after:avoid;"><th style="' . $thp . 'width:30%;">' . $c1 . '</th><th style="' . $thp . 'width:20%;">' . $c2 . '</th><th style="' . $thp . 'width:30%;">' . $c1 . '</th><th style="' . $thp . 'width:20%;">' . $c2 . '</th></tr>';
             $filasPares = '';
             for ($i = 0; $i < count($items); $i += 2) {
                 $a = $items[$i];
@@ -502,7 +502,7 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
         $cab = '<th style="' . $th . '">' . img_campos_esc($campo['col_estructura'] ?? 'ESTRUCTURA') . '</th><th style="' . $th . '">'
             . img_campos_esc($campo['col_descripcion'] ?? 'DESCRIPCIÓN') . '</th>';
         foreach ($extras as $e) $cab .= '<th style="' . $th . '">' . img_campos_esc($e) . '</th>';
-        return '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;"><thead><tr>' . $cab . '</tr></thead><tbody>' . $rows . '</tbody></table>';
+        return '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;"><thead><tr style="page-break-after:avoid;">' . $cab . '</tr></thead><tbody>' . $rows . '</tbody></table>';
     }
     if ($tipo === 'checklist') {
         $vals = img_campos_json($raw, []);
@@ -526,7 +526,8 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
                     if (trim((string)($e2['v'] ?? '')) !== '' || trim((string)($e2['c'] ?? '')) !== '') { $sigue = true; break; }
                 }
                 if ($sigue) {
-                    $filas .= '<tr style="page-break-inside:avoid;"><td colspan="' . $anchoCols . '" style="' . IMG_CAMPOS_TD . 'background:#f3f6fb;color:#1d3d7a;">' . img_campos_esc($it['label']) . '</td></tr>';
+                    // page-break-after:avoid: el encabezado de grupo no queda solo al pie de una hoja (viaja con su primera fila).
+                    $filas .= '<tr style="page-break-inside:avoid;page-break-after:avoid;"><td colspan="' . $anchoCols . '" style="' . IMG_CAMPOS_TD . 'background:#f3f6fb;color:#1d3d7a;">' . img_campos_esc($it['label']) . '</td></tr>';
                 }
                 continue;
             }
@@ -549,7 +550,7 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
         }
         if (!$hayItem) return '';
         $thc = 'background:#0b2a63;color:#ffffff;border:1px solid #0b2a63;padding:3px 5px;font-size:9px;text-align:center;';
-        $th = '<tr><th style="' . $thc . '">&nbsp;</th>';
+        $th = '<tr style="page-break-after:avoid;"><th style="' . $thc . '">&nbsp;</th>';
         foreach ($opts as $o) $th .= '<th style="' . $thc . '">' . img_campos_esc($o) . '</th>';
         if ($conComentario) $th .= '<th style="' . $thc . '">Comentario</th>';
         $th .= '</tr>';
@@ -575,7 +576,7 @@ function img_campos_html(array $campo, $raw, ?mysqli $db = null): string {
         }
         if ($filas === '') return '';
         $thc = 'background:#0b2a63;color:#ffffff;border:1px solid #0b2a63;padding:3px 5px;font-size:9px;text-align:center;';
-        $th = '<tr>' . ($sinRotulo ? '' : '<th style="' . $thc . '">' . img_campos_esc($campo['row_header'] ?? '') . '</th>');
+        $th = '<tr style="page-break-after:avoid;">' . ($sinRotulo ? '' : '<th style="' . $thc . '">' . img_campos_esc($campo['row_header'] ?? '') . '</th>');
         foreach ($cols as $c) $th .= '<th style="' . $thc . '">' . img_campos_esc($c['label']) . '</th>';
         $th .= '</tr>';
         return '<table style="width:100%;border-collapse:collapse;margin:2px 0 6px 0;"><thead>' . $th . '</thead><tbody>' . $filas . '</tbody></table>';

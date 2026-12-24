@@ -4709,6 +4709,17 @@ prueba('imagenologia: fila de checklist con opciones propias (Sexo fetal) y titu
     iguales('<t/><div>' . str_repeat('palabra ', 200) . '</div>', $largo, 'texto largo: fluye y puede cortarse');
 });
 
+prueba('imagenologia: encabezados de tabla y de grupo no quedan solos al pie de una hoja', function () {
+    $ck = img_campos_config_tipo(['type' => 'checklist', 'options' => ['Normal', 'Anormal'], 'items' => [
+        ['id' => 'g', 'label' => 'Cabeza', 'grupo' => true], ['id' => 'a', 'label' => 'Forma'],
+    ]], 'checklist') + ['type' => 'checklist', 'label' => ''];
+    $html = img_campos_html($ck, json_encode(['a' => ['v' => 'Normal', 'c' => '']]), null);
+    verdadero(strpos($html, '<tr style="page-break-inside:avoid;page-break-after:avoid;"><td colspan="3"') !== false, 'la fila de grupo viaja con la siguiente');
+    verdadero(strpos($html, '<thead><tr style="page-break-after:avoid;">') !== false, 'la cabecera viaja con la primera fila');
+    $tb = img_campos_config_tipo(['type' => 'table', 'columns' => [['id' => 'm', 'label' => 'Medida', 'type' => 'text']], 'rows' => [['id' => 'r', 'label' => 'R']]], 'table') + ['type' => 'table', 'label' => ''];
+    verdadero(strpos(img_campos_html($tb, json_encode(['r' => ['m' => '1']]), null), '<tr style="page-break-after:avoid;">') !== false, 'tabla simple: cabecera con la primera fila');
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));

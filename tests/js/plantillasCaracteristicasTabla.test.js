@@ -48,7 +48,7 @@ test("Morfológica: «Ultrasonido» como título, «Sexo fetal» dentro de la ta
   assert.equal(items[g + 1].id, "sexo_fetal", "«Sexo fetal» va bajo «Genitales», dentro de la misma tabla");
   assert.deepEqual(items[g + 1].opciones, ["FEMENINO", "MASCULINO", "SORPRESA"]);
   assert.equal(items[g + 1].default, "SORPRESA");
-  assert.equal(sec("disfuncion_placentaria").campos[0].siempre, true, "se imprime aunque no se llene (___)");
+  assert.equal(sec("disfuncion_placentaria").campos[0].type, "ficha", "las IP uterinas son una tabla, que se imprime siempre (___)");
 });
 
 test("el título «Ultrasonido» de las plantillas Dorcas no se repite dentro de la primera frase", () => {
@@ -83,4 +83,43 @@ test("Genética: «Ultrasonido» es una tabla Parámetro | Resultado de dos pare
   for (const id of ["vis", "fcf", "lcn", "sem", "dias", "tn", "hn", "ipdv", "dt", "pl", "liq", "a", "b", "c"]) assert.ok(slots.includes(id), `falta el dato ${id}`);
   assert.equal(new Set(t.filas.map((f) => f.id)).size, t.filas.length, "ids de fila únicos");
   for (const f of t.filas) for (const s of f.slots) assert.ok(f.template.includes(`{{${s.id}}}`), `la fila ${f.id} usa ${s.id}`);
+});
+
+test("«Ultrasonido» (Visualización, FCF, SPP) es una tabla Parámetro | Resultado en las plantillas Dorcas, y las IP uterinas de Morfológica también", () => {
+  for (const f of ["doppler", "ecocardiografia", "morfologica", "neurosonografia", "obstetrica", "menor_11_semanas"]) {
+    const j = JSON.parse(fs.readFileSync(`plantillas/dorcas/${f}.json`, "utf8"));
+    const u = j.estructura_json.sections.find((s) => s.id === "ultrasonido");
+    const t = u.campos.find((c) => c.id === "tabla_ultrasonido");
+    assert.ok(t, `${f}: falta la tabla`);
+    assert.equal(t.type, "ficha");
+    assert.equal(t.pares, 2);
+    assert.ok(!u.campos.some((c) => c.id === "linea_ultrasonido"), `${f}: ya no queda la línea suelta`);
+    const slots = t.filas.flatMap((x) => x.slots.map((s) => s.id));
+    const esperados = f === "menor_11_semanas" ? ["vis", "fcf"] : f === "obstetrica" ? ["vis", "fcf", "spp", "sexo"] : ["vis", "fcf", "spp"];
+    assert.deepEqual(slots, esperados, `${f}: datos de la tabla`);
+  }
+  const m = JSON.parse(fs.readFileSync("plantillas/dorcas/morfologica.json", "utf8"));
+  const ip = m.estructura_json.sections.find((s) => s.id === "disfuncion_placentaria").campos[0];
+  assert.equal(ip.type, "ficha");
+  assert.deepEqual(ip.filas.flatMap((x) => x.slots.map((s) => s.id)), ["ipd", "ipi", "ipp"]);
+  // el narrativo del útero de «Menor de 11 semanas» sigue como texto
+  const mn = JSON.parse(fs.readFileSync("plantillas/dorcas/menor_11_semanas.json", "utf8"));
+  assert.equal(mn.estructura_json.sections.find((s) => s.id === "ultrasonido").campos.find((c) => c.id === "linea_utero").type, "sentence");
+});
+
+test("Doppler: «Sexo fetal» va bajo «Genitales» en la tabla de anatomía; Obstétrica: «Sexo fetal» es una fila de la tabla Ultrasonido", () => {
+  const d = JSON.parse(fs.readFileSync("plantillas/dorcas/doppler.json", "utf8"));
+  const anat = d.estructura_json.sections.find((s) => s.id === "anatomia");
+  assert.equal(anat.campos.some((c) => c.id === "sexo_fetal"), false);
+  const items = anat.campos.find((c) => c.type === "checklist").items;
+  const g = items.findIndex((i) => i.id === "genitales");
+  assert.ok(g >= 0 && items[g].grupo, "grupo Genitales");
+  assert.equal(items[g + 1].id, "sexo_fetal");
+  assert.deepEqual(items[g + 1].opciones, ["FEMENINO", "MASCULINO"]);
+  const o = JSON.parse(fs.readFileSync("plantillas/dorcas/obstetrica.json", "utf8"));
+  const u = o.estructura_json.sections.find((s) => s.id === "ultrasonido");
+  assert.equal(u.campos.some((c) => c.id === "sexo_fetal"), false, "ya no es un campo suelto");
+  const fila = u.campos.find((c) => c.id === "tabla_ultrasonido").filas.find((f) => f.id === "sexo_fetal");
+  assert.ok(fila, "fila Sexo fetal");
+  assert.deepEqual(fila.slots[0].options, ["FEMENINO", "MASCULINO"]);
 });
