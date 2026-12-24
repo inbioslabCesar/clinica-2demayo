@@ -48,7 +48,7 @@ test("Morfológica: «Ultrasonido» como título, «Sexo fetal» dentro de la ta
   assert.equal(items[g + 1].id, "sexo_fetal", "«Sexo fetal» va bajo «Genitales», dentro de la misma tabla");
   assert.deepEqual(items[g + 1].opciones, ["FEMENINO", "MASCULINO", "SORPRESA"]);
   assert.equal(items[g + 1].default, "SORPRESA");
-  assert.equal(sec("disfuncion_placentaria").campos[0].siempre, true, "se imprime aunque no se llene (___)");
+  assert.equal(sec("disfuncion_placentaria").campos[0].type, "ficha", "las IP uterinas son una tabla, que se imprime siempre (___)");
 });
 
 test("el título «Ultrasonido» de las plantillas Dorcas no se repite dentro de la primera frase", () => {
