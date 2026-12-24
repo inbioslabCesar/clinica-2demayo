@@ -4720,6 +4720,43 @@ prueba('imagenologia: encabezados de tabla y de grupo no quedan solos al pie de 
     verdadero(strpos(img_campos_html($tb, json_encode(['r' => ['m' => '1']]), null), '<tr style="page-break-after:avoid;">') !== false, 'tabla simple: cabecera con la primera fila');
 });
 
+prueba('ocupacional (BD): previsualizar los examenes de una orden funciona con trabajadores enlazados a un paciente y con identidad propia', function () {
+    global $mysqli;
+    $col = $mysqli->query("SHOW COLUMNS FROM pacientes_ocupacionales LIKE 'nombres'");
+    if (!$col || $col->num_rows === 0) {
+        return; // migracion sql/2026-12-24 no aplicada en esta base
+    }
+    $E = 980051; $TIPO = 980051; $P = 980051; $TL = 980051; $TP = 980052;
+    $limpiar = function () use ($mysqli, $E, $TIPO, $P) {
+        $mysqli->query("DELETE FROM pacientes_ocupacionales WHERE empresa_id = $E");
+        $mysqli->query("DELETE FROM ocupacional_protocolos_empresa WHERE id = $P");
+        $mysqli->query("DELETE FROM ocupacional_tipos_evaluacion WHERE id = $TIPO");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE id = $E");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = '97300051'");
+    };
+    $limpiar();
+    try {
+        $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('MELANIO', 'CABRERA SANCHEZ', 'HCPREV1', '97300051', 'M')");
+        $pid = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc) VALUES ($E, 'phptest previsualizar', '20980051001')");
+        $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPP', 'phptest')");
+        $mysqli->query("INSERT INTO ocupacional_protocolos_empresa (id, empresa_id, descripcion) VALUES ($P, $E, 'phptest')");
+        // antiguo: sin identidad propia, enlazado al paciente de la clinica
+        $mysqli->query("INSERT INTO pacientes_ocupacionales (id, empresa_id, external_patient_id, documento_numero, fecha_ingreso, puesto_trabajo) VALUES ($TL, $E, $pid, '97300051', CURDATE(), 'SOLDADOR')");
+        // nuevo: identidad propia, sin paciente de la clinica
+        $mysqli->query("INSERT INTO pacientes_ocupacionales (id, empresa_id, external_patient_id, nombres, apellidos, sexo, fecha_nacimiento, documento_numero, fecha_ingreso, puesto_trabajo) VALUES ($TP, $E, NULL, 'Rosa', 'Prueba Diaz', 'F', '1990-01-01', '97300052', CURDATE(), 'x')");
+        $orden = nombre_paciente_orden_config($mysqli);
+        foreach ([[$TL, $pid, nombre_paciente_formatear('MELANIO', 'CABRERA SANCHEZ', $orden)], [$TP, 0, nombre_paciente_formatear('Rosa', 'Prueba Diaz', $orden)]] as [$tid, $esperadoId, $esperadoNombre]) {
+            $r = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=previsualizar&empresa_id=$E&trabajador_id=$tid&protocolo_id=$P&tipo_evaluacion_id=$TIPO");
+            verdadero(!empty($r['success']), "trabajador $tid: " . json_encode($r));
+            iguales($esperadoNombre, $r['data']['paciente']['nombre_completo'] ?? null, "trabajador $tid");
+            iguales($esperadoId, $r['data']['paciente']['id'] ?? null, "trabajador $tid: id del paciente enlazado (0 si es aislado)");
+        }
+    } finally {
+        $limpiar();
+    }
+}, true);
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));
