@@ -95,7 +95,8 @@ test("«Ultrasonido» (Visualización, FCF, SPP) es una tabla Parámetro | Resul
     assert.equal(t.pares, 2);
     assert.ok(!u.campos.some((c) => c.id === "linea_ultrasonido"), `${f}: ya no queda la línea suelta`);
     const slots = t.filas.flatMap((x) => x.slots.map((s) => s.id));
-    assert.deepEqual(slots, f === "menor_11_semanas" ? ["vis", "fcf"] : ["vis", "fcf", "spp"], `${f}: datos de la tabla`);
+    const esperados = f === "menor_11_semanas" ? ["vis", "fcf"] : f === "obstetrica" ? ["vis", "fcf", "spp", "sexo"] : ["vis", "fcf", "spp"];
+    assert.deepEqual(slots, esperados, `${f}: datos de la tabla`);
   }
   const m = JSON.parse(fs.readFileSync("plantillas/dorcas/morfologica.json", "utf8"));
   const ip = m.estructura_json.sections.find((s) => s.id === "disfuncion_placentaria").campos[0];
@@ -104,4 +105,21 @@ test("«Ultrasonido» (Visualización, FCF, SPP) es una tabla Parámetro | Resul
   // el narrativo del útero de «Menor de 11 semanas» sigue como texto
   const mn = JSON.parse(fs.readFileSync("plantillas/dorcas/menor_11_semanas.json", "utf8"));
   assert.equal(mn.estructura_json.sections.find((s) => s.id === "ultrasonido").campos.find((c) => c.id === "linea_utero").type, "sentence");
+});
+
+test("Doppler: «Sexo fetal» va bajo «Genitales» en la tabla de anatomía; Obstétrica: «Sexo fetal» es una fila de la tabla Ultrasonido", () => {
+  const d = JSON.parse(fs.readFileSync("plantillas/dorcas/doppler.json", "utf8"));
+  const anat = d.estructura_json.sections.find((s) => s.id === "anatomia");
+  assert.equal(anat.campos.some((c) => c.id === "sexo_fetal"), false);
+  const items = anat.campos.find((c) => c.type === "checklist").items;
+  const g = items.findIndex((i) => i.id === "genitales");
+  assert.ok(g >= 0 && items[g].grupo, "grupo Genitales");
+  assert.equal(items[g + 1].id, "sexo_fetal");
+  assert.deepEqual(items[g + 1].opciones, ["FEMENINO", "MASCULINO"]);
+  const o = JSON.parse(fs.readFileSync("plantillas/dorcas/obstetrica.json", "utf8"));
+  const u = o.estructura_json.sections.find((s) => s.id === "ultrasonido");
+  assert.equal(u.campos.some((c) => c.id === "sexo_fetal"), false, "ya no es un campo suelto");
+  const fila = u.campos.find((c) => c.id === "tabla_ultrasonido").filas.find((f) => f.id === "sexo_fetal");
+  assert.ok(fila, "fila Sexo fetal");
+  assert.deepEqual(fila.slots[0].options, ["FEMENINO", "MASCULINO"]);
 });

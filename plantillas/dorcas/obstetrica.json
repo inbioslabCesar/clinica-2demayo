@@ -183,6 +183,23 @@
                     "valor_base": "Longitudinal Cefálico Izquierdo"
                   }
                 ]
+              },
+              {
+                "id": "sexo_fetal",
+                "label": "Sexo fetal",
+                "nivel": 0,
+                "template": "{{sexo}}",
+                "slots": [
+                  {
+                    "id": "sexo",
+                    "label": "sexo",
+                    "type": "select",
+                    "options": [
+                      "FEMENINO",
+                      "MASCULINO"
+                    ]
+                  }
+                ]
               }
             ]
           },
@@ -241,17 +258,6 @@
                   "percentil": "%"
                 }
               }
-            ]
-          },
-          {
-            "id": "sexo_fetal",
-            "label": "Sexo fetal",
-            "type": "select",
-            "width": "half",
-            "valor_base": "",
-            "options": [
-              "FEMENINO",
-              "MASCULINO"
             ]
           }
         ]
