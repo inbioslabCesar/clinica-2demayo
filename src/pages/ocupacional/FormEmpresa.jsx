@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   actualizarEmpresaOcupacional,
   crearEmpresaOcupacional,
+  reactivarEmpresaOcupacional,
   listarUbigeoDepartamentos,
   listarUbigeoProvincias,
   listarUbigeoDistritos,
@@ -89,6 +90,8 @@ export default function FormEmpresa({
   const [loading, setLoading] = useState(false);
   const [serverMessage, setServerMessage] = useState("");
   const [serverError, setServerError] = useState("");
+  const [existente, setExistente] = useState(null); // empresa que ya tiene este RUC (para ofrecer reactivarla)
+  const [reactivando, setReactivando] = useState(false);
   const [departamentos, setDepartamentos] = useState([]);
   const [provincias, setProvincias] = useState([]);
   const [distritos, setDistritos] = useState([]);
@@ -269,6 +272,7 @@ export default function FormEmpresa({
     setLoading(true);
     setServerMessage("");
     setServerError("");
+    setExistente(null);
 
     try {
       const payload = {
@@ -318,6 +322,8 @@ export default function FormEmpresa({
       }
     } catch (error) {
       setServerError(error.message || `No se pudo ${isEditMode ? "actualizar" : "registrar"} la empresa.`);
+      const dup = error?.payload?.existente;
+      setExistente(dup && Number(dup.id) > 0 ? dup : null);
     } finally {
       setLoading(false);
     }
@@ -587,6 +593,31 @@ export default function FormEmpresa({
 
         {serverMessage ? <p className="md:col-span-2 xl:col-span-4 text-sm text-emerald-600">{serverMessage}</p> : null}
         {serverError ? <p className="md:col-span-2 xl:col-span-4 text-sm text-red-600">{serverError}</p> : null}
+        {existente && existente.estado !== "activo" ? (
+          <div className="md:col-span-2 xl:col-span-4">
+            <button
+              type="button"
+              disabled={reactivando}
+              onClick={async () => {
+                setReactivando(true);
+                try {
+                  await reactivarEmpresaOcupacional(existente.id);
+                  setServerError("");
+                  setServerMessage(`Empresa «${existente.razon_social}» reactivada correctamente.`);
+                  setExistente(null);
+                  if (typeof onCreated === "function") onCreated();
+                } catch (e) {
+                  setServerError(e?.message || "No se pudo reactivar la empresa.");
+                } finally {
+                  setReactivando(false);
+                }
+              }}
+              className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+            >
+              {reactivando ? "Reactivando…" : "Reactivar la empresa existente"}
+            </button>
+          </div>
+        ) : null}
 
         <div className="md:col-span-2 xl:col-span-4 flex justify-end gap-2">
           {isEditMode ? (

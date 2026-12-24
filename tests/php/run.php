@@ -4720,6 +4720,38 @@ prueba('imagenologia: encabezados de tabla y de grupo no quedan solos al pie de 
     verdadero(strpos(img_campos_html($tb, json_encode(['r' => ['m' => '1']]), null), '<tr style="page-break-after:avoid;">') !== false, 'tabla simple: cabecera con la primera fila');
 });
 
+prueba('ocupacional (BD): crear una empresa con un RUC que ya existe responde 409 claro (con la empresa existente), no un error interno', function () {
+    global $mysqli;
+    $ruc = '29999999971';
+    $mysqli->query("DELETE FROM empresas_ocupacionales WHERE ruc = '$ruc'");
+    $dato = ['ruc' => $ruc, 'razon_social' => 'EMPRESA DUPLICADA PHPTEST SAC', 'actividad' => 'Servicios', 'direccion' => 'Av. Prueba 123', 'departamento' => 'LAMBAYEQUE', 'provincia' => 'CHICLAYO', 'distrito' => 'CHICLAYO', 'contacto_1' => 'Contacto Prueba'];
+    try {
+        $r1 = ejecutarApi('api_ocupacional_empresas.php', 'POST', json_encode($dato));
+        verdadero(!empty($r1['success']), json_encode($r1));
+        $r2 = ejecutarApi('api_ocupacional_empresas.php', 'POST', json_encode($dato));
+        iguales(false, $r2['success'] ?? null, json_encode($r2));
+        iguales('empresa_duplicada', $r2['codigo'] ?? null, json_encode($r2));
+        verdadero(strpos((string)($r2['error'] ?? ''), $ruc) !== false && strpos((string)($r2['error'] ?? ''), 'EMPRESA DUPLICADA PHPTEST SAC') !== false, json_encode($r2));
+        iguales('activo', $r2['existente']['estado'] ?? null);
+        verdadero((int)($r2['existente']['id'] ?? 0) > 0, 'devuelve la empresa existente');
+        // inactiva: el mensaje ofrece reactivarla
+        $mysqli->query("UPDATE empresas_ocupacionales SET estado = 'inactivo' WHERE ruc = '$ruc'");
+        $r3 = ejecutarApi('api_ocupacional_empresas.php', 'POST', json_encode($dato));
+        verdadero(strpos((string)($r3['error'] ?? ''), 'reactivarla') !== false, json_encode($r3));
+        iguales('inactivo', $r3['existente']['estado'] ?? null);
+        // Catalogos laborales: un nombre repetido en la misma empresa tambien responde 409 claro
+        $eid = (int)($mysqli->query("SELECT id FROM empresas_ocupacionales WHERE ruc = '$ruc'")->fetch_assoc()['id'] ?? 0);
+        $cat = ['accion' => 'guardar', 'empresa_id' => $eid, 'tipo' => 'area', 'nombre' => 'Area PHPTEST'];
+        $c1 = ejecutarApi('api_ocupacional_catalogos_laborales.php', 'POST', json_encode($cat));
+        verdadero(!empty($c1['success']), json_encode($c1));
+        $c2 = ejecutarApi('api_ocupacional_catalogos_laborales.php', 'POST', json_encode($cat));
+        iguales('Ya existe ese nombre en la empresa', $c2['error'] ?? null, json_encode($c2));
+    } finally {
+        $mysqli->query("DELETE FROM ocupacional_catalogos_laborales_empresa WHERE empresa_id IN (SELECT id FROM empresas_ocupacionales WHERE ruc = '$ruc')");
+        $mysqli->query("DELETE FROM empresas_ocupacionales WHERE ruc = '$ruc'");
+    }
+}, true);
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));
