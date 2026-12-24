@@ -46,7 +46,7 @@ test("Morfológica: «Ultrasonido» como título, «Sexo fetal» dentro de la ta
   const items = anat.campos.find((c) => c.type === "checklist").items;
   const g = items.findIndex((i) => i.id === "genitales");
   assert.equal(items[g + 1].id, "sexo_fetal", "«Sexo fetal» va bajo «Genitales», dentro de la misma tabla");
-  assert.deepEqual(items[g + 1].opciones, ["FEMENINO", "MASCULINO", "SORPRESA"]);
+  assert.deepEqual(items[g + 1].opciones, ["FEMENINO", "MASCULINO", "SORPRESA", "NO VISTO"], "incluye «NO VISTO», que agregó el equipo de Dorcas");
   assert.equal(items[g + 1].default, "SORPRESA");
   assert.equal(sec("disfuncion_placentaria").campos[0].type, "ficha", "las IP uterinas son una tabla, que se imprime siempre (___)");
 });
@@ -115,11 +115,32 @@ test("Doppler: «Sexo fetal» va bajo «Genitales» en la tabla de anatomía; Ob
   const g = items.findIndex((i) => i.id === "genitales");
   assert.ok(g >= 0 && items[g].grupo, "grupo Genitales");
   assert.equal(items[g + 1].id, "sexo_fetal");
-  assert.deepEqual(items[g + 1].opciones, ["FEMENINO", "MASCULINO"]);
+  assert.deepEqual(items[g + 1].opciones, ["FEMENINO", "MASCULINO", "SORPRESA", "NO VISTO"]);
   const o = JSON.parse(fs.readFileSync("plantillas/dorcas/obstetrica.json", "utf8"));
   const u = o.estructura_json.sections.find((s) => s.id === "ultrasonido");
   assert.equal(u.campos.some((c) => c.id === "sexo_fetal"), false, "ya no es un campo suelto");
   const fila = u.campos.find((c) => c.id === "tabla_ultrasonido").filas.find((f) => f.id === "sexo_fetal");
   assert.ok(fila, "fila Sexo fetal");
-  assert.deepEqual(fila.slots[0].options, ["FEMENINO", "MASCULINO"]);
+  assert.deepEqual(fila.slots[0].options, ["FEMENINO", "MASCULINO", "SORPRESA", "NO VISTO"]);
+});
+
+test("se conservan las ediciones que el equipo de Dorcas hizo en producción (no se pierden al recargar las plantillas)", () => {
+  const cargar = (n) => JSON.parse(fs.readFileSync(`plantillas/dorcas/${n}.json`, "utf8")).estructura_json;
+  const campo = (e, sec, id) => e.sections.find((s) => s.id === sec).campos.find((c) => c.id === id);
+  for (const n of ["doppler", "genetica", "menor_11_semanas", "morfologica", "obstetrica"]) {
+    const c = campo(cargar(n), "impresion", "impresion_texto");
+    assert.equal(c.type, "textarea", `${n}: la impresión diagnóstica es un texto editable`);
+    assert.ok(/según|Según/.test(c.valor_base), `${n}: conserva el texto base`);
+  }
+  for (const n of ["chequeo_ginecologico", "transvaginal"]) {
+    const e = cargar(n);
+    const utero = campo(e, "pelvico", "estructura_pelvica").filas.find((f) => f.id === "utero");
+    assert.equal(utero.template, "{{v}}", `${n}: fila Útero como texto libre`);
+    assert.equal(utero.slots[0].type, "textarea");
+  }
+  assert.equal(cargar("chequeo_ginecologico").pdf_font_scale, "grande");
+  const fcf = campo(cargar("menor_11_semanas"), "ultrasonido", "tabla_ultrasonido").filas.find((f) => f.id === "fcf");
+  assert.equal(fcf.slots[0].type, "text");
+  assert.ok(!/lpm/.test(fcf.template));
+  assert.equal(campo(cargar("genetica"), "detalles_visualizacion", "diagrama_cortes").imprimir_sin_marcas, true);
 });

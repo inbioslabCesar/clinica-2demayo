@@ -196,7 +196,9 @@
                     "type": "select",
                     "options": [
                       "FEMENINO",
-                      "MASCULINO"
+                      "MASCULINO",
+                      "SORPRESA",
+                      "NO VISTO"
                     ]
                   }
                 ]
@@ -365,22 +367,9 @@
           {
             "id": "impresion_texto",
             "label": "",
-            "type": "sentence",
+            "type": "textarea",
             "width": "full",
-            "template": "Gestación única activa de {{sem}} semanas y {{dias}} días Según ecografía del primer trimestre",
-            "slots": [
-              {
-                "id": "sem",
-                "label": "sem",
-                "type": "number"
-              },
-              {
-                "id": "dias",
-                "label": "dias",
-                "type": "number"
-              }
-            ],
-            "siempre": true
+            "valor_base": "Gestación única activa de     semanas y     días Según ecografía del primer trimestre"
           },
           {
             "id": "impresion_resto",

@@ -161,12 +161,12 @@
                 "id": "fcf",
                 "label": "Frecuencia cardiaca fetal (FCF)",
                 "nivel": 0,
-                "template": "{{fcf}} lpm",
+                "template": "{{fcf}}",
                 "slots": [
                   {
                     "id": "fcf",
                     "label": "fcf",
-                    "type": "number"
+                    "type": "text"
                   }
                 ]
               }
@@ -292,22 +292,9 @@
           {
             "id": "impresion_texto",
             "label": "",
-            "type": "sentence",
+            "type": "textarea",
             "width": "full",
-            "template": "Gestación única activa de {{sem}} semanas y {{dias}} días Según LCN",
-            "slots": [
-              {
-                "id": "sem",
-                "label": "sem",
-                "type": "number"
-              },
-              {
-                "id": "dias",
-                "label": "dias",
-                "type": "number"
-              }
-            ],
-            "siempre": true
+            "valor_base": "Gestación única activa de  semanas y  días según LCN"
           }
         ]
       },

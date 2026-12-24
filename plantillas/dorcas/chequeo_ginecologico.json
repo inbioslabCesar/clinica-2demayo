@@ -8,7 +8,7 @@
       {
         "id": "pelvico",
         "nombre": "PÉLVICO",
-      "encabezado_titulo": "PÉLVICO",
+        "encabezado_titulo": "PÉLVICO",
         "campos": [
           {
             "id": "fur",
@@ -55,41 +55,13 @@
                 "id": "utero",
                 "label": "ÚTERO:",
                 "nivel": 0,
-                "template": "{{posicion}}, diámetro longitudinal de {{largo}} mm, anteroposterior de {{ap}} mm y transverso de {{transv}} mm.  Volumen: {{vol}} cc",
+                "template": "{{v}}",
                 "slots": [
                   {
-                    "id": "posicion",
-                    "label": "posicion",
-                    "type": "text",
-                    "valor_base": "Anteversoflexo"
-                  },
-                  {
-                    "id": "largo",
-                    "label": "largo",
-                    "type": "number"
-                  },
-                  {
-                    "id": "ap",
-                    "label": "ap",
-                    "type": "number"
-                  },
-                  {
-                    "id": "transv",
-                    "label": "transv",
-                    "type": "number"
-                  },
-                  {
-                    "id": "vol",
-                    "label": "vol",
-                    "type": "number",
-                    "computed": {
-                      "tipo": "volumen",
-                      "de": [
-                        "largo",
-                        "ap",
-                        "transv"
-                      ]
-                    }
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "Anteversoflexo, diámetro longitudinal de mm, anteroposterior de mm y transverso de mm. Volumen: cc."
                   }
                 ]
               },
@@ -103,11 +75,11 @@
                     "id": "v",
                     "label": "v",
                     "type": "select",
-                    "valor_base": "Regular",
                     "options": [
                       "Regular",
                       "Irregular"
-                    ]
+                    ],
+                    "valor_base": "Regular"
                   }
                 ]
               },
@@ -135,11 +107,11 @@
                     "id": "v",
                     "label": "v",
                     "type": "select",
-                    "valor_base": "Homogéneo",
                     "options": [
                       "Homogéneo",
                       "Heterogéneo"
-                    ]
+                    ],
+                    "valor_base": "Homogéneo"
                   }
                 ]
               },
@@ -180,11 +152,11 @@
                     "id": "v",
                     "label": "v",
                     "type": "select",
-                    "valor_base": "Homogéneo",
                     "options": [
                       "Homogéneo",
                       "Heterogéneo"
-                    ]
+                    ],
+                    "valor_base": "Homogéneo"
                   }
                 ]
               },
@@ -198,11 +170,11 @@
                     "id": "forma",
                     "label": "forma",
                     "type": "select",
-                    "valor_base": "Lineal",
                     "options": [
                       "Lineal",
                       "Trilaminar"
-                    ]
+                    ],
+                    "valor_base": "Lineal"
                   },
                   {
                     "id": "eco",
@@ -227,11 +199,11 @@
                     "id": "v",
                     "label": "v",
                     "type": "select",
-                    "valor_base": "Regular",
                     "options": [
                       "Regular",
                       "Irregular"
-                    ]
+                    ],
+                    "valor_base": "Regular"
                   }
                 ]
               },
@@ -253,41 +225,32 @@
                 "id": "anexo_derecho",
                 "label": "ANEXO DERECHO:",
                 "nivel": 0,
-                "template": "Ovario visto de {{medidas}} mm volumen de {{vol}} cc. {{caracteristicas}}",
+                "template": "{{v}}",
                 "slots": [
                   {
-                    "id": "medidas",
-                    "label": "medidas",
-                    "type": "text"
-                  },
-                  {
-                    "id": "vol",
-                    "label": "vol",
-                    "type": "number"
-                  },
-                  {
-                    "id": "caracteristicas",
-                    "label": "caracteristicas",
-                    "type": "text",
-                    "valor_base": "Características ecográficas normales."
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "Ovario visto de  mm volumen de   cc  Características ecográficas normales."
                   }
                 ]
               },
               {
-                "id": "foliculos_antrales",
+                "id": "foliculos_antrales_2",
                 "label": "Folículos antrales",
                 "nivel": 1,
-                "template": "Se contabilizan {{n}} folículos periféricos entre 2 a 9 mm.",
+                "template": "{{v}}",
                 "slots": [
                   {
-                    "id": "n",
-                    "label": "n",
-                    "type": "number"
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "Se contabilizan folículos periféricos entre 2 a 9 mm."
                   }
                 ]
               },
               {
-                "id": "patologia_anexial",
+                "id": "patologia_anexial_2",
                 "label": "Patología Anexial",
                 "nivel": 1,
                 "template": "{{v}}",
@@ -304,41 +267,32 @@
                 "id": "anexo_izquierdo",
                 "label": "ANEXO IZQUIERDO:",
                 "nivel": 0,
-                "template": "Ovario visto de {{medidas}} mm volumen de {{vol}} cc. {{caracteristicas}}",
+                "template": "{{v}}",
                 "slots": [
                   {
-                    "id": "medidas",
-                    "label": "medidas",
-                    "type": "text"
-                  },
-                  {
-                    "id": "vol",
-                    "label": "vol",
-                    "type": "number"
-                  },
-                  {
-                    "id": "caracteristicas",
-                    "label": "caracteristicas",
-                    "type": "text",
-                    "valor_base": "Características ecográficas normales."
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "Ovario visto de  mm volumen de   cc  Características ecográficas normales."
                   }
                 ]
               },
               {
-                "id": "foliculos_antrales_2",
+                "id": "foliculos_antrales",
                 "label": "Folículos antrales",
                 "nivel": 1,
-                "template": "Se contabilizan {{n}} folículos periféricos entre 2 a 9 mm.",
+                "template": "{{v}}",
                 "slots": [
                   {
-                    "id": "n",
-                    "label": "n",
-                    "type": "number"
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "Se contabilizan folículos periféricos entre 2 a 9 mm."
                   }
                 ]
               },
               {
-                "id": "patologia_anexial_2",
+                "id": "patologia_anexial",
                 "label": "Patología Anexial",
                 "nivel": 1,
                 "template": "{{v}}",
@@ -428,8 +382,8 @@
       {
         "id": "mama",
         "nombre": "MAMA",
-      "nueva_hoja": true,
-      "encabezado_titulo": "MAMA",
+        "nueva_hoja": true,
+        "encabezado_titulo": "MAMA",
         "campos": [
           {
             "id": "via_mama",
@@ -704,6 +658,7 @@
       "linea_superior": "Ultrasonido avanzado",
       "titulo": "CHEQUEO GINECOLÓGICO INTEGRAL",
       "logo_izq_archivo": "assets/logo_dorcas.png"
-    }
+    },
+    "pdf_font_scale": "grande"
   }
 }

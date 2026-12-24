@@ -608,7 +608,9 @@
                 "label": "Sexo fetal",
                 "opciones": [
                   "FEMENINO",
-                  "MASCULINO"
+                  "MASCULINO",
+                  "SORPRESA",
+                  "NO VISTO"
                 ]
               }
             ],
@@ -876,22 +878,9 @@
           {
             "id": "impresion_texto",
             "label": "",
-            "type": "sentence",
+            "type": "textarea",
             "width": "full",
-            "template": "Feto único con edad gestacional de {{sem}} semanas y {{dias}} días según ecografía del primer trimestre",
-            "slots": [
-              {
-                "id": "sem",
-                "label": "sem",
-                "type": "number"
-              },
-              {
-                "id": "dias",
-                "label": "dias",
-                "type": "number"
-              }
-            ],
-            "siempre": true
+            "valor_base": "Feto único con edad gestacional de       semanas y      días según ecografía del primer trimestre"
           }
         ]
       },
