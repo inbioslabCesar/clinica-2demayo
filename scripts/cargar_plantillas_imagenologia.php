@@ -127,6 +127,7 @@ foreach ($archivos as $archivo) {
     }
     $estructuraFinal = [
         'pdf_layout_mode' => img_normalize_pdf_layout_mode($data['estructura_json']['pdf_layout_mode'] ?? 'normal'),
+        'pdf_font_scale' => img_normalize_pdf_font_scale($data['estructura_json']['pdf_font_scale'] ?? 'normal'),
         'sections' => $secciones,
     ];
     $encFinal = img_encabezado_normalizar($data['estructura_json']['encabezado_pdf'] ?? null);
