@@ -165,8 +165,15 @@ if ($accion === 'guardar') {
         $stmt->bind_param('issii', $empresaId, $tipo, $nombre, $usuarioId, $usuarioId);
     }
 
-    if (!$stmt->execute()) {
+    try {
+        $guardado = $stmt->execute();
         $errno = (int)$stmt->errno;
+    } catch (mysqli_sql_exception $ex) {
+        // PHP >= 8.1 lanza la excepcion (nombre repetido) en lugar de devolver false.
+        $guardado = false;
+        $errno = (int)$ex->getCode();
+    }
+    if (!$guardado) {
         $stmt->close();
         if ($errno === 1062) {
             out_catalogo_laboral(409, ['success' => false, 'error' => 'Ya existe ese nombre en la empresa']);

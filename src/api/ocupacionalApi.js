@@ -294,7 +294,8 @@ export async function crearEmpresaOcupacional(data) {
     headers: jsonHeaders,
     body: JSON.stringify(bodyPayload),
   });
-  const payload = await parseJsonOrThrow(response);
+  // Con detalles: si el RUC ya existe, el error trae la empresa existente (err.payload.existente) para ofrecer reactivarla.
+  const payload = await parseJsonWithDetails(response);
   return payload.data;
 }
 

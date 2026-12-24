@@ -817,6 +817,38 @@ if ($correo2 !== '' && !filter_var($correo2, FILTER_VALIDATE_EMAIL)) {
     out(422, ['success' => false, 'error' => 'Correo 2 invalido']);
 }
 
+// RUC repetido: se avisa antes de insertar (con la empresa que ya lo tiene y su estado) para que el usuario sepa que hacer.
+function respuestaEmpresaDuplicada(mysqli $db, string $ruc): void
+{
+    $st = $db->prepare('SELECT id, ruc, razon_social, estado FROM empresas_ocupacionales WHERE ruc = ? LIMIT 1');
+    $ex = null;
+    if ($st) {
+        $st->bind_param('s', $ruc);
+        $st->execute();
+        $ex = $st->get_result()->fetch_assoc();
+        $st->close();
+    }
+    $estado = (string) ($ex['estado'] ?? '');
+    $detalle = $ex ? ' (' . (string) $ex['razon_social'] . ', ' . ($estado === 'activo' ? 'activa' : 'inactiva') . ')' : '';
+    out(409, [
+        'success' => false,
+        'codigo' => 'empresa_duplicada',
+        'error' => 'Ya existe una empresa con el RUC ' . $ruc . $detalle . '.' . ($estado !== '' && $estado !== 'activo' ? ' Puede reactivarla en lugar de crearla de nuevo.' : ''),
+        'existente' => $ex ? ['id' => (int) $ex['id'], 'ruc' => (string) $ex['ruc'], 'razon_social' => (string) $ex['razon_social'], 'estado' => $estado] : null,
+    ]);
+}
+
+$stmtYa = $mysqliOcup->prepare('SELECT 1 FROM empresas_ocupacionales WHERE ruc = ? LIMIT 1');
+if ($stmtYa) {
+    $stmtYa->bind_param('s', $ruc);
+    $stmtYa->execute();
+    $yaExiste = (bool) $stmtYa->get_result()->fetch_row();
+    $stmtYa->close();
+    if ($yaExiste) {
+        respuestaEmpresaDuplicada($mysqliOcup, $ruc);
+    }
+}
+
 $usuarioId = isset($_SESSION['usuario']['id']) ? (int) $_SESSION['usuario']['id'] : null;
 
 // Las contraseñas de acceso de la empresa se guardan siempre con hash.
@@ -829,11 +861,18 @@ if (!$stmt) {
 }
 
 $stmt->bind_param('sssssssssssssssssssssssii', $ruc, $razonSocial, $nombreComercial, $actividad, $direccion, $departamento, $provincia, $distrito, $telefono, $telefono1, $telefono2, $contacto1, $contacto2, $correo, $correo1, $correo2, $rrhhUsuario, $rrhhPassword, $doctorUsuario, $doctorPassword, $formatoPrincipal, $formatoCertificado, $observacion, $usuarioId, $usuarioId);
-if (!$stmt->execute()) {
+try {
+    $insertado = $stmt->execute();
     $errno = (int) $stmt->errno;
+} catch (mysqli_sql_exception $ex) {
+    // PHP >= 8.1 lanza la excepcion en lugar de devolver false (p. ej. dos usuarios crean el mismo RUC a la vez).
+    $insertado = false;
+    $errno = (int) $ex->getCode();
+}
+if (!$insertado) {
     $stmt->close();
     if ($errno === 1062) {
-        out(409, ['success' => false, 'error' => 'Ya existe una empresa con este RUC']);
+        respuestaEmpresaDuplicada($mysqliOcup, $ruc);
     }
     out(500, ['success' => false, 'error' => 'No se pudo registrar la empresa']);
 }
