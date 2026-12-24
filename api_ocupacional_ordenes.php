@@ -1328,8 +1328,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     'empresa' => (string)$resolved['trabajador']['razon_social'],
                 ],
                 'paciente' => [
-                    'id' => (int)$resolved['paciente']['id'],
-                    'nombre_completo' => nombre_paciente_formatear($resolved['paciente']['nombre'] ?? '', $resolved['paciente']['apellido'] ?? '', nombre_paciente_orden_config($GLOBALS['mysqli'])),
+                    // La identidad ya no trae 'id' ni 'nombre'/'apellido' (es la propia del trabajador o la del paciente enlazado):
+                    // el id es el del paciente clinico enlazado (0 si el trabajador es aislado) y el nombre sigue el orden configurado.
+                    'id' => (int)($resolved['trabajador']['external_patient_id'] ?? 0),
+                    'nombre_completo' => OcupacionalTrabajadorIdentidad::nombreCompleto($resolved['paciente']),
                     'sexo' => (string)($resolved['paciente']['sexo'] ?? ''),
                     'fecha_nacimiento' => (string)($resolved['paciente']['fecha_nacimiento'] ?? ''),
                     'edad' => calculate_age_orden($resolved['paciente']['fecha_nacimiento'] ?? ''),
