@@ -54,41 +54,13 @@
                 "id": "utero",
                 "label": "ÚTERO:",
                 "nivel": 0,
-                "template": "{{posicion}}, diámetro longitudinal de {{largo}} mm, anteroposterior de {{ap}} mm y transverso de {{transv}} mm.  Volumen: {{vol}} cc",
+                "template": "{{v}}",
                 "slots": [
                   {
-                    "id": "posicion",
-                    "label": "posicion",
-                    "type": "text",
-                    "valor_base": "Anteversoflexo"
-                  },
-                  {
-                    "id": "largo",
-                    "label": "largo",
-                    "type": "number"
-                  },
-                  {
-                    "id": "ap",
-                    "label": "ap",
-                    "type": "number"
-                  },
-                  {
-                    "id": "transv",
-                    "label": "transv",
-                    "type": "number"
-                  },
-                  {
-                    "id": "vol",
-                    "label": "vol",
-                    "type": "number",
-                    "computed": {
-                      "tipo": "volumen",
-                      "de": [
-                        "largo",
-                        "ap",
-                        "transv"
-                      ]
-                    }
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "Anteversoflexo  , diámetro longitudinal de  mm, anteroposterior de   mm y transverso de  mm. Volumen:  cc."
                   }
                 ]
               },
@@ -102,11 +74,11 @@
                     "id": "v",
                     "label": "v",
                     "type": "select",
-                    "valor_base": "Regular",
                     "options": [
                       "Regular",
                       "Irregular"
-                    ]
+                    ],
+                    "valor_base": "Regular"
                   }
                 ]
               },
@@ -125,7 +97,7 @@
                 ]
               },
               {
-                "id": "ecogenicidad",
+                "id": "ecogenicidad_2",
                 "label": "Ecogenicidad:",
                 "nivel": 1,
                 "template": "{{v}}",
@@ -134,11 +106,11 @@
                     "id": "v",
                     "label": "v",
                     "type": "select",
-                    "valor_base": "Homogéneo",
                     "options": [
                       "Homogéneo",
                       "Heterogéneo"
-                    ]
+                    ],
+                    "valor_base": "Homogéneo"
                   }
                 ]
               },
@@ -170,7 +142,7 @@
                 ]
               },
               {
-                "id": "ecogenicidad_2",
+                "id": "ecogenicidad",
                 "label": "Ecogenicidad:",
                 "nivel": 1,
                 "template": "{{v}}",
@@ -179,11 +151,11 @@
                     "id": "v",
                     "label": "v",
                     "type": "select",
-                    "valor_base": "Homogéneo",
                     "options": [
                       "Homogéneo",
                       "Heterogéneo"
-                    ]
+                    ],
+                    "valor_base": "Homogéneo"
                   }
                 ]
               },
@@ -197,11 +169,11 @@
                     "id": "forma",
                     "label": "forma",
                     "type": "select",
-                    "valor_base": "Lineal",
                     "options": [
                       "Lineal",
                       "Trilaminar"
-                    ]
+                    ],
+                    "valor_base": "Lineal"
                   },
                   {
                     "id": "eco",
@@ -226,11 +198,11 @@
                     "id": "v",
                     "label": "v",
                     "type": "select",
-                    "valor_base": "Regular",
                     "options": [
                       "Regular",
                       "Irregular"
-                    ]
+                    ],
+                    "valor_base": "Regular"
                   }
                 ]
               },
@@ -252,41 +224,32 @@
                 "id": "anexo_derecho",
                 "label": "ANEXO DERECHO:",
                 "nivel": 0,
-                "template": "Ovario visto de {{medidas}} mm volumen de {{vol}} cc. {{caracteristicas}}",
+                "template": "{{v}}",
                 "slots": [
                   {
-                    "id": "medidas",
-                    "label": "medidas",
-                    "type": "text"
-                  },
-                  {
-                    "id": "vol",
-                    "label": "vol",
-                    "type": "number"
-                  },
-                  {
-                    "id": "caracteristicas",
-                    "label": "caracteristicas",
-                    "type": "text",
-                    "valor_base": "Características ecográficas normales."
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "Ovario visto de  mm volumen de   cc  Características ecográficas normales."
                   }
                 ]
               },
               {
-                "id": "foliculos_antrales",
+                "id": "foliculos_antrales_2",
                 "label": "Folículos antrales",
                 "nivel": 1,
-                "template": "Se contabilizan {{n}} folículos periféricos entre 2 a 9 mm.",
+                "template": "{{v}}",
                 "slots": [
                   {
-                    "id": "n",
-                    "label": "n",
-                    "type": "number"
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "Se contabilizan folículos periféricos entre 2 a 9 mm."
                   }
                 ]
               },
               {
-                "id": "patologia_anexial",
+                "id": "patologia_anexial_2",
                 "label": "Patología Anexial",
                 "nivel": 1,
                 "template": "{{v}}",
@@ -303,41 +266,32 @@
                 "id": "anexo_izquierdo",
                 "label": "ANEXO IZQUIERDO:",
                 "nivel": 0,
-                "template": "Ovario visto de {{medidas}} mm volumen de {{vol}} cc. {{caracteristicas}}",
+                "template": "{{v}}",
                 "slots": [
                   {
-                    "id": "medidas",
-                    "label": "medidas",
-                    "type": "text"
-                  },
-                  {
-                    "id": "vol",
-                    "label": "vol",
-                    "type": "number"
-                  },
-                  {
-                    "id": "caracteristicas",
-                    "label": "caracteristicas",
-                    "type": "text",
-                    "valor_base": "Características ecográficas normales."
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "Ovario visto de  mm volumen de   cc  Características ecográficas normales."
                   }
                 ]
               },
               {
-                "id": "foliculos_antrales_2",
+                "id": "foliculos_antrales",
                 "label": "Folículos antrales",
                 "nivel": 1,
-                "template": "Se contabilizan {{n}} folículos periféricos entre 2 a 9 mm.",
+                "template": "{{v}}",
                 "slots": [
                   {
-                    "id": "n",
-                    "label": "n",
-                    "type": "number"
+                    "id": "v",
+                    "label": "v",
+                    "type": "textarea",
+                    "valor_base": "Se contabilizan folículos periféricos entre 2 a 9 mm."
                   }
                 ]
               },
               {
-                "id": "patologia_anexial_2",
+                "id": "patologia_anexial",
                 "label": "Patología Anexial",
                 "nivel": 1,
                 "template": "{{v}}",

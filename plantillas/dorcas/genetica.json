@@ -491,7 +491,8 @@
             "ancho_mm": 56,
             "alineacion": "center",
             "leyenda": "",
-            "marcas_editables": false
+            "marcas_editables": false,
+            "imprimir_sin_marcas": true
           },
           {
             "id": "detalle",
@@ -594,22 +595,9 @@
           {
             "id": "impresion_texto",
             "label": "",
-            "type": "sentence",
+            "type": "textarea",
             "width": "full",
-            "template": "Feto único con edad gestacional de {{sem}} semanas y {{dias}} días según LCN.",
-            "slots": [
-              {
-                "id": "sem",
-                "label": "sem",
-                "type": "number"
-              },
-              {
-                "id": "dias",
-                "label": "dias",
-                "type": "number"
-              }
-            ],
-            "siempre": true
+            "valor_base": "Feto único con edad gestacional de       semanas y        días según LCN."
           }
         ]
       },
