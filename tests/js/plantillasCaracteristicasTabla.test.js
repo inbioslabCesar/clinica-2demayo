@@ -84,3 +84,24 @@ test("Genética: «Ultrasonido» es una tabla Parámetro | Resultado de dos pare
   assert.equal(new Set(t.filas.map((f) => f.id)).size, t.filas.length, "ids de fila únicos");
   for (const f of t.filas) for (const s of f.slots) assert.ok(f.template.includes(`{{${s.id}}}`), `la fila ${f.id} usa ${s.id}`);
 });
+
+test("«Ultrasonido» (Visualización, FCF, SPP) es una tabla Parámetro | Resultado en las plantillas Dorcas, y las IP uterinas de Morfológica también", () => {
+  for (const f of ["doppler", "ecocardiografia", "morfologica", "neurosonografia", "obstetrica", "menor_11_semanas"]) {
+    const j = JSON.parse(fs.readFileSync(`plantillas/dorcas/${f}.json`, "utf8"));
+    const u = j.estructura_json.sections.find((s) => s.id === "ultrasonido");
+    const t = u.campos.find((c) => c.id === "tabla_ultrasonido");
+    assert.ok(t, `${f}: falta la tabla`);
+    assert.equal(t.type, "ficha");
+    assert.equal(t.pares, 2);
+    assert.ok(!u.campos.some((c) => c.id === "linea_ultrasonido"), `${f}: ya no queda la línea suelta`);
+    const slots = t.filas.flatMap((x) => x.slots.map((s) => s.id));
+    assert.deepEqual(slots, f === "menor_11_semanas" ? ["vis", "fcf"] : ["vis", "fcf", "spp"], `${f}: datos de la tabla`);
+  }
+  const m = JSON.parse(fs.readFileSync("plantillas/dorcas/morfologica.json", "utf8"));
+  const ip = m.estructura_json.sections.find((s) => s.id === "disfuncion_placentaria").campos[0];
+  assert.equal(ip.type, "ficha");
+  assert.deepEqual(ip.filas.flatMap((x) => x.slots.map((s) => s.id)), ["ipd", "ipi", "ipp"]);
+  // el narrativo del útero de «Menor de 11 semanas» sigue como texto
+  const mn = JSON.parse(fs.readFileSync("plantillas/dorcas/menor_11_semanas.json", "utf8"));
+  assert.equal(mn.estructura_json.sections.find((s) => s.id === "ultrasonido").campos.find((c) => c.id === "linea_utero").type, "sentence");
+});

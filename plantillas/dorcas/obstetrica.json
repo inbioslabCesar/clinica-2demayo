@@ -131,32 +131,58 @@
         "nombre": "ULTRASONIDO",
         "campos": [
           {
-            "id": "linea_ultrasonido",
+            "id": "tabla_ultrasonido",
             "label": "",
-            "type": "sentence",
+            "type": "ficha",
             "width": "full",
-            "template": "Visualización: {{vis}}     FCF: {{fcf}} lpm     SPP: {{spp}}",
-            "slots": [
+            "col_estructura": "PARÁMETRO",
+            "col_descripcion": "RESULTADO",
+            "pares": 2,
+            "filas": [
               {
-                "id": "vis",
-                "label": "vis",
-                "type": "select",
-                "valor_base": "LIMITADA",
-                "options": [
-                  "ADECUADA",
-                  "LIMITADA"
+                "id": "visualizacion",
+                "label": "Visualización",
+                "nivel": 0,
+                "template": "{{vis}}",
+                "slots": [
+                  {
+                    "id": "vis",
+                    "label": "vis",
+                    "type": "select",
+                    "valor_base": "LIMITADA",
+                    "options": [
+                      "ADECUADA",
+                      "LIMITADA"
+                    ]
+                  }
                 ]
               },
               {
                 "id": "fcf",
-                "label": "fcf",
-                "type": "number"
+                "label": "Frecuencia cardiaca fetal (FCF)",
+                "nivel": 0,
+                "template": "{{fcf}} lpm",
+                "slots": [
+                  {
+                    "id": "fcf",
+                    "label": "fcf",
+                    "type": "number"
+                  }
+                ]
               },
               {
                 "id": "spp",
-                "label": "spp",
-                "type": "text",
-                "valor_base": "Longitudinal Cefálico Izquierdo"
+                "label": "SPP",
+                "nivel": 0,
+                "template": "{{spp}}",
+                "slots": [
+                  {
+                    "id": "spp",
+                    "label": "spp",
+                    "type": "text",
+                    "valor_base": "Longitudinal Cefálico Izquierdo"
+                  }
+                ]
               }
             ]
           },
