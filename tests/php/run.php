@@ -4789,6 +4789,41 @@ prueba('ocupacional (BD): crear una empresa con un RUC que ya existe responde 40
     }
 }, true);
 
+prueba('imagenologia: la vista rapida de la HC trae los nombres de los servicios para imprimir la solicitud (sin ellos la hoja salia vacia)', function () {
+    require_once dirname(__DIR__, 2) . '/modules/OrdenesImagenServicios.php';
+    // reglas puras
+    $det = [['id' => 6440, 'servicio_tipo' => 'ecografia', 'descripcion' => 'ABDOMINAL  DR TECCO'], ['id' => 6441, 'servicio_tipo' => 'procedimiento', 'descripcion' => 'Ecografia renal'], ['id' => 6442, 'servicio_tipo' => 'laboratorio', 'descripcion' => 'Hemograma'], ['id' => 6443, 'servicio_tipo' => 'procedimiento', 'descripcion' => 'RX de torax'], ['id' => 6444, 'servicio_tipo' => 'procedimiento', 'descripcion' => 'TAC cerebral']];
+    iguales(['ABDOMINAL  DR TECCO'], oi_nombres_servicios_orden($det, 'ecografia', 'Detalle #6440 - ABDOMINAL | Orden creada desde cotización #1'), 'el detalle exacto manda');
+    iguales(['ABDOMINAL  DR TECCO', 'Ecografia renal'], oi_nombres_servicios_orden($det, 'ecografia', ''), 'por tipo: ecografia (incluye procedimientos de ecografia)');
+    iguales(['RX de torax'], oi_nombres_servicios_orden($det, 'rx', ''));
+    iguales(['TAC cerebral'], oi_nombres_servicios_orden($det, 'tomografia', ''));
+    iguales(['ABDOMINAL  DR TECCO', 'Ecografia renal'], oi_nombres_servicios_orden($det, 'ecografia', 'Detalle #999 - otro'), 'si el detalle no existe, se usa el tipo');
+    iguales([], oi_nombres_servicios_orden([], 'ecografia', ''));
+    // extremo a extremo por la API de la HC
+    global $mysqli;
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('IMG', 'PHPTEST', 'HCIMG1', '97400061', 'F')");
+    $pid = (int)$mysqli->insert_id;
+    $mid = (int)($mysqli->query('SELECT id FROM medicos ORDER BY id LIMIT 1')->fetch_assoc()['id'] ?? 0);
+    $ids = ['cons' => 0, 'cot' => 0];
+    try {
+        $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado) VALUES ($pid, $mid, CURDATE(), '09:00:00', 'pendiente')");
+        $ids['cons'] = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO cotizaciones (paciente_id, usuario_id, total, estado) VALUES ($pid, 1, 100, 'pagado')");
+        $ids['cot'] = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO cotizaciones_detalle (cotizacion_id, servicio_tipo, descripcion, cantidad, precio_unitario, subtotal, consulta_id) VALUES ({$ids['cot']}, 'ecografia', 'ABDOMINAL PHPTEST', 1, 100, 100, {$ids['cons']})");
+        $did = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO ordenes_imagen (consulta_id, paciente_id, tipo, indicaciones, estado, fecha, cotizacion_id, medico_id) VALUES ({$ids['cons']}, $pid, 'ecografia', 'Detalle #$did - ABDOMINAL PHPTEST | Orden creada desde cotización #{$ids['cot']}', 'pendiente', NOW(), {$ids['cot']}, $mid)");
+        $r = ejecutarApi('api_ordenes_imagen.php', 'GET', "consulta_id={$ids['cons']}&vista=hc_fast");
+        verdadero(!empty($r['success']) && count($r['ordenes'] ?? []) === 1, json_encode($r));
+        iguales(['ABDOMINAL PHPTEST'], $r['ordenes'][0]['servicios_nombres'] ?? null, 'la vista rapida trae los nombres de los servicios');
+    } finally {
+        $mysqli->query("DELETE FROM ordenes_imagen WHERE paciente_id = $pid");
+        if ($ids['cot']) { $mysqli->query("DELETE FROM cotizaciones_detalle WHERE cotizacion_id = {$ids['cot']}"); $mysqli->query("DELETE FROM cotizaciones WHERE id = {$ids['cot']}"); }
+        $mysqli->query("DELETE FROM consultas WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM pacientes WHERE id = $pid");
+    }
+}, true);
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));

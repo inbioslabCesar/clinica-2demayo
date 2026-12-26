@@ -5,6 +5,7 @@ if (!defined('SKIP_PDO_INIT')) {
     define('SKIP_PDO_INIT', true);
 }
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/OrdenesImagenServicios.php';
 require_once __DIR__ . '/modules/CorrelativoOperativoModule.php';
 require_once __DIR__ . '/modules/AgendaMedicoRegla.php';
 require_once __DIR__ . '/modules/ReevaluacionModule.php';
@@ -1992,6 +1993,9 @@ if ($method === 'GET') {
             }
         }
 
+        // Vista rapida de la HC: los nombres de los servicios (para imprimir la solicitud) se resuelven en UNA consulta para todas las ordenes.
+        $detallesPorCotizacion = $isHcFast ? oi_detalles_por_cotizacion($conn, array_column($rowsBase, 'cotizacion_id')) : [];
+
         $rows = [];
         foreach ($rowsBase as $r) {
             if (!oi_orden_imagen_activa_en_cotizacion($conn, $r)) {
@@ -2060,6 +2064,12 @@ if ($method === 'GET') {
                     $r['cotizacion'] = null;
                     $r['servicios_nombres'] = [];
                 }
+            } else {
+                $r['servicios_nombres'] = oi_nombres_servicios_orden(
+                    $detallesPorCotizacion[(int)($r['cotizacion_id'] ?? 0)] ?? [],
+                    (string)($r['tipo'] ?? ''),
+                    (string)($r['indicaciones'] ?? '')
+                );
             }
 
             $rows[] = $r;
