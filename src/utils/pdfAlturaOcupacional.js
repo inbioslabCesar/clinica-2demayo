@@ -54,11 +54,16 @@ export function dibujarAlturaPdf(doc, { orden = {}, datos = {}, triaje = {}, log
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.4);
     doc.text(`${etq}: ${siNo(datos[k])}`, MARGEN + 2, L.y);
+    let alto = 5.2;
     if (siNo(datos[k]) === "SI") {
       doc.setFont("helvetica", "normal");
-      doc.text(`Descripción: ${texto(datos[`${k}_desc`])}`, MARGEN + 62, L.y);
+      // La descripcion se parte en lineas dentro del marco (no se sale por la derecha).
+      const desc = doc.splitTextToSize(`Descripción: ${texto(datos[`${k}_desc`])}`, ANCHO - 66);
+      asegurar(desc.length * 4.2 + 1);
+      desc.forEach((l, i) => doc.text(l, MARGEN + 62, L.y + i * 4.2));
+      alto = Math.max(5.2, desc.length * 4.2 + 1);
     }
-    L.y += 5.2;
+    L.y += alto;
   });
   if (texto(datos.obs) !== "") {
     doc.setFont("helvetica", "bold");
@@ -88,11 +93,12 @@ export function dibujarAlturaPdf(doc, { orden = {}, datos = {}, triaje = {}, log
   });
   L.y += 3;
 
-  asegurar(14);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
-  doc.text(`CONDICIÓN: ${texto(datos.condicion).toUpperCase() || "-"}`, MARGEN + 2, L.y + 4);
-  L.y += 10;
+  const condicion = doc.splitTextToSize(`CONDICIÓN: ${texto(datos.condicion).toUpperCase() || "-"}`, ANCHO - 4);
+  asegurar(condicion.length * 5 + 10);
+  condicion.forEach((l, i) => doc.text(l, MARGEN + 2, L.y + 4 + i * 5));
+  L.y += 6 + condicion.length * 5;
 
   L.firma(orden, firmaDataUrl);
   return doc;

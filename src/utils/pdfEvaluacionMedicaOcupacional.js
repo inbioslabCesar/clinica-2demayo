@@ -8,7 +8,7 @@ import { ANCHO, MARGEN, crearLienzo, texto } from "./pdfFormatoBase.js";
  */
 export function dibujarEvaluacionMedicaPdf(doc, { orden = {}, datos = {}, triaje = {}, otrosResultados = [], logoDataUrl = "", firmaDataUrl = "", formatoImagen = () => "PNG" } = {}) {
   const L = crearLienzo(doc, { formatoImagen });
-  const { asegurar, titulo, parrafo, etiquetaValor } = L;
+  const { asegurar, titulo, parrafo } = L;
   L.cabecera("EVALUACIÓN MÉDICA OCUPACIONAL", logoDataUrl);
   L.datosGenerales(orden);
 
@@ -16,6 +16,7 @@ export function dibujarEvaluacionMedicaPdf(doc, { orden = {}, datos = {}, triaje
   parrafo(datos.anamnesis, { minLineas: 2 });
 
   titulo("III.- EXAMEN CLÍNICO");
+  L.y += 2; // las casillas de signos no deben tapar la barra del titulo
   const pa = triaje.presion_sistolica || triaje.presion_diastolica ? `${triaje.presion_sistolica || "-"}/${triaje.presion_diastolica || "-"}` : "";
   const signos = [
     ["Talla (cm)", triaje.talla_cm], ["Peso (kg)", triaje.peso_kg], ["IMC", triaje.imc], ["P. abd. (cm)", triaje.perimetro_abdominal_cm],
@@ -37,9 +38,10 @@ export function dibujarEvaluacionMedicaPdf(doc, { orden = {}, datos = {}, triaje
   });
   doc.setDrawColor(0);
   L.y += 10;
-  etiquetaValor("Ectoscopia", datos.ectoscopia, MARGEN + 2, 90);
-  etiquetaValor("Estado mental", datos.estado_mental, MARGEN + 98, 90);
-  L.y += 8;
+  L.filaCampos([
+    { etiqueta: "Ectoscopia", valor: datos.ectoscopia, x: MARGEN + 2, ancho: 90 },
+    { etiqueta: "Estado mental", valor: datos.estado_mental, x: MARGEN + 98, ancho: 90 },
+  ], { salto: 8 });
 
   titulo("IV.- EXAMEN FÍSICO POR ÓRGANOS Y SISTEMAS");
   doc.setFont("helvetica", "bold");
@@ -78,10 +80,8 @@ export function dibujarEvaluacionMedicaPdf(doc, { orden = {}, datos = {}, triaje
     titulo("V.- CONCLUSIONES DE LOS DEMÁS EXÁMENES");
     conclusionesOtros.forEach((r) => {
       asegurar(10);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(8.6);
-      doc.text(texto(r.examen).toUpperCase(), MARGEN + 2, L.y);
-      L.y += 4.4;
+      // El nombre del examen puede ser muy largo: se parte en lineas dentro del marco.
+      parrafo(texto(r.examen).toUpperCase(), { size: 8.6, negrita: true, interlineado: 4.4, despues: 0.4 });
       parrafo(r.texto, { size: 8.6 });
     });
   }

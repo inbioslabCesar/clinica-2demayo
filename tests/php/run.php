@@ -4736,7 +4736,7 @@ prueba('ocupacional (BD): previsualizar los examenes de una orden funciona con t
     };
     $limpiar();
     try {
-        $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('MELANIO', 'CABRERA SANCHEZ', 'HCPREV1', '97300051', 'M')");
+        $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('JUAN', 'PEREZ RAMIREZ', 'HCPREV1', '97300051', 'M')");
         $pid = (int)$mysqli->insert_id;
         $mysqli->query("INSERT INTO empresas_ocupacionales (id, razon_social, ruc) VALUES ($E, 'phptest previsualizar', '20980051001')");
         $mysqli->query("INSERT INTO ocupacional_tipos_evaluacion (id, codigo, nombre) VALUES ($TIPO, 'PHPP', 'phptest')");
@@ -4746,7 +4746,7 @@ prueba('ocupacional (BD): previsualizar los examenes de una orden funciona con t
         // nuevo: identidad propia, sin paciente de la clinica
         $mysqli->query("INSERT INTO pacientes_ocupacionales (id, empresa_id, external_patient_id, nombres, apellidos, sexo, fecha_nacimiento, documento_numero, fecha_ingreso, puesto_trabajo) VALUES ($TP, $E, NULL, 'Rosa', 'Prueba Diaz', 'F', '1990-01-01', '97300052', CURDATE(), 'x')");
         $orden = nombre_paciente_orden_config($mysqli);
-        foreach ([[$TL, $pid, nombre_paciente_formatear('MELANIO', 'CABRERA SANCHEZ', $orden)], [$TP, 0, nombre_paciente_formatear('Rosa', 'Prueba Diaz', $orden)]] as [$tid, $esperadoId, $esperadoNombre]) {
+        foreach ([[$TL, $pid, nombre_paciente_formatear('JUAN', 'PEREZ RAMIREZ', $orden)], [$TP, 0, nombre_paciente_formatear('Rosa', 'Prueba Diaz', $orden)]] as [$tid, $esperadoId, $esperadoNombre]) {
             $r = ejecutarApi('api_ocupacional_ordenes.php', 'GET', "accion=previsualizar&empresa_id=$E&trabajador_id=$tid&protocolo_id=$P&tipo_evaluacion_id=$TIPO");
             verdadero(!empty($r['success']), "trabajador $tid: " . json_encode($r));
             iguales($esperadoNombre, $r['data']['paciente']['nombre_completo'] ?? null, "trabajador $tid");

@@ -76,24 +76,22 @@ function dibujarAudiograma(doc, L, datos, ancho = 120, alto = 70) {
 /** Dibuja la audiometría ocupacional en un jsPDF ya creado. */
 export function dibujarAudiometriaPdf(doc, { orden = {}, datos = {}, logoDataUrl = "", firmaDataUrl = "", formatoImagen = () => "PNG" } = {}) {
   const L = crearLienzo(doc, { formatoImagen });
-  const { asegurar, titulo, parrafo, etiquetaValor } = L;
+  const { asegurar, titulo, parrafo } = L;
   L.cabecera("AUDIOMETRÍA OCUPACIONAL", logoDataUrl);
   L.datosGenerales(orden);
-  etiquetaValor("Evaluado por", datos.evaluador, MARGEN + 2, ANCHO - 4);
-  L.y += 6;
-  etiquetaValor("Audiómetro: marca", datos.marca, MARGEN + 2, 56);
-  etiquetaValor("Modelo", datos.modelo, MARGEN + 62, 56);
-  etiquetaValor("Calibración", datos.calibracion, MARGEN + 122, 66);
-  L.y += 8;
+  L.filaCampos([{ etiqueta: "Evaluado por", valor: datos.evaluador, x: MARGEN + 2, ancho: ANCHO - 4 }], { salto: 6 });
+  L.filaCampos([
+    { etiqueta: "Audiómetro: marca", valor: datos.marca, x: MARGEN + 2, ancho: 56 },
+    { etiqueta: "Modelo", valor: datos.modelo, x: MARGEN + 62, ancho: 56 },
+    { etiqueta: "Calibración", valor: datos.calibracion, x: MARGEN + 122, ancho: 66 },
+  ], { salto: 8 });
 
   titulo("II.- ANTECEDENTES");
   const protectores = [String(datos.tapones) === "1" ? "Tapones" : "", String(datos.orejeras) === "1" ? "Orejeras" : ""].filter(Boolean).join(" y ") || "Ninguno";
   const aprec = (AUD_APRECIACION.find(([v]) => v === String(datos.apreciacion ?? "")) || [])[1];
+  parrafo(`Uso de protectores auditivos: ${protectores}.   Apreciación de ruido: ${aprec && aprec !== "—" ? aprec : "-"}`, { size: 8.6, interlineado: 5, despues: 1 });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.6);
-  asegurar(6);
-  doc.text(`Uso de protectores auditivos: ${protectores}.   Apreciación de ruido: ${aprec && aprec !== "—" ? aprec : "-"}`, MARGEN + 2, L.y);
-  L.y += 6;
   for (let i = 0; i < AUD_ANTECEDENTES.length; i += 3) {
     asegurar(5.6);
     AUD_ANTECEDENTES.slice(i, i + 3).forEach(([k, etq], j) => {
@@ -102,9 +100,7 @@ export function dibujarAudiometriaPdf(doc, { orden = {}, datos = {}, logoDataUrl
     L.y += 5.2;
   }
   if (texto(datos.ant_otra) !== "") {
-    asegurar(6);
-    doc.text(`Otra: ${texto(datos.ant_otra)}`, MARGEN + 2, L.y);
-    L.y += 5.2;
+    parrafo(`Otra: ${texto(datos.ant_otra)}`, { size: 8.6, interlineado: 5, despues: 0.2 });
   }
   L.y += 2;
 

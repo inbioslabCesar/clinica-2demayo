@@ -4,11 +4,10 @@ import { ANCHO, MARGEN, crearLienzo, texto } from "./pdfFormatoBase.js";
 /** Dibuja el electrocardiograma ocupacional en un jsPDF ya creado. */
 export function dibujarEkgPdf(doc, { orden = {}, datos = {}, triaje = {}, logoDataUrl = "", firmaDataUrl = "", formatoImagen = () => "PNG" } = {}) {
   const L = crearLienzo(doc, { formatoImagen });
-  const { asegurar, titulo, parrafo, etiquetaValor } = L;
+  const { asegurar, titulo, parrafo } = L;
   L.cabecera("ELECTROCARDIOGRAMA OCUPACIONAL", logoDataUrl);
   L.datosGenerales(orden);
-  etiquetaValor("Evaluado por", datos.evaluador, MARGEN + 2, ANCHO - 4);
-  L.y += 8;
+  L.filaCampos([{ etiqueta: "Evaluado por", valor: datos.evaluador, x: MARGEN + 2, ancho: ANCHO - 4 }], { salto: 8 });
 
   titulo("II.- TRIAJE");
   const pa = triaje.presion_sistolica || triaje.presion_diastolica ? `${triaje.presion_sistolica || "-"}/${triaje.presion_diastolica || "-"}` : "";
@@ -59,18 +58,12 @@ export function dibujarEkgPdf(doc, { orden = {}, datos = {}, triaje = {}, logoDa
   titulo("V.- PARÁMETROS");
   const colX = [2, 66, 130];
   for (let i = 0; i < EKG_PARAMETROS.length; i += 3) {
-    asegurar(7);
-    EKG_PARAMETROS.slice(i, i + 3).forEach(([k, etq], j) => {
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(8.4);
-      doc.text(`${etq}:`, MARGEN + colX[j], L.y);
-      doc.setFont("helvetica", "normal");
-      doc.text(texto(datos[k]) || "-", MARGEN + colX[j] + doc.getTextWidth(`${etq}: `) + 1, L.y);
-    });
+    const fila = EKG_PARAMETROS.slice(i, i + 3).map(([k, etq], j) => ({ etiqueta: etq, valor: texto(datos[k]) || "-", x: MARGEN + colX[j], ancho: (j < 2 ? colX[j + 1] : ANCHO) - colX[j] - 2 }));
+    // Un valor largo se parte dentro de su columna; la raya gris va al pie del renglon.
+    const { yBase } = L.filaCampos(fila, { salto: 6, subrayado: false });
     doc.setDrawColor(210);
-    doc.line(MARGEN, L.y + 1.6, MARGEN + ANCHO, L.y + 1.6);
+    doc.line(MARGEN, yBase + 1.6, MARGEN + ANCHO, yBase + 1.6);
     doc.setDrawColor(0);
-    L.y += 6;
   }
   L.y += 3;
 

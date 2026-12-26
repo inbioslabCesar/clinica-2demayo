@@ -4,11 +4,10 @@ import { ANCHO, MARGEN, crearLienzo, texto } from "./pdfFormatoBase.js";
 /** Dibuja la evaluación oftalmológica ocupacional en un jsPDF ya creado. */
 export function dibujarOftalmologiaPdf(doc, { orden = {}, datos = {}, logoDataUrl = "", firmaDataUrl = "", formatoImagen = () => "PNG" } = {}) {
   const L = crearLienzo(doc, { formatoImagen });
-  const { asegurar, titulo, parrafo, etiquetaValor } = L;
+  const { asegurar, titulo, parrafo } = L;
   L.cabecera("EVALUACIÓN OFTALMOLÓGICA OCUPACIONAL", logoDataUrl);
   L.datosGenerales(orden);
-  etiquetaValor("Evaluado por", datos.evaluador, MARGEN + 2, ANCHO - 4);
-  L.y += 8;
+  L.filaCampos([{ etiqueta: "Evaluado por", valor: datos.evaluador, x: MARGEN + 2, ancho: ANCHO - 4 }], { salto: 8 });
 
   // Tabla genérica: columnas con x y texto por fila.
   const tabla = (cabeceras, filas, xs, { alturaFila = 5.4 } = {}) => {
@@ -21,11 +20,15 @@ export function dibujarOftalmologiaPdf(doc, { orden = {}, datos = {}, logoDataUr
     L.y += 4;
     doc.setFont("helvetica", "normal");
     filas.forEach((fila) => {
-      fila.forEach((celda, i) => doc.text(texto(celda), MARGEN + xs[i], L.y));
+      // Cada celda se parte dentro de su columna (hasta la siguiente); el renglon crece a la celda mas larga.
+      const lineasCelda = fila.map((celda, i) => doc.splitTextToSize(texto(celda), Math.max(10, (xs[i + 1] ?? ANCHO) - xs[i] - 2)));
+      const extra = (Math.max(1, ...lineasCelda.map((l) => l.length)) - 1) * 4.2;
+      asegurar(alturaFila + extra);
+      lineasCelda.forEach((lineas, i) => lineas.forEach((l, k) => doc.text(l, MARGEN + xs[i], L.y + k * 4.2)));
       doc.setDrawColor(210);
-      doc.line(MARGEN, L.y + 1.5, MARGEN + ANCHO, L.y + 1.5);
+      doc.line(MARGEN, L.y + extra + 1.5, MARGEN + ANCHO, L.y + extra + 1.5);
       doc.setDrawColor(0);
-      L.y += alturaFila;
+      L.y += alturaFila + extra;
     });
     L.y += 3;
   };
