@@ -48,13 +48,27 @@ export function dibujarPsicologiaPdf(doc, { orden = {}, datos = {}, responsableN
     doc.setTextColor(0, 0, 0);
   };
 
+  // Devuelve los mm que se partio de mas (un valor largo se achica y, si no cabe, baja a otra linea dentro de su casilla).
   const drawLabelLine = (left, top, label, value, widthValue, fontSize = 9) => {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(fontSize);
     doc.text(`${label}:`, left, top);
+    const dx = doc.getTextWidth(`${label}:`) + 1.4; // la etiqueta se mide en negrita, como se dibuja
     doc.setFont("helvetica", "normal");
-    doc.text(String(value || ""), left + doc.getTextWidth(`${label}: `), top);
-    doc.line(left, top + 0.8, left + widthValue, top + 0.8);
+    const v = String(value || "");
+    const disponible = Math.max(10, widthValue - dx);
+    let tam = fontSize;
+    doc.setFontSize(tam);
+    while (tam > fontSize - 1.4 && doc.getTextWidth(v) > disponible) {
+      tam -= 0.4;
+      doc.setFontSize(tam);
+    }
+    const lineas = doc.getTextWidth(v) > disponible ? doc.splitTextToSize(v, disponible) : [v];
+    lineas.forEach((l, i) => doc.text(l, left + dx, top + i * 3.6));
+    const extra = (lineas.length - 1) * 3.6;
+    doc.setFontSize(fontSize);
+    doc.line(left, top + extra + 0.8, left + widthValue, top + extra + 0.8);
+    return extra;
   };
 
   const splitDate = (input) => {
@@ -99,23 +113,23 @@ export function dibujarPsicologiaPdf(doc, { orden = {}, datos = {}, responsableN
   doc.text("OCUPACIONAL", x + w / 2, y + 15, { align: "center" });
 
   y += 23;
-  drawLabelLine(x + 3, y, "Nro. Inf", String(orden?.codigo || ""), 60);
-  drawLabelLine(x + 102, y, "N°HC", String(orden?.paciente_historia_clinica || ""), 25);
-  y += 4;
+  const e0 = Math.max(drawLabelLine(x + 3, y, "Nro. Inf", String(orden?.codigo || ""), 60), drawLabelLine(x + 102, y, "N°HC", String(orden?.paciente_historia_clinica || ""), 25));
+  y += 4 + e0;
 
   drawSectionHeader(x + 0.8, y, w - 1.6, "I.- DATOS GENERALES:");
   y += 10;
-  drawLabelLine(x + 3, y, "Apellidos y Nombres", normalizePsicoValue(orden?.paciente_nombre_completo, ""), 120, 8.4);
-  y += 5;
-  drawLabelLine(x + 3, y, "Edad", String(orden?.paciente_edad || ""), 30, 8.4);
-  drawLabelLine(x + 37, y, "Lugar de Nacimiento", lugarNacimiento, 60, 8.4);
-  drawLabelLine(x + 102, y, "Fecha de Nacimiento", normalizeDocDate(orden?.paciente_fecha_nacimiento || ""), 42, 8.4);
-  y += 5;
-  drawLabelLine(x + 3, y, "Grado de Instrucción", gradoInstruccion, 55, 8.4);
-  drawLabelLine(x + 62, y, "Lugar de Residencia", residencia, 54, 8.4);
-  drawLabelLine(x + 120, y, "Puesto de trabajo", String(orden?.puesto_trabajo || ""), 40, 8.4);
-  y += 5;
-  drawLabelLine(x + 3, y, "Empresa donde labora", String(orden?.empresa || ""), 107, 8.4);
+  y += drawLabelLine(x + 3, y, "Apellidos y Nombres", normalizePsicoValue(orden?.paciente_nombre_completo, ""), 120, 8.4) + 5;
+  y += Math.max(
+    drawLabelLine(x + 3, y, "Edad", String(orden?.paciente_edad || ""), 30, 8.4),
+    drawLabelLine(x + 37, y, "Lugar de Nacimiento", lugarNacimiento, 60, 8.4),
+    drawLabelLine(x + 102, y, "Fecha de Nacimiento", normalizeDocDate(orden?.paciente_fecha_nacimiento || ""), 42, 8.4),
+  ) + 5;
+  y += Math.max(
+    drawLabelLine(x + 3, y, "Grado de Instrucción", gradoInstruccion, 55, 8.4),
+    drawLabelLine(x + 62, y, "Lugar de Residencia", residencia, 54, 8.4),
+    drawLabelLine(x + 120, y, "Puesto de trabajo", String(orden?.puesto_trabajo || ""), 40, 8.4),
+  ) + 5;
+  const eEmpresa = drawLabelLine(x + 3, y, "Empresa donde labora", String(orden?.empresa || ""), 107, 8.4);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8.4);
   doc.text("Fecha de evaluación:", x + 113, y);
@@ -133,7 +147,7 @@ export function dibujarPsicologiaPdf(doc, { orden = {}, datos = {}, responsableN
   doc.text("Dia", dateBoxX + dateCellW / 2, y + 3.4, { align: "center" });
   doc.text("Mes", dateBoxX + dateCellW * 1.5, y + 3.4, { align: "center" });
   doc.text("Año", dateBoxX + dateCellW * 2.5, y + 3.4, { align: "center" });
-  y += 7;
+  y += 7 + Math.max(0, eEmpresa - 1.5);
 
   drawSectionHeader(x + 0.8, y, w - 1.6, "II.- MOTIVO DE EVALUACION:");
   y += 10;
@@ -171,9 +185,12 @@ export function dibujarPsicologiaPdf(doc, { orden = {}, datos = {}, responsableN
   y += 10;
   const drawResultRow = (label, value) => {
     doc.text(`• ${label}`, x + 5, y);
-    doc.text(`: ${String(value || "")}`, x + 55, y);
-    doc.line(x + 54, y + 1, x + w - 3, y + 1);
-    y += 5;
+    // El valor se parte dentro de su casilla si es largo (no se sale del marco).
+    const lineas = doc.splitTextToSize(`: ${String(value || "")}`, w - 3 - 55 - 2);
+    lineas.forEach((l, i) => doc.text(l, x + 55, y + i * 4.2));
+    const extra = (lineas.length - 1) * 4.2;
+    doc.line(x + 54, y + extra + 1, x + w - 3, y + extra + 1);
+    y += 5 + extra;
   };
   drawResultRow("Nivel Intelectual", datos.nivel_intelectual);
   drawResultRow("Coordinación Visomotriz", datos.coordinacion_visomotriz);

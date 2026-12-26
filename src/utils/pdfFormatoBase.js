@@ -43,34 +43,68 @@ export function crearLienzo(doc, { formatoImagen = () => "PNG" } = {}) {
     doc.setTextColor(0, 0, 0);
     lienzo.y += 9;
   };
-  const parrafo = (t, { minLineas = 1, size = 9 } = {}) => {
-    doc.setFont("helvetica", "normal");
+  /** Texto que se parte en lineas dentro del ancho y pagina solo. Opciones: tamano, negrita, interlineado (mm) y espacio al final (mm). */
+  const parrafo = (t, { minLineas = 1, size = 9, negrita = false, interlineado = 5, despues = 1.5, x = MARGEN + 2, ancho = ANCHO - 4 } = {}) => {
+    doc.setFont("helvetica", negrita ? "bold" : "normal");
     doc.setFontSize(size);
-    const lineas = doc.splitTextToSize(texto(t), ANCHO - 4);
+    const lineas = doc.splitTextToSize(texto(t), ancho);
     const total = Math.max(minLineas, lineas.length);
     for (let i = 0; i < total; i += 1) {
-      asegurar(5.2);
-      if (lineas[i]) doc.text(lineas[i], MARGEN + 2, lienzo.y);
-      lienzo.y += 5;
+      asegurar(interlineado + 0.2);
+      if (lineas[i]) doc.text(lineas[i], x, lienzo.y);
+      lienzo.y += interlineado;
     }
-    lienzo.y += 1.5;
+    lienzo.y += despues;
   };
-  const etiquetaValor = (etiqueta, valor, x, ancho) => {
+  const TAM_CAMPO = 8.6;
+  const TAM_MIN_CAMPO = 7.2;
+  const INTERLINEADO_CAMPO = 3.8;
+
+  /** Mide un campo «Etiqueta: valor»: tamano que cabe en su casilla o, si no cabe ni al minimo, las lineas en que se parte. */
+  const medirCampo = (etiqueta, valor, ancho) => {
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(8.6);
-    doc.text(`${etiqueta}:`, x, lienzo.y);
+    doc.setFontSize(TAM_CAMPO);
+    const dx = doc.getTextWidth(`${etiqueta}:`) + 1.4; // la etiqueta se mide en NEGRITA (como se dibuja)
+    const disponible = Math.max(12, ancho - dx);
+    const v = texto(valor);
     doc.setFont("helvetica", "normal");
-    const xValor = x + doc.getTextWidth(`${etiqueta}: `) + 0.5;
-    // Un valor largo (p. ej. un nombre con varios apellidos) se reduce hasta que quepa en su casilla en vez de montarse sobre el campo vecino.
-    let tam = 8.6;
+    let tam = TAM_CAMPO;
     doc.setFontSize(tam);
-    while (tam > 5.8 && xValor + doc.getTextWidth(texto(valor)) > x + ancho) {
+    while (tam > TAM_MIN_CAMPO && doc.getTextWidth(v) > disponible) {
       tam -= 0.4;
       doc.setFontSize(tam);
     }
-    doc.text(texto(valor), xValor, lienzo.y);
-    doc.setFontSize(8.6);
-    doc.line(x, lienzo.y + 0.9, x + ancho, lienzo.y + 0.9);
+    const lineas = doc.getTextWidth(v) > disponible ? doc.splitTextToSize(v, disponible) : [v];
+    return { dx, tam, lineas, extra: (lineas.length - 1) * INTERLINEADO_CAMPO };
+  };
+  const dibujarCampo = (etiqueta, m, x, ancho, { subrayado = true } = {}) => {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(TAM_CAMPO);
+    doc.text(`${etiqueta}:`, x, lienzo.y);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(m.tam);
+    m.lineas.forEach((l, i) => doc.text(l, x + m.dx, lienzo.y + i * INTERLINEADO_CAMPO));
+    doc.setFontSize(TAM_CAMPO);
+    if (subrayado) doc.line(x, lienzo.y + m.extra + 0.9, x + ancho, lienzo.y + m.extra + 0.9);
+  };
+  /**
+   * Una fila de campos «Etiqueta: valor» (cada uno con su x y ancho). Un valor largo se achica hasta un minimo legible y, si aun asi no cabe,
+   * se parte en varias lineas dentro de SU casilla; la fila crece al alto del campo mas largo y empuja lo siguiente. Devuelve {alto, yBase}.
+   */
+  const filaCampos = (campos, { salto = 5.5, subrayado = true } = {}) => {
+    const medidos = campos.map((c) => ({ ...c, m: medirCampo(c.etiqueta, c.valor, c.ancho) }));
+    const extra = Math.max(0, ...medidos.map((c) => c.m.extra));
+    asegurar(extra + salto + 2);
+    medidos.forEach((c) => dibujarCampo(c.etiqueta, c.m, c.x, c.ancho, { subrayado }));
+    const yBase = lienzo.y + extra;
+    lienzo.y += extra + salto;
+    return { alto: extra + salto, yBase };
+  };
+  /** Un solo campo; devuelve lo que se partio de mas (mm) para que quien lo llama avance su cursor. */
+  const etiquetaValor = (etiqueta, valor, x, ancho) => {
+    const m = medirCampo(etiqueta, valor, ancho);
+    dibujarCampo(etiqueta, m, x, ancho);
+    return m.extra;
   };
 
   /** Logo + título centrado. */
@@ -91,18 +125,21 @@ export function crearLienzo(doc, { formatoImagen = () => "PNG" } = {}) {
   /** Bloque «DATOS GENERALES» común a todos los formatos. */
   const datosGenerales = (orden = {}, tituloSeccion = "I.- DATOS GENERALES") => {
     titulo(tituloSeccion);
-    etiquetaValor("Apellidos y nombres", orden.paciente_nombre_completo, MARGEN + 2, 120);
-    etiquetaValor("Edad", orden.paciente_edad, MARGEN + 126, 24);
-    etiquetaValor("N° orden", orden.codigo, MARGEN + 152, 36);
-    lienzo.y += 5.5;
-    etiquetaValor("Documento", orden.documento_numero, MARGEN + 2, 40);
-    etiquetaValor("N° HC", orden.paciente_historia_clinica, MARGEN + 46, 40);
-    etiquetaValor("Fecha", fechaLegible(orden.fecha_orden), MARGEN + 90, 36);
-    etiquetaValor("Evaluación", orden.tipo_nombre || orden.tipo_codigo, MARGEN + 130, 58);
-    lienzo.y += 5.5;
-    etiquetaValor("Empresa", orden.empresa, MARGEN + 2, 120);
-    etiquetaValor("Puesto", orden.puesto_trabajo, MARGEN + 126, 62);
-    lienzo.y += 8;
+    filaCampos([
+      { etiqueta: "Apellidos y nombres", valor: orden.paciente_nombre_completo, x: MARGEN + 2, ancho: 120 },
+      { etiqueta: "Edad", valor: orden.paciente_edad, x: MARGEN + 126, ancho: 24 },
+      { etiqueta: "N° orden", valor: orden.codigo, x: MARGEN + 152, ancho: 36 },
+    ]);
+    filaCampos([
+      { etiqueta: "Documento", valor: orden.documento_numero, x: MARGEN + 2, ancho: 40 },
+      { etiqueta: "N° HC", valor: orden.paciente_historia_clinica, x: MARGEN + 46, ancho: 40 },
+      { etiqueta: "Fecha", valor: fechaLegible(orden.fecha_orden), x: MARGEN + 90, ancho: 36 },
+      { etiqueta: "Evaluación", valor: orden.tipo_nombre || orden.tipo_codigo, x: MARGEN + 130, ancho: 58 },
+    ]);
+    filaCampos([
+      { etiqueta: "Empresa", valor: orden.empresa, x: MARGEN + 2, ancho: 120 },
+      { etiqueta: "Puesto", valor: orden.puesto_trabajo, x: MARGEN + 126, ancho: 62 },
+    ], { salto: 8 });
   };
 
   /** Firma, nombre y CMP del médico de la orden (o del evaluador indicado). */
@@ -119,6 +156,6 @@ export function crearLienzo(doc, { formatoImagen = () => "PNG" } = {}) {
     lienzo.y = fy + 28;
   };
 
-  Object.assign(lienzo, { marco, nuevaPagina, asegurar, titulo, parrafo, etiquetaValor, cabecera, datosGenerales, firma });
+  Object.assign(lienzo, { marco, nuevaPagina, asegurar, titulo, parrafo, etiquetaValor, filaCampos, cabecera, datosGenerales, firma });
   return lienzo;
 }
