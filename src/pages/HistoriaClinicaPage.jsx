@@ -1,5 +1,6 @@
 ﻿
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { APP_BASE_PATH, BASE_URL } from "../config/config";
 import { authFetch } from "../utils/apiClient";
@@ -4084,12 +4085,14 @@ function HistoriaClinicaPage() {
                         const data = await res.json();
                         const rows = Array.isArray(data?.ordenes) ? data.ordenes : [];
                         const activas = rows.filter((o) => String(o?.estado || '').toLowerCase() !== 'cancelado');
-                        setOrdenesImagenPrint(activas);
                         if (activas.length === 0) {
+                          setOrdenesImagenPrint([]);
                           setMsg('No hay ordenes de imagen activas para imprimir.');
                           return;
                         }
-                        setMsg('Se cargaron ordenes de imagen. Presione nuevamente para imprimir.');
+                        // Se pinta el contenido oculto con las ordenes recien cargadas y se imprime en el mismo clic.
+                        flushSync(() => setOrdenesImagenPrint(activas));
+                        handlePrintImagen();
                       } catch {
                         setOrdenesImagenPrint([]);
                         setMsg('No se pudieron cargar las ordenes de imagen para impresion.');
@@ -4124,12 +4127,14 @@ function HistoriaClinicaPage() {
                       try {
                         const rows = await cargarOrdenesProcedimientos(consultaId, { vista: "hc_fast" });
                         const activas = rows.filter((o) => String(o?.estado || '').toLowerCase() !== 'cancelado');
-                        setOrdenesProcedimientosPrint(activas);
                         if (activas.length === 0) {
+                          setOrdenesProcedimientosPrint([]);
                           setMsg('No hay ordenes de procedimientos activas para imprimir.');
                           return;
                         }
-                        setMsg('Se cargaron ordenes de procedimientos. Presione nuevamente para imprimir.');
+                        // Se pinta el contenido oculto con las ordenes recien cargadas y se imprime en el mismo clic.
+                        flushSync(() => setOrdenesProcedimientosPrint(activas));
+                        handlePrintProcedimientos();
                       } catch (error) {
                         setOrdenesProcedimientosPrint([]);
                         setMsg(error?.message || 'No se pudieron cargar las ordenes de procedimientos para impresion.');
