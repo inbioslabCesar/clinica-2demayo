@@ -233,7 +233,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     return Number(tarifa?.precio_particular || 0);
   };
 
-  const construirDetalleConsulta = (tarifa, consultaInfo) => {
+  const construirDetalleConsulta = (tarifa, consultaInfo, adicionalAutorizado = false) => {
     const precio = getPrecioConsultaNeto(tarifa);
     if (!Number.isFinite(precio) || precio < 0) {
       throw new Error("La tarifa de consulta no tiene un precio válido");
@@ -243,7 +243,9 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
       servicio_tipo: "consulta",
       servicio_id: Number(tarifa.id) || null,
       tarifa_id: Number(tarifa.id) || null,
-      descripcion: tarifa.descripcion || "Consulta médica",
+      descripcion: adicionalAutorizado ? `${tarifa.descripcion || "Consulta médica"} · Adicional autorizado` : (tarifa.descripcion || "Consulta médica"),
+      adicional_autorizado: adicionalAutorizado,
+      observacion_programacion: adicionalAutorizado ? "Adicional autorizado por recepción" : "",
       cantidad: 1,
       precio_unitario: precio,
       subtotal: precio,
@@ -1140,7 +1142,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     return true;
   };
 
-  const crearConsultaYDetalle = async ({ horaProgramadaOverride = "" } = {}) => {
+  const crearConsultaYDetalle = async ({ horaProgramadaOverride = "", adicionalAutorizado = false } = {}) => {
     const horaProgramada = String(horaProgramadaOverride || hora || "").slice(0, 5);
     const res = await authFetch(BASE_URL + "api_consultas.php", {
       method: "POST",
@@ -1153,6 +1155,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
         hora: horaProgramada,
         tipo_consulta: tipoConsultaPersistible,
         origen_creacion: resolverOrigenCreacion("agendada"),
+        adicional_autorizado: adicionalAutorizado,
       }),
     });
 
@@ -1194,7 +1197,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     };
 
     const tarifa = await obtenerTarifaConsulta(medicoId);
-    const detalleConsulta = construirDetalleConsulta(tarifa, consultaInfo);
+    const detalleConsulta = construirDetalleConsulta(tarifa, consultaInfo, adicionalAutorizado);
     const total = Number(detalleConsulta.subtotal || 0);
 
     return { consultaInfo, detalleConsulta, total };
@@ -1209,6 +1212,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     if (!iniciarAccion(accion)) return;
 
     let horaSeleccionada = String(hora || "").slice(0, 5);
+    let adicionalAutorizado = false;
     const agendaCheck = await validarAgendaAntesDeCotizar({
       authFetch,
       baseUrl: BASE_URL,
@@ -1220,8 +1224,9 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
         fecha: String(fecha || "").slice(0, 10),
         hora: horaSeleccionada,
       }],
-      onApplySuggestion: (_entry, nuevaHora) => {
+      onApplySuggestion: (_entry, nuevaHora, _nuevaFecha, meta = {}) => {
         horaSeleccionada = String(nuevaHora || horaSeleccionada).slice(0, 5);
+        adicionalAutorizado = Boolean(meta?.isAdicional);
         setHora(horaSeleccionada);
       },
     });
@@ -1237,6 +1242,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     try {
       const { consultaInfo, detalleConsulta, total } = await crearConsultaYDetalle({
         horaProgramadaOverride: horaSeleccionada,
+        adicionalAutorizado,
       });
       const cotizacionId = await registrarCotizacionConsulta(
         consultaInfo,

@@ -3421,7 +3421,11 @@ switch ($method) {
         // Para programada: valida bloque y cupos.
         // Para espontánea/reservada_sin_turno: permite cualquier hora, pero mantiene validación de conflicto exacto.
         $es_espontanea = ($tipo_consulta === 'espontanea');
-        $omitir_validacion_disponibilidad = $es_espontanea || $es_reservada_sin_turno;
+        // Adicional autorizado: recepción/administración confirmó (modal "Fuera de horario regular") programarla fuera del horario
+        // regular. Se omite el bloque de disponibilidad pero se mantiene la validación de conflicto exacto de hora.
+        $rolReserva = strtolower(trim((string)($_SESSION['usuario']['rol'] ?? '')));
+        $es_adicional_autorizado = !empty($data['adicional_autorizado']) && in_array($rolReserva, ['administrador', 'recepcionista'], true);
+        $omitir_validacion_disponibilidad = $es_espontanea || $es_reservada_sin_turno || $es_adicional_autorizado;
         try {
             $resultado = consultas_reservar_horario($conn, [
                 'paciente_id' => $paciente_id,

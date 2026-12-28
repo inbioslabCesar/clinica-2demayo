@@ -5095,6 +5095,27 @@ prueba('canal de la cita: se guarda por cita, rechaza canales o citas invalidas 
     }
 }, true);
 
+prueba('consulta fuera de horario regular: sin autorizacion se rechaza, con adicional autorizado se registra y un choque exacto sigue bloqueado', function () {
+    global $mysqli;
+    $p = $mysqli->query('SELECT id FROM pacientes ORDER BY id DESC LIMIT 1')->fetch_assoc();
+    $m = $mysqli->query('SELECT id FROM medicos ORDER BY id ASC LIMIT 1')->fetch_assoc();
+    if (!$p || !$m) { return; }
+    $fecha = '2031-03-10'; // dia sin disponibilidad configurada
+    $mysqli->query("DELETE FROM consultas WHERE fecha = '$fecha' AND paciente_id = " . (int)$p['id']);
+    $cuerpo = fn(array $extra = []) => json_encode(array_merge(['paciente_id' => (int)$p['id'], 'medico_id' => (int)$m['id'], 'fecha' => $fecha, 'hora' => '10:00', 'tipo_consulta' => 'programada', 'origen_creacion' => 'agendada'], $extra));
+    try {
+        $sin = ejecutarApi('api_consultas.php', 'POST', $cuerpo());
+        iguales(false, $sin['success'] ?? null, 'sin autorizacion: ' . json_encode($sin));
+        verdadero(strpos((string)($sin['error'] ?? ''), 'No hay disponibilidad') !== false, 'motivo: disponibilidad');
+        $con = ejecutarApi('api_consultas.php', 'POST', $cuerpo(['adicional_autorizado' => true]));
+        verdadero(($con['success'] ?? false) === true, 'con adicional autorizado: ' . json_encode($con));
+        $choque = ejecutarApi('api_consultas.php', 'POST', $cuerpo(['adicional_autorizado' => true]));
+        iguales(false, $choque['success'] ?? null, 'la misma hora del mismo medico sigue bloqueada: ' . json_encode($choque));
+    } finally {
+        $mysqli->query("DELETE FROM consultas WHERE fecha = '$fecha' AND paciente_id = " . (int)$p['id']);
+    }
+}, true);
+
 prueba('llegadas: minutos de espera y color', function () {
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
     iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));
