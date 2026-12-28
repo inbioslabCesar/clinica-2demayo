@@ -1,3 +1,4 @@
+import LlegadaBadge from "../components/LlegadaBadge";
 import { useEffect, useState } from "react";
 import { authFetch } from "../utils/apiClient";
 import { useNavigate } from "react-router-dom";
@@ -289,6 +290,26 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
       month: "2-digit",
       year: "numeric",
     });
+  };
+
+  const marcarLlegada = async (orden) => {
+    const pacienteId = Number(orden?.paciente_id || 0);
+    if (pacienteId <= 0) return;
+    try {
+      const res = await authFetch('api_llegadas.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accion: 'registrar', paciente_id: pacienteId }),
+      });
+      const data = await res.json();
+      if (!data?.success) throw new Error(data?.error || 'No se pudo registrar la llegada');
+      const ll = data.llegada || {};
+      setOrdenes((prev) => prev.map((o) => (Number(o.paciente_id || 0) === pacienteId
+        ? { ...o, llegada_en: ll.llegada_en || null, llegada_estimada: Number(ll.estimada || 0), espera_min: ll.espera_min ?? null }
+        : o)));
+    } catch (err) {
+      window.alert(err?.message || 'No se pudo registrar la llegada');
+    }
   };
 
   const getProgramacionBadge = (orden) => {
@@ -756,6 +777,16 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
                         <td className="px-4 py-3 text-sm font-medium text-gray-900">#{orden.id}</td>
                         <td className="px-4 py-3 text-sm text-gray-900">
                           <div className="font-medium">{orden.paciente_nombre} {orden.paciente_apellido}</div>
+                          <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} estimada={Number(orden.llegada_estimada) === 1} className="mt-1" />
+                          {!orden.llegada_en && Number(orden.paciente_id || 0) > 0 && String(orden.fecha_programada_operativa || orden.fecha || '').slice(0, 10) === new Date().toLocaleDateString('en-CA') && (
+                            <button
+                              type="button"
+                              onClick={() => marcarLlegada(orden)}
+                              className="mt-1 rounded-lg border border-emerald-300 bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                            >
+                              Llegó
+                            </button>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-sm text-gray-600">
                           {consultaIdVisual > 0 ? (

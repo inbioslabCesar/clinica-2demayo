@@ -147,11 +147,11 @@ final class LlegadasPaciente {
      * Llegadas vigentes de un conjunto de (paciente, fecha). Devuelve ['<paciente_id>|<fecha>' => llegada].
      * @param array<int,array{paciente_id:mixed,fecha:mixed}> $filas
      */
-    public static function mapaPorFilas(mysqli $conn, array $filas): array {
+    public static function mapaPorFilas(mysqli $conn, array $filas, string $campoFecha = 'fecha'): array {
         $porFecha = [];
         foreach ($filas as $f) {
             $pid = (int)($f['paciente_id'] ?? 0);
-            $fecha = substr((string)($f['fecha'] ?? ''), 0, 10);
+            $fecha = substr((string)($f[$campoFecha] ?? ''), 0, 10);
             if ($pid > 0 && self::fechaValida($fecha)) {
                 $porFecha[$fecha][$pid] = true;
             }
@@ -178,14 +178,15 @@ final class LlegadasPaciente {
     }
 
     /** Agrega llegada_en/llegada_origen/llegada_estimada a cada fila (en sitio). */
-    public static function adjuntar(mysqli $conn, array &$filas): void {
-        $mapa = self::mapaPorFilas($conn, $filas);
+    public static function adjuntar(mysqli $conn, array &$filas, string $campoFecha = 'fecha'): void {
+        $mapa = self::mapaPorFilas($conn, $filas, $campoFecha);
         foreach ($filas as &$f) {
-            $k = (int)($f['paciente_id'] ?? 0) . '|' . substr((string)($f['fecha'] ?? ''), 0, 10);
+            $k = (int)($f['paciente_id'] ?? 0) . '|' . substr((string)($f[$campoFecha] ?? ''), 0, 10);
             $l = $mapa[$k] ?? null;
             $f['llegada_en'] = $l['llegada_en'] ?? null;
             $f['llegada_origen'] = $l['origen'] ?? null;
             $f['llegada_estimada'] = $l ? (int)$l['estimada'] : 0;
+            $f['espera_min'] = self::esperaMinutos($f['llegada_en']);
         }
         unset($f);
     }

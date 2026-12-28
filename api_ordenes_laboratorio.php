@@ -3266,6 +3266,19 @@ switch ($method) {
                 $totalRegistros = max($totalRegistros, $totalFiltrado);
             }
 
+            // Hora de llegada del paciente a la clinica (la ve laboratorio junto al tiempo de espera)
+            if (is_file(__DIR__ . '/modules/LlegadasPaciente.php')) {
+                require_once __DIR__ . '/modules/LlegadasPaciente.php';
+                foreach ($ordenesSalida as &$ordLl) {
+                    if (empty($ordLl['paciente_id']) && !empty($ordLl['paciente_id_ref'])) {
+                        $ordLl['paciente_id'] = (int)$ordLl['paciente_id_ref'];
+                    }
+                    $ordLl['_fecha_llegada'] = substr((string)($ordLl['fecha_programada_operativa'] ?? $ordLl['fecha'] ?? ''), 0, 10);
+                }
+                unset($ordLl);
+                LlegadasPaciente::adjuntar($conn, $ordenesSalida, '_fecha_llegada');
+            }
+
             $payloadLight = [
                 'success' => true,
                 'ordenes' => $ordenesSalida,
