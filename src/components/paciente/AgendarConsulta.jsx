@@ -92,6 +92,14 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
   const consultaIdNum = Number(resolvedConsultaId || 0);
   const isEditingConsulta = hasEditIntent;
   const [tipoConsulta, setTipoConsulta] = useState("programada");
+  // El tipo se elige solo según la agenda del médico ese día (turnos -> programada; sin turnos: hoy -> espontánea, día posterior ->
+  // reservada sin turno). Si el usuario lo cambia a mano, el sistema ya no lo toca.
+  const [tipoAutomatico, setTipoAutomatico] = useState(false);
+  const [horariosKey, setHorariosKey] = useState("");
+  const setTipoConsultaManual = (valor) => {
+    setTipoAutomatico(false);
+    setTipoConsulta(valor);
+  };
   const esReservaSinTurno = tipoConsulta === "reservada_sin_turno";
   const tipoConsultaPersistible = esReservaSinTurno ? "programada" : tipoConsulta;
   const resolverOrigenCreacion = (origenFallback = "agendada") => (
@@ -447,6 +455,27 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     return () => { cancelled = true; };
   }, [pacienteId, tarifasConsulta, fecha, medicoIdRespaldo, tarifaIdConsulta, especialidadEfectiva]);
 
+  // Tipo de consulta automático según la disponibilidad del médico en la fecha elegida.
+  useEffect(() => {
+    if (isEditingConsulta || hayEpisodioFijo || cargandoHorarios) return;
+    const key = `${medicoIdRespaldo}|${String(fecha).slice(0, 10)}`;
+    if (!(medicoIdRespaldo > 0) || horariosKey !== key) return; // aún no llegaron los horarios de este médico y fecha
+    const puedeAutomatizar = tipoAutomatico || tipoConsulta === "programada";
+    if (!puedeAutomatizar) return;
+    const hoy = getLimaDate();
+    const dia = String(fecha).slice(0, 10);
+    const sinTurnos = (Array.isArray(horariosDisponibles) ? horariosDisponibles.length : 0) === 0;
+    let objetivo = "programada";
+    if (sinTurnos && dia === hoy) objetivo = "espontanea";
+    else if (sinTurnos && dia > hoy) objetivo = "reservada_sin_turno";
+    if (objetivo === tipoConsulta) {
+      if (objetivo === "programada" && tipoAutomatico) setTipoAutomatico(false);
+      return;
+    }
+    setTipoConsulta(objetivo);
+    setTipoAutomatico(objetivo !== "programada");
+  }, [isEditingConsulta, hayEpisodioFijo, cargandoHorarios, medicoIdRespaldo, fecha, horariosKey, horariosDisponibles, tipoConsulta, tipoAutomatico]);
+
   // Cargar horarios disponibles cuando se selecciona médico y fecha
   useEffect(() => {
     if (!(medicoIdRespaldo > 0 && fecha)) {
@@ -480,6 +509,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
           if (data.success) {
             setHorariosDisponibles(data.horarios_disponibles || []);
             setHorariosOcupados(Array.isArray(data.horarios_ocupados) ? data.horarios_ocupados : []);
+            setHorariosKey(`${medicoIdRespaldo}|${String(fecha).slice(0, 10)}`);
           } else {
             setHorariosDisponibles([]);
             setHorariosOcupados([]);
@@ -1223,6 +1253,8 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
         medicoId: Number(medicoId),
         fecha: String(fecha || "").slice(0, 10),
         hora: horaSeleccionada,
+        // Espontánea o reservada sin turno ya son el camino para atender fuera de agenda: no preguntar "adicional".
+        omitirAlertaFueraHorario: tipoConsulta === "espontanea" || esReservaSinTurno,
       }],
       onApplySuggestion: (_entry, nuevaHora, _nuevaFecha, meta = {}) => {
         horaSeleccionada = String(nuevaHora || horaSeleccionada).slice(0, 5);
@@ -1923,7 +1955,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
             )}
           <FormularioAgendarConsulta
             tipoConsulta={tipoConsulta}
-            setTipoConsulta={setTipoConsulta}
+            setTipoConsulta={setTipoConsultaManual}
             medicos={medicosConTarifa}
             tarifas={tarifasConsulta}
             coverageByTarifa={coverageByTarifa}
@@ -1932,7 +1964,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
             fecha={fecha}
             setFecha={setFecha}
             fechaHoy={getLimaDate()}
-            bloquearCambioFecha={tipoConsulta === "espontanea"}
+            bloquearCambioFecha={tipoConsulta === "espontanea" && !tipoAutomatico}
             episodioFijo={episodioFijo}
             hora={hora}
             setHora={setHora}
