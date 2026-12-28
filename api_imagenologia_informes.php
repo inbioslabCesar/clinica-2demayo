@@ -643,7 +643,14 @@ if ($method === 'PUT') {
         $stmt->close();
 
         episodio_marcar_agenda_imagen_atendida($mysqli, (int)($orden['id'] ?? 0), $usuarioId);
-        
+
+        // La orden también queda completada: antes solo pasaba a "completado" al subir archivos, así que un informe
+        // completado por recepción/administración sin archivos se veía "Pendiente" en el panel del médico.
+        $ordenIdCompleta = (int)($orden['id'] ?? 0);
+        if ($ordenIdCompleta > 0) {
+            $mysqli->query("UPDATE ordenes_imagen SET estado = 'completado' WHERE id = $ordenIdCompleta AND LOWER(COALESCE(estado, '')) NOT IN ('cancelado', 'cancelada')");
+        }
+
         echo json_encode(['success' => true, 'mensaje' => 'Informe marcado como completado']);
     } else {
         http_response_code(400);
