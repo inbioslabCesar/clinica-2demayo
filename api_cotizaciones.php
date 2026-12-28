@@ -892,6 +892,17 @@ function resolver_consulta_referente_por_cotizacion($conn, $cotizacionId) {
     // Una cotización hecha directo desde un cotizador (laboratorio, rayos X, ecografía...) se cotizó sin médico:
     // no debe ligarse por "mismo paciente y mismo día" a la consulta de otro médico (aparecía ese médico en la orden).
     $esCotizadorDirecto = $obs !== '' && preg_match('/desde cotizador/i', $obs) === 1;
+    if (!$esCotizadorDirecto && column_exists($conn, 'cotizaciones_detalle', 'medico_id')) {
+        // También es "sin médico" una cotización cuyo detalle no tiene consulta ni ningún médico asignado (venta particular).
+        $stmtSinMed = $conn->prepare("SELECT 1 FROM cotizaciones_detalle WHERE cotizacion_id = ? AND (LOWER(TRIM(servicio_tipo)) = 'consulta' OR COALESCE(medico_id, 0) > 0) LIMIT 1");
+        if ($stmtSinMed) {
+            $stmtSinMed->bind_param('i', $cotizacionId);
+            $stmtSinMed->execute();
+            $tieneMedicoEnDetalle = $stmtSinMed->get_result()->num_rows > 0;
+            $stmtSinMed->close();
+            $esCotizadorDirecto = !$tieneMedicoEnDetalle && !preg_match('/(consulta|hc)\s*#\s*\d+/i', $obs);
+        }
+    }
     if ($obs !== '' && preg_match('/consulta\s*#\s*(\d+)/i', $obs, $m)) {
         $idObs = (int)($m[1] ?? 0);
         if ($idObs > 0) return $idObs;
