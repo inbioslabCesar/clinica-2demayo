@@ -1,3 +1,4 @@
+import RecomendacionesFormateadas from "../components/print/RecomendacionesFormateadas";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -266,7 +267,7 @@ export default function ReevaluacionVisitaPage() {
         {String(hc?.recomendaciones || "").trim() && (
           <div className="mt-3">
             <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Recomendaciones</p>
-            <p className="whitespace-pre-line text-sm text-slate-700">{hc.recomendaciones}</p>
+            <div className="text-sm text-slate-700"><RecomendacionesFormateadas texto={hc.recomendaciones} /></div>
           </div>
         )}
         {historial.length > 0 && (

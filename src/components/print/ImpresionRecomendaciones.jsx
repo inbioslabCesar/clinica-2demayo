@@ -2,7 +2,7 @@ import { BASE_URL } from "../../config/config";
 import { formatColegiatura, formatProfesionalName } from "../../utils/profesionalDisplay";
 import { resolverEdadDisplayClinica } from "../../utils/edadClinica";
 import { obtenerCodigoDiagnostico, obtenerNombreDiagnostico } from "../../utils/diagnosticoImpresion";
-import { parsearRecomendaciones } from "../../utils/recomendacionesImpresion";
+import RecomendacionesFormateadas from "./RecomendacionesFormateadas";
 
 function resolveLogoUrl(rawValue) {
   const raw = String(rawValue || "").trim();
@@ -19,26 +19,6 @@ function formatearHora(fecha) {
   return fecha.toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
 }
 
-const UNIDAD_EM = 1.6;
-
-function LineaRecomendacion({ linea }) {
-  if (linea.tipo === "vacia") return <div style={{ height: "0.7em" }} aria-hidden="true" />;
-
-  const sangria = `${linea.nivel * UNIDAD_EM}em`;
-  const estiloTexto = { whiteSpace: "pre-wrap", overflowWrap: "anywhere", minWidth: 0 };
-
-  if (linea.tipo === "item") {
-    return (
-      <div className="flex items-start" style={{ marginLeft: sangria, breakInside: "avoid", pageBreakInside: "avoid", marginBottom: "0.15em" }}>
-        <span style={{ minWidth: `${(linea.hueco || 1) * UNIDAD_EM}em`, paddingRight: "0.3em", flexShrink: 0 }}>{linea.marcador}</span>
-        <span style={estiloTexto}>{linea.texto}</span>
-      </div>
-    );
-  }
-
-  return <p style={{ ...estiloTexto, marginLeft: sangria, breakInside: "avoid", pageBreakInside: "avoid", marginBottom: "0.15em" }}>{linea.texto}</p>;
-}
-
 /** Hoja A4 vertical con SOLO las recomendaciones del paciente (texto tal como se guardó), con los datos del médico y su firma. */
 export default function ImpresionRecomendaciones({ paciente, medicoInfo, configuracionClinica, diagnosticos, recomendaciones }) {
   const ahora = new Date();
@@ -50,7 +30,6 @@ export default function ImpresionRecomendaciones({ paciente, medicoInfo, configu
   const edad = resolverEdadDisplayClinica(paciente);
   const edadTexto = edad === "No registrada" ? "-" : edad;
   const diagnosticosArray = Array.isArray(diagnosticos) ? diagnosticos : [];
-  const lineas = parsearRecomendaciones(recomendaciones);
 
   return (
     <div
@@ -113,7 +92,7 @@ export default function ImpresionRecomendaciones({ paciente, medicoInfo, configu
         )}
 
         <section className="mb-4" style={{ fontSize: "11.5pt" }}>
-          {lineas.map((linea, index) => <LineaRecomendacion key={index} linea={linea} />)}
+          <RecomendacionesFormateadas texto={recomendaciones} />
         </section>
 
         <footer className="mt-6 flex justify-end" style={{ breakInside: "avoid", pageBreakInside: "avoid" }}>

@@ -203,7 +203,7 @@ function ModalSubidaRapidaImagenHC({ orden, onClose, onUploaded }) {
 }
 
 // ── Sub-panel para un tipo de imagen ─────────────────────────────────────────
-function PanelImagen({ tipo, label, emoji, color, consultaId, navigateWithDraft, pacienteId, medicoNombre, readOnly = false }) {
+function PanelImagen({ tipo, label, emoji, color, consultaId, navigateWithDraft, pacienteId, medicoNombre, readOnly = false, onImprimir = null }) {
   const [ordenes, setOrdenes]             = useState([]);
   const [loadingOrdenes, setLoadingOrdenes] = useState(false);
   const [ordenSubir, setOrdenSubir] = useState(null);
@@ -325,6 +325,17 @@ function PanelImagen({ tipo, label, emoji, color, consultaId, navigateWithDraft,
         </button>
       )}
 
+      {typeof onImprimir === "function" && ordenes.some((o) => String(o?.estado || "").toLowerCase() !== "cancelado") && (
+        <button
+          type="button"
+          onClick={() => onImprimir(ordenes)}
+          className="mb-3 ml-2 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          title={`Imprimir todas las solicitudes de ${label}`}
+        >
+          🖨️ Imprimir todas
+        </button>
+      )}
+
       {/* Lista de órdenes */}
       {loadingOrdenes && <p className="text-xs text-gray-400">Cargando...</p>}
       {!loadingOrdenes && ordenes.length === 0 && (
@@ -363,6 +374,16 @@ function PanelImagen({ tipo, label, emoji, color, consultaId, navigateWithDraft,
               {cotizBadge(ord)}
             </div>
             <div className="flex gap-1.5">
+              {typeof onImprimir === "function" && String(ord.estado || "").toLowerCase() !== "cancelado" && (
+                <button
+                  type="button"
+                  onClick={() => onImprimir([ord])}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  title="Imprimir solo esta solicitud"
+                >
+                  🖨️ Imprimir
+                </button>
+              )}
               {puedeVer(ord) && (
                 <button
                   type="button"
@@ -472,7 +493,7 @@ const STORAGE_KEY = "apoyo_diagnostico_tab";
 const EXAMENES_CACHE_KEY = "hc_lab_examenes_cache_v1";
 const EXAMENES_CACHE_TTL_MS = 10 * 60 * 1000;
 
-export default function TabsApoyoDiagnostico({ consultaId, pacienteId, resultadosLab, documentosExternosLabCount = 0, ordenesLab = [], onBeforeNavigate, readOnly = false }) {
+export default function TabsApoyoDiagnostico({ consultaId, pacienteId, resultadosLab, documentosExternosLabCount = 0, ordenesLab = [], onBeforeNavigate, readOnly = false, onImprimirProcedimientos = null, onImprimirImagen = null }) {
   const [tab, setTab] = useState(() => sessionStorage.getItem(STORAGE_KEY) || "laboratorio");
   const [adjuntosImagenPorTipo, setAdjuntosImagenPorTipo] = useState({ rx: 0, ecografia: 0, tomografia: 0 });
   const navigate = useNavigate();
@@ -910,16 +931,16 @@ export default function TabsApoyoDiagnostico({ consultaId, pacienteId, resultado
           </>
         )}
         {tab === "rx" && (
-          <PanelImagen tipo="rx" label="Rayos X" emoji="📸" color="sky" consultaId={consultaId} navigateWithDraft={navigateWithDraft} pacienteId={pacienteId} medicoNombre={medicoNombre} readOnly={readOnly} />
+          <PanelImagen tipo="rx" label="Rayos X" emoji="📸" color="sky" consultaId={consultaId} navigateWithDraft={navigateWithDraft} pacienteId={pacienteId} medicoNombre={medicoNombre} readOnly={readOnly} onImprimir={onImprimirImagen} />
         )}
         {tab === "ecografia" && (
-          <PanelImagen tipo="ecografia" label="Ecografía" emoji="🫀" color="violet" consultaId={consultaId} navigateWithDraft={navigateWithDraft} pacienteId={pacienteId} medicoNombre={medicoNombre} readOnly={readOnly} />
+          <PanelImagen tipo="ecografia" label="Ecografía" emoji="🫀" color="violet" consultaId={consultaId} navigateWithDraft={navigateWithDraft} pacienteId={pacienteId} medicoNombre={medicoNombre} readOnly={readOnly} onImprimir={onImprimirImagen} />
         )}
         {tab === "tomografia" && (
-          <PanelImagen tipo="tomografia" label="Tomografía" emoji="🔬" color="amber" consultaId={consultaId} navigateWithDraft={navigateWithDraft} pacienteId={pacienteId} medicoNombre={medicoNombre} readOnly={readOnly} />
+          <PanelImagen tipo="tomografia" label="Tomografía" emoji="🔬" color="amber" consultaId={consultaId} navigateWithDraft={navigateWithDraft} pacienteId={pacienteId} medicoNombre={medicoNombre} readOnly={readOnly} onImprimir={onImprimirImagen} />
         )}
         {tab === "procedimientos" && (
-          <SolicitudProcedimientos consultaId={consultaId} readOnly={readOnly} />
+          <SolicitudProcedimientos consultaId={consultaId} readOnly={readOnly} onImprimir={onImprimirProcedimientos} />
         )}
       </div>
     </div>

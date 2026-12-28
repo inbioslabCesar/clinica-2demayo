@@ -1,4 +1,5 @@
 ﻿
+import RecomendacionesFormateadas from "../components/print/RecomendacionesFormateadas";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -327,6 +328,27 @@ function HistoriaClinicaPage() {
   const [ordenesLab, setOrdenesLab] = useState([]);
   const [ordenesImagenPrint, setOrdenesImagenPrint] = useState([]);
   const [ordenesProcedimientosPrint, setOrdenesProcedimientosPrint] = useState([]);
+  // Impresión de solicitudes elegidas desde el panel (una sola o todas las visibles): no pisa las listas de los botones de abajo.
+  const [impSelProc, setImpSelProc] = useState(null);
+  const [impSelImagen, setImpSelImagen] = useState(null);
+  const imprimirSolicitudesElegidas = (tipo, ordenes) => {
+    const lista = (Array.isArray(ordenes) ? ordenes : []).filter((o) => String(o?.estado || '').toLowerCase() !== 'cancelado');
+    if (lista.length === 0) {
+      setMsg('No hay solicitudes activas para imprimir.');
+      return;
+    }
+    if (tipo === 'procedimientos') {
+      if (!printProcRef.current) return;
+      flushSync(() => setImpSelProc(lista));
+      handlePrintProcedimientos();
+      setTimeout(() => setImpSelProc(null), 2500);
+    } else {
+      if (!printImagenRef.current) return;
+      flushSync(() => setImpSelImagen(lista));
+      handlePrintImagen();
+      setTimeout(() => setImpSelImagen(null), 2500);
+    }
+  };
   const [cargandoOrdenesImagenPrint, setCargandoOrdenesImagenPrint] = useState(false);
   const [cargandoOrdenesProcedimientosPrint, setCargandoOrdenesProcedimientosPrint] = useState(false);
   const [generandoRecetaPdf, setGenerandoRecetaPdf] = useState(false);
@@ -3523,6 +3545,8 @@ function HistoriaClinicaPage() {
               ordenesLab={ordenesLab}
               onBeforeNavigate={persistDraftNow}
               readOnly={readOnly}
+              onImprimirProcedimientos={(lista) => imprimirSolicitudesElegidas('procedimientos', lista)}
+              onImprimirImagen={(lista) => imprimirSolicitudesElegidas('imagen', lista)}
             />
           </div>
           {/* Diagnósticos CIE10 */}
@@ -3589,8 +3613,8 @@ function HistoriaClinicaPage() {
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-800 mb-2">Recomendaciones</h3>
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 whitespace-pre-wrap">
-                    {String(hc?.recomendaciones || "").trim() || "Sin recomendaciones registradas."}
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                    {String(hc?.recomendaciones || "").trim() ? <RecomendacionesFormateadas texto={hc.recomendaciones} /> : "Sin recomendaciones registradas."}
                   </div>
                 </div>
               </div>
@@ -4070,6 +4094,7 @@ function HistoriaClinicaPage() {
                   type="button"
                   onClick={async () => {
                     if (cargandoOrdenesImagenPrint) return;
+                    flushSync(() => setImpSelImagen(null));
                     if (!printImagenRef.current) {
                       console.warn('Referencia de imagen no disponible');
                       return;
@@ -4117,6 +4142,7 @@ function HistoriaClinicaPage() {
                   type="button"
                   onClick={async () => {
                     if (cargandoOrdenesProcedimientosPrint) return;
+                    flushSync(() => setImpSelProc(null));
                     if (!printProcRef.current) {
                       console.warn('Referencia de procedimientos no disponible');
                       return;
@@ -5060,7 +5086,7 @@ function HistoriaClinicaPage() {
             medicoInfo={medicoInfo}
             firmaMedico={firmaMedico}
             configuracionClinica={configuracionClinica}
-            ordenes={ordenesImagenPrint}
+            ordenes={impSelImagen ?? ordenesImagenPrint}
             tipo="imagen"
           />
         </div>
@@ -5073,7 +5099,7 @@ function HistoriaClinicaPage() {
             medicoInfo={medicoInfo}
             firmaMedico={firmaMedico}
             configuracionClinica={configuracionClinica}
-            ordenes={ordenesProcedimientosPrint}
+            ordenes={impSelProc ?? ordenesProcedimientosPrint}
             tipo="procedimientos"
           />
         </div>

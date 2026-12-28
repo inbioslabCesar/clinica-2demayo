@@ -1,6 +1,8 @@
 // Impresión de las recomendaciones del paciente: se imprime EXACTAMENTE lo guardado. El sistema no agrega viñetas ni numeración propias;
 // solo se reconocen los marcadores que el texto ya trae (los del selector de protocolos o los pegados desde Word) para dibujarlos con sangría francesa.
 
+import { separarTamano } from "./formatoRecomendaciones.js";
+
 // Viñetas de Word que llegan como caracteres de la fuente Symbol/Wingdings (zona privada de Unicode) y se verían como un cuadro en el papel.
 const GLIFOS_WORD = /[\uF0B7\uF0A7\uF0A8\uF076\uF0D8]/g;
 
@@ -46,6 +48,8 @@ export function parsearRecomendaciones(texto) {
     const cuerpo = linea.slice(sangria.length);
     const m = cuerpo.match(MARCADOR);
     if (m) return { tipo: "item", nivel, marcador: m[1] || m[2] || m[3] || m[4], hueco: huecoDeSeparador(m[5]), texto: cuerpo.slice(m[0].length) };
-    return { tipo: "texto", nivel, texto: cuerpo };
+    // "# Título" / "## Subtítulo": tamaño de la línea (el formato **negrita**, __cursiva__ y ++subrayado++ lo dibuja quien imprime)
+    const { nivel: tamano, texto: sinTamano } = separarTamano(cuerpo);
+    return tamano ? { tipo: "texto", nivel, tamano, texto: sinTamano } : { tipo: "texto", nivel, texto: cuerpo };
   });
 }
