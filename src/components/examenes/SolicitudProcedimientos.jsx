@@ -13,7 +13,7 @@ const ESTADO_BADGE = {
   cancelado:  "bg-red-100 text-red-600",
 };
 
-export default function SolicitudProcedimientos({ consultaId, readOnly = false }) {
+export default function SolicitudProcedimientos({ consultaId, readOnly = false, onImprimir = null }) {
   const [catalogo, setCatalogo] = useState([]);
   const [seleccionados, setSeleccionados] = useState([]);
   const [buscar, setBuscar] = useState("");
@@ -290,6 +290,19 @@ export default function SolicitudProcedimientos({ consultaId, readOnly = false }
         <p className="text-sm text-gray-500">No hay procedimientos solicitados para esta consulta.</p>
       )}
 
+      {typeof onImprimir === "function" && ordenes.some((o) => String(o?.estado || "").toLowerCase() !== "cancelado") && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => onImprimir(ordenes)}
+            className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            title="Imprimir todas las solicitudes de procedimientos"
+          >
+            🖨️ Imprimir todos
+          </button>
+        </div>
+      )}
+
       {ordenes.map((o) => {
         const estado = String(o.estado || "pendiente").toLowerCase();
         const procs = Array.isArray(o.procedimientos) ? o.procedimientos : [];
@@ -314,6 +327,16 @@ export default function SolicitudProcedimientos({ consultaId, readOnly = false }
                   <span className="text-xs text-gray-500">— {procs.map((p) => p.descripcion).join(" · ")}</span>
                 )}
               </div>
+              {typeof onImprimir === "function" && estado !== "cancelado" && (
+                <button
+                  type="button"
+                  onClick={() => onImprimir([o])}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  title="Imprimir solo esta solicitud"
+                >
+                  🖨️ Imprimir
+                </button>
+              )}
               {cotizacion && (
                 <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${esPagada ? "bg-green-100 text-green-800" : "bg-orange-100 text-orange-700"}`}>
                   {esPagada ? "💰 Pagado" : `⏳ Pendiente pago · ${cotizacion.numero_comprobante || ""}`}

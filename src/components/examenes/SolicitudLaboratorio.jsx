@@ -1,8 +1,12 @@
 import { useState, useEffect } from "react";
+import { flushSync } from "react-dom";
 import { authFetch } from "../../utils/apiClient";
 
 import ExamenesSelector from "./ExamenesSelector";
 import ProtocolosLaboratorio from "./ProtocolosLaboratorio";
+import ImpresionAnalisisLaboratorio from "../print/ImpresionAnalisisLaboratorio";
+import { usePrintLaboratorio } from "../../hooks/usePrint";
+import { cargarContextoImpresionConsulta } from "../../utils/contextoImpresionConsulta";
 
 function toSafeText(value, fallback = "") {
   if (value === null || value === undefined) return fallback;
@@ -51,6 +55,12 @@ export default function SolicitudLaboratorio({ consultaId, mostrarPrecios = true
   const [puedeEscribirOrden, setPuedeEscribirOrden] = useState(true);
   const [mensajePermiso, setMensajePermiso] = useState("");
   const [editandoProtocolo, setEditandoProtocolo] = useState(false);
+  // Impresión de la solicitud desde esta misma pantalla (sin volver al final de la HC)
+  const { componentRef: printLabRef, handlePrint: handlePrintLab } = usePrintLaboratorio();
+  const [datosImpresion, setDatosImpresion] = useState(null);
+  const [imprimiendo, setImprimiendo] = useState(false);
+  const [guardadosKey, setGuardadosKey] = useState(null); // exámenes ya solicitados (ids ordenados) para saber si hay cambios sin solicitar
+  const claveExamenes = (lista) => Array.from(new Set((lista || []).map((it) => String(typeof it === 'object' && it !== null ? it.id : it)))).sort().join(',');
   // Obtener todos los exámenes disponibles para mostrar nombres seleccionados
   useEffect(() => {
     setCargandoCatalogo(true);
@@ -128,6 +138,7 @@ export default function SolicitudLaboratorio({ consultaId, mostrarPrecios = true
         if (activo && examIds.length > 0) {
           setExamenes((prev) => (Array.isArray(prev) && prev.length > 0 ? prev : examIds));
         }
+        if (activo) setGuardadosKey(claveExamenes(examIds));
       } catch {
         // Silencioso: si falla hidratación, el flujo manual sigue funcionando igual.
         if (activo) setTieneOrdenPendiente(false);
@@ -156,7 +167,8 @@ export default function SolicitudLaboratorio({ consultaId, mostrarPrecios = true
   // const totalConvenio = seleccionados.reduce((acc, ex) => acc + (parseFloat(ex.precio_convenio) || 0), 0);
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
+    e?.preventDefault?.();
+    let exito = false;
     setGuardando(true);
     setMsg("");
     setCotizResult(null);
@@ -206,6 +218,8 @@ export default function SolicitudLaboratorio({ consultaId, mostrarPrecios = true
         }
 
         setExamenes(examenesFinales);
+        setGuardadosKey(claveExamenes(examenesFinales));
+        exito = true;
         setTieneOrdenPendiente(modo !== 'cancelada_por_vacio');
         setCargaAnticipada(false);
         setTimeout(() => { setMsg(""); setCotizResult(null); }, 6000);
@@ -217,6 +231,40 @@ export default function SolicitudLaboratorio({ consultaId, mostrarPrecios = true
       setTimeout(() => setMsg(""), 5000);
     } finally {
       setGuardando(false);
+    }
+    return exito;
+  };
+
+  const imprimirSolicitud = async () => {
+    if (imprimiendo || guardando) return;
+    setImprimiendo(true);
+    try {
+      // Si hay exámenes marcados que aún no se solicitaron, primero se solicitan (no se imprime algo que no existe).
+      if (examenes.length > 0 && claveExamenes(examenes) !== guardadosKey) {
+        const seguir = window.confirm('Hay exámenes seleccionados que aún no se han solicitado.\n¿Solicitarlos ahora e imprimir?');
+        if (!seguir) return;
+        const ok = await handleSubmit(null);
+        if (!ok) return;
+      }
+      const cid = Number.parseInt(consultaId, 10);
+      const [contexto, resOrdenes] = await Promise.all([
+        cargarContextoImpresionConsulta(cid),
+        authFetch(`api_ordenes_laboratorio.php?consulta_id=${cid}&vista=hc_fast&_t=${Date.now()}`, { cache: 'no-store' }).then((r) => r.json()),
+      ]);
+      const ordenes = (Array.isArray(resOrdenes?.ordenes) ? resOrdenes.ordenes : [])
+        .filter((o) => !['cancelada', 'cancelado'].includes(String(o?.estado || '').toLowerCase()));
+      if (ordenes.length === 0) {
+        setMsg('No hay solicitudes de laboratorio para imprimir.');
+        setTimeout(() => setMsg(''), 4000);
+        return;
+      }
+      flushSync(() => setDatosImpresion({ ...contexto, ordenes }));
+      handlePrintLab();
+    } catch (err) {
+      setMsg(`Error: ${err?.message || 'No se pudo preparar la impresión.'}`);
+      setTimeout(() => setMsg(''), 5000);
+    } finally {
+      setImprimiendo(false);
     }
   };
 
@@ -372,6 +420,16 @@ export default function SolicitudLaboratorio({ consultaId, mostrarPrecios = true
             )}
           </button>
 
+          <button
+            type="button"
+            onClick={imprimirSolicitud}
+            disabled={imprimiendo || guardando || (examenes.length === 0 && !tieneOrdenPendiente)}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-white px-5 py-3 text-sm font-semibold text-emerald-800 shadow-sm hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
+            title="Imprimir la solicitud de laboratorio de esta consulta"
+          >
+            {imprimiendo ? 'Preparando...' : '🖨️ Imprimir'}
+          </button>
+
           {/* Contador de exámenes seleccionados */}
           <div className="text-sm text-emerald-700 font-medium text-center sm:text-right">
             {examenes.length === 0 ? (
@@ -401,6 +459,21 @@ export default function SolicitudLaboratorio({ consultaId, mostrarPrecios = true
           </div>
         )}
       </form>
+
+      {/* Hoja de impresión (oculta) de la solicitud de laboratorio */}
+      <div style={{ position: 'absolute', top: '-9999px', left: '-9999px' }}>
+        <div ref={printLabRef}>
+          {datosImpresion && (
+            <ImpresionAnalisisLaboratorio
+              paciente={datosImpresion.paciente}
+              ordenesLaboratorio={datosImpresion.ordenes}
+              medicoInfo={datosImpresion.medicoInfo}
+              firmaMedico={datosImpresion.firmaMedico}
+              configuracionClinica={datosImpresion.configuracionClinica}
+            />
+          )}
+        </div>
+      </div>
     </div>
   );
 }
