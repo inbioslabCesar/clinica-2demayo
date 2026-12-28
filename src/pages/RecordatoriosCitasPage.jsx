@@ -3587,14 +3587,9 @@ export default function RecordatoriosCitasPage() {
                               <span className="inline-flex rounded-full border border-amber-200 bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">
                                 💰 {String(item?.cotizacion_estado || "").toLowerCase() === "parcial" ? "Pago parcial" : "Falta cancelar"}
                               </span>
-                              {Number(item?.saldo_pendiente || 0) > 0 && (
-                                <div className="mt-1 text-xs font-semibold text-rose-700">Debe S/ {Number(item.saldo_pendiente).toFixed(2)}</div>
-                              )}
                             </>
                           ) : (() => {
                             const principal = estadoPrincipalItem(item, colaEstado);
-                            const gestion = String(item.estado_gestion || "pendiente");
-                            const intentos = Number(item.intentos || 0);
                             const prox = item.fecha_proximo_contacto ? String(item.fecha_proximo_contacto).replace("T", " ").slice(0, 16) : "";
                             const prioridadEspecial = !esReevaluacion && colaPrioridad !== "normal" && colaPrioridad !== "";
                             return (
@@ -3606,10 +3601,7 @@ export default function RecordatoriosCitasPage() {
                                     {principal.texto}
                                   </span>
                                 )}
-                                <div className="mt-1 text-xs text-slate-500">
-                                  Contacto: {estadoLabel(gestion)}{intentos > 0 ? ` · ${intentos} intento${intentos === 1 ? "" : "s"}` : ""}
-                                </div>
-                                {prox && <div className="text-xs text-slate-500">Próx. contacto: {prox}</div>}
+                                {prox && <div className="mt-1 text-xs text-slate-500">Llamar de nuevo:  {prox}</div>}
                                 {(colaEsSiguiente || prioridadEspecial) && (
                                   <div className="mt-1 flex flex-wrap gap-1">
                                     {colaEsSiguiente && (
@@ -3623,9 +3615,6 @@ export default function RecordatoriosCitasPage() {
                                       </span>
                                     )}
                                   </div>
-                                )}
-                                {Number(item?.saldo_pendiente || 0) > 0 && !esReevaluacion && (
-                                  <div className="mt-1 text-xs font-semibold text-amber-700">💰 Debe S/ {Number(item.saldo_pendiente).toFixed(2)}</div>
                                 )}
                               </>
                             );
