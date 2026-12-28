@@ -76,6 +76,13 @@ export default function AgendaDelDiaPage() {
     });
   }, [data, busqueda, tipo]);
 
+  const coincide = (valores) => {
+    const q = busqueda.trim().toLowerCase();
+    return !q || valores.some((v) => String(v || "").toLowerCase().includes(q));
+  };
+  const ventas = (data?.ventas_mostrador || []).filter((v) => coincide([v.paciente, v.productos, v.cotizacion_id]));
+  const pagosAnteriores = (data?.pagos_cuentas_anteriores || []).filter((v) => coincide([v.paciente, v.concepto, v.cotizacion_id]));
+
   const exportarExcel = () => {
     if (!data) return;
     const filas = citas.map((c) => ({
@@ -95,12 +102,21 @@ export default function AgendaDelDiaPage() {
     }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas), "Agenda");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ventas.map((v) => ({
+      Hora: v.hora, Cotización: v.cotizacion_id, Paciente: v.paciente, Productos: v.productos || "", Total: v.total, Cobrado: v.cobrado, Saldo: v.saldo, "Método": v.metodos || "", Registró: v.registrado_por || "",
+    }))), "Farmacia");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(pagosAnteriores.map((v) => ({
+      Hora: v.hora, Cotización: v.cotizacion_id, Paciente: v.paciente, Concepto: v.concepto || "", "Cotizada el": String(v.cotizacion_fecha || "").slice(0, 10), Monto: v.monto, "Método": v.metodo, "Saldo restante": v.saldo_restante, Registró: v.registrado_por || "",
+    }))), "Pagos anteriores");
     const resumen = [
       { Concepto: "Citas", Valor: data.resumen.total_citas },
       { Concepto: "Pacientes", Valor: data.resumen.pacientes },
       { Concepto: "Llegaron", Valor: data.resumen.llegaron },
       { Concepto: "Por cobrar", Valor: data.resumen.por_cobrar_monto },
       ...data.resumen.cobrado_por_metodo.map((m) => ({ Concepto: `Cobrado ${METODO_LABEL[m.metodo] || m.metodo}`, Valor: m.monto })),
+      { Concepto: "Farmacia vendido", Valor: data.resumen.ventas_mostrador_total },
+      { Concepto: "Farmacia cobrado", Valor: data.resumen.ventas_mostrador_cobrado },
+      { Concepto: "Pagos de cuentas anteriores", Valor: data.resumen.pagos_anteriores_total },
       { Concepto: "Total cobrado", Valor: data.resumen.cobrado_total },
     ];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(resumen), "Resumen");
@@ -182,6 +198,45 @@ export default function AgendaDelDiaPage() {
                   </tr>
                 );
               })}
+            </tbody>
+          </table>
+        </div>
+
+        <h3 className="mb-2 mt-8 text-lg font-semibold text-gray-800">
+          Ventas de mostrador (farmacia) <span className="text-sm font-normal text-gray-500">· vendido {soles(r?.ventas_mostrador_total)} · cobrado {soles(r?.ventas_mostrador_cobrado)} · saldo {soles(r?.ventas_mostrador_saldo)}</span>
+        </h3>
+        <div className="overflow-x-auto rounded border">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-100 text-left"><tr><th className="p-2">Hora</th><th className="p-2">Cot.</th><th className="p-2">Paciente</th><th className="p-2">Productos</th><th className="p-2 text-right">Total</th><th className="p-2 text-right">Cobrado</th><th className="p-2">Método</th><th className="p-2">Estado</th><th className="p-2">Registró</th></tr></thead>
+            <tbody>
+              {!cargando && ventas.length === 0 && <tr><td colSpan={9} className="p-3 text-center text-gray-500">Sin ventas de farmacia este día.</td></tr>}
+              {ventas.map((v) => (
+                <tr key={v.cotizacion_id} className="border-t align-top">
+                  <td className="p-2">{v.hora}</td><td className="p-2">#{v.cotizacion_id}</td><td className="p-2">{v.paciente}</td><td className="p-2">{v.productos}</td>
+                  <td className="p-2 text-right">{soles(v.total)}</td><td className="p-2 text-right">{soles(v.cobrado)}</td><td className="p-2">{METODO_LABEL[String(v.metodos || "").split(",")[0].trim()] || v.metodos || "—"}</td>
+                  <td className="p-2">{Number(v.saldo) > 0 ? <span className="rounded-full border border-rose-200 bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-800">Debe {soles(v.saldo)}</span> : <span className="rounded-full border border-emerald-200 bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Pagado</span>}</td>
+                  <td className="p-2 text-xs text-gray-600">{v.registrado_por || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <h3 className="mb-2 mt-8 text-lg font-semibold text-gray-800">
+          Pagos recibidos hoy de cuentas anteriores <span className="text-sm font-normal text-gray-500">· {soles(r?.pagos_anteriores_total)}</span>
+        </h3>
+        <div className="overflow-x-auto rounded border">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-100 text-left"><tr><th className="p-2">Hora</th><th className="p-2">Cot.</th><th className="p-2">Paciente</th><th className="p-2">Concepto</th><th className="p-2">Cotizada el</th><th className="p-2 text-right">Pagó</th><th className="p-2">Método</th><th className="p-2 text-right">Saldo restante</th><th className="p-2">Registró</th></tr></thead>
+            <tbody>
+              {!cargando && pagosAnteriores.length === 0 && <tr><td colSpan={9} className="p-3 text-center text-gray-500">Sin pagos de cuentas anteriores este día.</td></tr>}
+              {pagosAnteriores.map((v, i) => (
+                <tr key={`${v.cotizacion_id}-${i}`} className="border-t align-top">
+                  <td className="p-2">{v.hora}</td><td className="p-2">#{v.cotizacion_id}</td><td className="p-2">{v.paciente}</td><td className="p-2">{v.concepto || "—"}</td>
+                  <td className="p-2">{String(v.cotizacion_fecha || "").slice(0, 10)}</td><td className="p-2 text-right">{soles(v.monto)}</td><td className="p-2">{METODO_LABEL[v.metodo] || v.metodo}</td>
+                  <td className="p-2 text-right">{Number(v.saldo_restante) > 0 ? soles(v.saldo_restante) : "Cancelado"}</td><td className="p-2 text-xs text-gray-600">{v.registrado_por || "—"}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

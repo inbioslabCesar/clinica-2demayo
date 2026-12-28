@@ -153,6 +153,77 @@ while ($r = $res->fetch_assoc()) {
 }
 $st->close();
 
+// 3) Ventas de mostrador (farmacia): cotizaciones con items de farmacia hechas ese dia (no informativas ni anuladas)
+$ventas = [];
+$st = $conn->prepare("SELECT c.id, TIME(c.fecha) AS hora, c.estado, c.total, c.total_pagado, c.saldo_pendiente,
+        p.nombre AS pac_nombre, p.apellido AS pac_apellido, u.nombre AS registrado_por,
+        (SELECT GROUP_CONCAT(CONCAT(COALESCE(NULLIF(d.cantidad, 0), 1), ' x ', d.descripcion) SEPARATOR ' · ')
+           FROM cotizaciones_detalle d WHERE d.cotizacion_id = c.id AND LOWER(TRIM(d.servicio_tipo)) IN ('farmacia', 'medicamento', 'medicamentos') AND COALESCE(d.estado_item, 'activo') <> 'eliminado') AS productos,
+        (SELECT GROUP_CONCAT(DISTINCT LOWER(TRIM(b.tipo_pago)) SEPARATOR ', ')
+           FROM cotizacion_movimientos m JOIN cobros b ON b.id = m.cobro_id AND LOWER(COALESCE(b.estado, '')) = 'pagado' WHERE m.cotizacion_id = c.id) AS metodos
+    FROM cotizaciones c
+    LEFT JOIN pacientes p ON p.id = c.paciente_id
+    LEFT JOIN usuarios u ON u.id = c.usuario_id
+    WHERE DATE(c.fecha) = ? AND LOWER(COALESCE(c.estado, '')) NOT IN ('anulada', 'informativo')
+      AND EXISTS (SELECT 1 FROM cotizaciones_detalle d2 WHERE d2.cotizacion_id = c.id AND LOWER(TRIM(d2.servicio_tipo)) IN ('farmacia', 'medicamento', 'medicamentos') AND COALESCE(d2.estado_item, 'activo') <> 'eliminado')
+    ORDER BY c.fecha ASC, c.id ASC");
+$st->bind_param('s', $fecha);
+$st->execute();
+$res = $st->get_result();
+$ventasTotal = 0.0; $ventasCobrado = 0.0; $ventasSaldo = 0.0;
+while ($r = $res->fetch_assoc()) {
+    $nombre = trim(($r['pac_nombre'] ?? '') . ' ' . ($r['pac_apellido'] ?? ''));
+    $ventas[] = [
+        'cotizacion_id' => (int)$r['id'],
+        'hora' => substr((string)$r['hora'], 0, 5),
+        'paciente' => $nombre !== '' ? $nombre : 'Particular',
+        'productos' => $r['productos'],
+        'total' => (float)$r['total'],
+        'cobrado' => (float)$r['total_pagado'],
+        'saldo' => (float)$r['saldo_pendiente'],
+        'estado' => $r['estado'],
+        'metodos' => $r['metodos'],
+        'registrado_por' => $r['registrado_por'],
+    ];
+    $ventasTotal += (float)$r['total'];
+    $ventasCobrado += (float)$r['total_pagado'];
+    $ventasSaldo += (float)$r['saldo_pendiente'];
+}
+$st->close();
+
+// 4) Pagos recibidos ese dia de cuentas de otros dias (las "CANCELO" de la hoja): abonos de cotizaciones anteriores
+$pagosAnteriores = [];
+$pagosAnterioresTotal = 0.0;
+$st = $conn->prepare("SELECT m.cotizacion_id, m.monto, TIME(m.created_at) AS hora, LOWER(TRIM(COALESCE(b.tipo_pago, 'otro'))) AS metodo,
+        c.fecha AS cot_fecha, c.saldo_pendiente, p.nombre AS pac_nombre, p.apellido AS pac_apellido, u.nombre AS usuario,
+        (SELECT d.descripcion FROM cotizaciones_detalle d WHERE d.cotizacion_id = c.id AND COALESCE(d.estado_item, 'activo') <> 'eliminado' ORDER BY d.id ASC LIMIT 1) AS concepto
+    FROM cotizacion_movimientos m
+    JOIN cobros b ON b.id = m.cobro_id AND LOWER(COALESCE(b.estado, '')) = 'pagado'
+    JOIN cotizaciones c ON c.id = m.cotizacion_id
+    LEFT JOIN pacientes p ON p.id = c.paciente_id
+    LEFT JOIN usuarios u ON u.id = m.usuario_id
+    WHERE DATE(m.created_at) = ? AND DATE(c.fecha) < ? AND COALESCE(m.monto, 0) > 0
+    ORDER BY m.created_at ASC, m.id ASC");
+$st->bind_param('ss', $fecha, $fecha);
+$st->execute();
+$res = $st->get_result();
+while ($r = $res->fetch_assoc()) {
+    $nombre = trim(($r['pac_nombre'] ?? '') . ' ' . ($r['pac_apellido'] ?? ''));
+    $pagosAnteriores[] = [
+        'cotizacion_id' => (int)$r['cotizacion_id'],
+        'hora' => substr((string)$r['hora'], 0, 5),
+        'paciente' => $nombre !== '' ? $nombre : 'Particular',
+        'concepto' => $r['concepto'],
+        'monto' => round((float)$r['monto'], 2),
+        'metodo' => $r['metodo'],
+        'cotizacion_fecha' => $r['cot_fecha'],
+        'saldo_restante' => round((float)$r['saldo_pendiente'], 2),
+        'registrado_por' => $r['usuario'],
+    ];
+    $pagosAnterioresTotal += (float)$r['monto'];
+}
+$st->close();
+
 $pacientes = [];
 $porCobrar = [];
 $llegaron = 0;
@@ -167,6 +238,8 @@ ad_responder(200, [
     'fecha' => $fecha,
     'ahora' => date('Y-m-d H:i:s'),
     'citas' => $filas,
+    'ventas_mostrador' => $ventas,
+    'pagos_cuentas_anteriores' => $pagosAnteriores,
     'resumen' => [
         'total_citas' => count($filas),
         'pacientes' => count($pacientes),
@@ -175,5 +248,9 @@ ad_responder(200, [
         'por_cobrar_monto' => round(array_sum($porCobrar), 2),
         'cobrado_total' => round($totalCobrado, 2),
         'cobrado_por_metodo' => $cobros,
+        'ventas_mostrador_total' => round($ventasTotal, 2),
+        'ventas_mostrador_cobrado' => round($ventasCobrado, 2),
+        'ventas_mostrador_saldo' => round($ventasSaldo, 2),
+        'pagos_anteriores_total' => round($pagosAnterioresTotal, 2),
     ],
 ]);

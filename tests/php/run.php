@@ -5033,6 +5033,11 @@ prueba('agenda del dia (API): devuelve citas ordenadas por hora, resumen coheren
     iguales($orden, $horas, 'ordenadas por hora');
     $suma = 0; foreach ($r['resumen']['cobrado_por_metodo'] as $m) { $suma += $m['monto']; }
     verdadero(abs($suma - $r['resumen']['cobrado_total']) < 0.01, 'el total cobrado es la suma por metodo');
+    verdadero(is_array($r['ventas_mostrador']) && is_array($r['pagos_cuentas_anteriores']), 'secciones de farmacia y pagos anteriores');
+    $sv = 0; foreach ($r['ventas_mostrador'] as $v) { $sv += $v['total']; }
+    verdadero(abs($sv - $r['resumen']['ventas_mostrador_total']) < 0.01, 'el total de farmacia es la suma de sus ventas');
+    $sp = 0; foreach ($r['pagos_cuentas_anteriores'] as $v) { $sp += $v['monto']; }
+    verdadero(abs($sp - $r['resumen']['pagos_anteriores_total']) < 0.01, 'el total de pagos anteriores es la suma de sus pagos');
     $mal = $ejecutar('fecha=2026-13-45');
     iguales(false, $mal['success'] ?? null, 'fecha invalida');
 }, true);
