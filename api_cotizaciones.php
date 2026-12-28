@@ -889,6 +889,9 @@ function resolver_consulta_referente_por_cotizacion($conn, $cotizacionId) {
     $fechaRefDia = $fechaRefRaw !== '' ? substr($fechaRefRaw, 0, 10) : '';
 
     $obs = trim((string)($cot['observaciones'] ?? ''));
+    // Una cotización hecha directo desde un cotizador (laboratorio, rayos X, ecografía...) se cotizó sin médico:
+    // no debe ligarse por "mismo paciente y mismo día" a la consulta de otro médico (aparecía ese médico en la orden).
+    $esCotizadorDirecto = $obs !== '' && preg_match('/desde cotizador/i', $obs) === 1;
     if ($obs !== '' && preg_match('/consulta\s*#\s*(\d+)/i', $obs, $m)) {
         $idObs = (int)($m[1] ?? 0);
         if ($idObs > 0) return $idObs;
@@ -930,7 +933,7 @@ function resolver_consulta_referente_por_cotizacion($conn, $cotizacionId) {
             if ($consultaHon > 0) return $consultaHon;
 
             $medicoHon = (int)($rowHon['medico_id'] ?? 0);
-            if ($pacienteId > 0) {
+            if ($pacienteId > 0 && !$esCotizadorDirecto) {
                 if ($fechaRefDia !== '') {
                     if ($medicoHon > 0) {
                         $stmtConsDiaMed = $conn->prepare("SELECT id FROM consultas WHERE paciente_id = ? AND medico_id = ? AND fecha = ? ORDER BY id DESC LIMIT 1");
@@ -970,9 +973,10 @@ function resolver_consulta_referente_por_cotizacion($conn, $cotizacionId) {
         }
     }
 
-    // Fallback final incondicional: buscar consulta por paciente + fecha directamente,
-    // sin depender de la cadena de honorarios.
-    if ($pacienteId > 0 && $fechaRefDia !== '') {
+    // Fallback final: buscar consulta por paciente + fecha. NO aplica a una cotización hecha directo desde un cotizador
+    // (laboratorio, rayos X, ecografía...): esa se cotizó sin médico y no debe quedar ligada a la consulta del día
+    // del paciente (aparecía el médico de otra consulta en la orden de laboratorio).
+    if ($pacienteId > 0 && $fechaRefDia !== '' && !$esCotizadorDirecto) {
         $stmtDirect = $conn->prepare("SELECT id FROM consultas WHERE paciente_id = ? AND fecha = ? ORDER BY id DESC LIMIT 1");
         if ($stmtDirect) {
             $stmtDirect->bind_param("is", $pacienteId, $fechaRefDia);

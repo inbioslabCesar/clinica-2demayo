@@ -4856,6 +4856,29 @@ prueba('llegadas: la hora se guarda una vez, la manual reemplaza a la estimada y
     }
 }, true);
 
+prueba('cotización directa de laboratorio: no se liga a la consulta del dia del paciente (no aparece el medico de otra consulta)', function () {
+    global $mysqli, $marcador;
+    $row = $mysqli->query("SELECT paciente_id, id FROM consultas WHERE fecha = CURDATE() AND paciente_id > 0 LIMIT 1")->fetch_assoc();
+    $ex = $mysqli->query('SELECT id FROM examenes_laboratorio LIMIT 1')->fetch_assoc();
+    if (!$row || !$ex) { return; }
+    $payload = json_encode([
+        'client_request_id' => 'phptest:' . bin2hex(random_bytes(8)),
+        'paciente_id' => (int)$row['paciente_id'],
+        'modo_cotizacion' => 'normal',
+        'total' => 10,
+        'fecha_ref' => date('Y-m-d'),
+        'observaciones' => $marcador . ' Cotización registrada desde cotizador de Laboratorio',
+        'detalles' => [['servicio_tipo' => 'laboratorio', 'servicio_id' => (int)$ex['id'], 'descripcion' => 'PHPTEST', 'cantidad' => 1, 'precio_unitario' => 10, 'subtotal' => 10]],
+    ]);
+    $r = ejecutarApi('api_cotizaciones.php', 'POST', $payload);
+    verdadero(($r['success'] ?? false) === true, 'cotizacion: ' . json_encode($r));
+    $cid = (int)$r['cotizacion_id'];
+    $o = $mysqli->query("SELECT consulta_id FROM ordenes_laboratorio WHERE cotizacion_id = $cid LIMIT 1")->fetch_assoc();
+    verdadero($o !== null, 'debe existir la orden de laboratorio');
+    verdadero((int)($o['consulta_id'] ?? 0) === 0, 'la orden no debe ligarse a la consulta del dia: ' . json_encode($o));
+    $mysqli->query("DELETE FROM ordenes_laboratorio WHERE cotizacion_id = $cid");
+}, true);
+
 prueba('llegadas: minutos de espera y color', function () {
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
     iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));
