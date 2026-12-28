@@ -3558,7 +3558,7 @@ export default function RecordatoriosCitasPage() {
                               </span>
                             )}
                           </div>
-                          {!esReevaluacion && (
+                          {!esReevaluacion && (esFaltaCancelar || esPaqueteFinanciero || esCobroAnulado(item)) && (
                             <div className="mt-1">
                               <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${origenFinancieroBadge(item)}`}>
                                 {origenFinancieroLabel(item)}
