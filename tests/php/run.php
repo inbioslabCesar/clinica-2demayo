@@ -5012,6 +5012,31 @@ prueba('cotizaciones vencidas (API): anula la segura y rechaza la que ya no cump
     }
 }, true);
 
+prueba('agenda del dia (API): devuelve citas ordenadas por hora, resumen coherente y rechaza fecha invalida', function () {
+    global $mysqli;
+    $f = $mysqli->query("SELECT fecha FROM consultas WHERE fecha IS NOT NULL GROUP BY fecha ORDER BY COUNT(*) DESC LIMIT 1")->fetch_assoc();
+    if (!$f) { return; }
+    $tmp = tempnam(sys_get_temp_dir(), 'qs');
+    $ejecutar = function (string $qs) use ($tmp): array {
+        global $root;
+        file_put_contents($tmp, $qs);
+        $proc = proc_open([PHP_BINARY, $root . '/tests/php/support/http_harness.php', 'api_agenda_dia.php', 'GET', $tmp], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $out = stream_get_contents($pipes[1]); fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
+        return json_decode(trim($out), true) ?: ['_raw' => $out];
+    };
+    $r = $ejecutar('fecha=' . $f['fecha']);
+    @unlink($tmp);
+    verdadero(($r['success'] ?? false) === true, json_encode($r));
+    iguales(count($r['citas']), $r['resumen']['total_citas']);
+    $horas = array_column($r['citas'], 'hora');
+    $orden = $horas; sort($orden);
+    iguales($orden, $horas, 'ordenadas por hora');
+    $suma = 0; foreach ($r['resumen']['cobrado_por_metodo'] as $m) { $suma += $m['monto']; }
+    verdadero(abs($suma - $r['resumen']['cobrado_total']) < 0.01, 'el total cobrado es la suma por metodo');
+    $mal = $ejecutar('fecha=2026-13-45');
+    iguales(false, $mal['success'] ?? null, 'fecha invalida');
+}, true);
+
 prueba('llegadas: minutos de espera y color', function () {
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
     iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));

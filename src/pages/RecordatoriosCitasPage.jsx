@@ -2909,7 +2909,7 @@ export default function RecordatoriosCitasPage() {
             </div>
           </div>
 
-          <QuickAccessNav keys={["pacientes", "recordatorios", "listaConsultas", "cotizaciones", "reporteCaja"]} className="mt-4" />
+          <QuickAccessNav keys={["pacientes", "recordatorios", "agendaDia", "listaConsultas", "cotizaciones", "reporteCaja"]} className="mt-4" />
 
           <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-7">
             <div>
