@@ -3634,7 +3634,7 @@ export default function RecordatoriosCitasPage() {
                                   onClick={() => navigate(`/cobrar-cotizacion/${Number(item.cotizacion_id)}`)}
                                   className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
                                 >
-                                  💰 Ir a cobrar
+                                  💰 {Number(item?.saldo_pendiente || 0) > 0 ? `Cobrar saldo S/ ${Number(item.saldo_pendiente).toFixed(2)}` : "Ir a cobrar"}
                                 </button>
                               ) : (
                                 <span className="text-xs text-slate-500">Sin cotización vinculada</span>
@@ -3917,7 +3917,7 @@ export default function RecordatoriosCitasPage() {
                                 </button>
                               </>
                             )}
-                            {Number(item?.cotizacion_id || 0) > 0 && Number(item?.saldo_pendiente || 0) > 0 && !esReevaluacion && (
+                            {!esFaltaCancelar && Number(item?.cotizacion_id || 0) > 0 && Number(item?.saldo_pendiente || 0) > 0 && !esReevaluacion && (
                               <button
                                 type="button"
                                 onClick={() => navigate(`/cobrar-cotizacion/${Number(item.cotizacion_id)}`)}
