@@ -138,15 +138,24 @@ export default function ReservaRapida({ onClose, volverA = "/agenda-del-dia" }) 
         </div>
 
         <div className="mb-4">
-          <div className="mb-1 text-xs font-semibold text-gray-600">4 · Hora libre {nombreMedico && <span className="font-normal text-gray-500">de {nombreMedico}</span>}</div>
+          <div className="mb-1 text-xs font-semibold text-gray-600">4 · Hora {nombreMedico && <span className="font-normal text-gray-500">de {nombreMedico}</span>}</div>
           {!medicoId ? <div className="text-xs text-gray-400">Elige un médico para ver sus horas libres.</div>
             : cargandoHoras ? <div className="text-xs text-gray-500">Cargando horas…</div>
-            : horas.length === 0 ? <div className="text-xs text-amber-700">No hay horas libres ese día. Prueba otro día.</div>
-            : (
+            : horas.length === 0 ? (
+              <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                No hay horas libres regulares ese día. Puedes escribir la hora igualmente: en el siguiente paso el sistema te pedirá confirmar si se registra como <b>adicional</b> (con autorización del médico) o te sugerirá otras horas, igual que en los demás cotizadores.
+              </div>
+            ) : (
               <div className="flex max-h-28 flex-wrap gap-1 overflow-auto">
                 {horas.map((h) => <button type="button" key={h} onClick={() => setHora(h)} className={`rounded border px-2 py-1 text-xs font-semibold ${hora === h ? "border-emerald-600 bg-emerald-600 text-white" : "bg-white hover:bg-gray-50"}`}>{h}</button>)}
               </div>
             )}
+          {medicoId && !cargandoHoras && (
+            <label className="mt-2 flex items-center gap-2 text-xs text-gray-600">
+              {horas.length > 0 ? "¿Otra hora?" : "Hora:"}
+              <input type="time" value={hora} onChange={(e) => setHora(e.target.value)} className="rounded border px-2 py-1 text-sm" />
+            </label>
+          )}
         </div>
 
         <div className="mb-5">
