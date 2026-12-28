@@ -4883,6 +4883,30 @@ prueba('cotización directa de laboratorio: no se liga a la consulta del dia del
     $mysqli->query("DELETE FROM ordenes_laboratorio WHERE cotizacion_id = $cid");
 }, true);
 
+prueba('muestra tomada: se marca una sola vez, se puede deshacer y mide los minutos desde la llegada', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/MuestraLaboratorio.php';
+    iguales(true, MuestraLaboratorio::asegurarEsquema($mysqli), 'columnas');
+    $mysqli->query("INSERT INTO ordenes_laboratorio (examenes, paciente_id) VALUES ('[]', 987654322)");
+    $id = (int)$mysqli->insert_id;
+    try {
+        $a = MuestraLaboratorio::marcar($mysqli, $id, 5, false, '2031-01-15 09:30:00');
+        iguales('2031-01-15 09:30:00', $a['muestra_tomada_en']);
+        $b = MuestraLaboratorio::marcar($mysqli, $id, 6, false, '2031-01-15 09:45:00');
+        iguales('2031-01-15 09:30:00', $b['muestra_tomada_en'], 'no se sobrescribe la hora');
+        iguales(5, (int)$b['muestra_tomada_por']);
+        $filas = [['id' => $id, 'estado' => 'pendiente', 'llegada_en' => '2031-01-15 09:10:00']];
+        MuestraLaboratorio::adjuntar($mysqli, $filas);
+        iguales(20, $filas[0]['muestra_min'], 'minutos llegada -> muestra');
+        iguales(null, $filas[0]['resultado_min'], 'sin resultado aun');
+        $c = MuestraLaboratorio::marcar($mysqli, $id, 5, true);
+        iguales(null, $c['muestra_tomada_en']);
+    } finally {
+        $mysqli->query("DELETE FROM ordenes_laboratorio WHERE id = $id");
+    }
+    iguales(null, MuestraLaboratorio::minutosEntre('2031-01-15 10:00:00', '2031-01-15 09:00:00'), 'tiempo negativo no cuenta');
+}, true);
+
 prueba('llegadas: minutos de espera y color', function () {
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
     iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));

@@ -1874,6 +1874,31 @@ switch ($method) {
         // Crear nueva orden de laboratorio
         $data = json_decode(file_get_contents('php://input'), true);
         $accion = strtolower(trim((string)($data['action'] ?? '')));
+        if ($accion === 'marcar_muestra') {
+            // Muestra tomada: la marca quien toma la muestra (laboratorio/enfermeria) o recepcion/administracion.
+            $rolMuestra = strtolower(trim((string)$rolSesion));
+            if (!in_array($rolMuestra, ['administrador', 'recepcionista', 'enfermero', 'laboratorista'], true)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'error' => 'No autorizado'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            require_once __DIR__ . '/modules/MuestraLaboratorio.php';
+            $ordenIdMuestra = isset($data['orden_id']) && is_numeric($data['orden_id']) ? intval($data['orden_id']) : 0;
+            $deshacerMuestra = !empty($data['deshacer']);
+            if ($deshacerMuestra && !in_array($rolMuestra, ['administrador', 'recepcionista'], true)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'error' => 'Solo administración puede deshacer la muestra'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $resMuestra = MuestraLaboratorio::marcar($conn, $ordenIdMuestra, intval($sessionUsuario['id'] ?? 0), $deshacerMuestra);
+            if ($resMuestra === null) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'No se pudo registrar la muestra'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            echo json_encode(['success' => true, 'orden_id' => $ordenIdMuestra] + $resMuestra, JSON_UNESCAPED_UNICODE);
+            exit;
+        }
         if ($accion === 'desactivar_carga_anticipada') {
             $ordenIdDesactivar = isset($data['orden_id']) && is_numeric($data['orden_id']) ? intval($data['orden_id']) : 0;
             $cotizacionIdDesactivar = isset($data['cotizacion_id']) && is_numeric($data['cotizacion_id']) ? intval($data['cotizacion_id']) : 0;
@@ -3277,6 +3302,8 @@ switch ($method) {
                 }
                 unset($ordLl);
                 LlegadasPaciente::adjuntar($conn, $ordenesSalida, '_fecha_llegada');
+                require_once __DIR__ . '/modules/MuestraLaboratorio.php';
+                MuestraLaboratorio::adjuntar($conn, $ordenesSalida);
             }
 
             $payloadLight = [

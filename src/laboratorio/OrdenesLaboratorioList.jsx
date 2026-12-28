@@ -292,6 +292,26 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
     });
   };
 
+  const marcarMuestra = async (orden, deshacer = false) => {
+    if (deshacer && !window.confirm('¿Deshacer la muestra tomada de esta orden?')) return;
+    try {
+      const res = await authFetch('api_ordenes_laboratorio.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'marcar_muestra', orden_id: Number(orden.id), deshacer }),
+      });
+      const data = await res.json();
+      if (!data?.success) throw new Error(data?.error || 'No se pudo registrar la muestra');
+      const en = data.muestra_tomada_en || null;
+      const minutos = en && orden.llegada_en
+        ? Math.max(0, Math.floor((new Date(String(en).replace(' ', 'T')) - new Date(String(orden.llegada_en).replace(' ', 'T'))) / 60000))
+        : null;
+      setOrdenes((prev) => prev.map((o) => (o.id === orden.id ? { ...o, muestra_tomada_en: en, muestra_min: minutos } : o)));
+    } catch (err) {
+      window.alert(err?.message || 'No se pudo registrar la muestra');
+    }
+  };
+
   const marcarLlegada = async (orden) => {
     const pacienteId = Number(orden?.paciente_id || 0);
     if (pacienteId <= 0) return;
@@ -786,6 +806,28 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
                             >
                               Llegó
                             </button>
+                          )}
+                          {orden.muestra_tomada_en ? (
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              <span className="inline-flex items-center rounded-full border border-cyan-300 bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-800" title="Hora en que se tomó la muestra">
+                                🧪 Muestra {String(orden.muestra_tomada_en).slice(11, 16)}
+                                {orden.muestra_min !== null && orden.muestra_min !== undefined ? ` · ${orden.muestra_min} min desde la llegada` : ''}
+                              </span>
+                              <button type="button" onClick={() => marcarMuestra(orden, true)} className="text-[11px] text-gray-500 underline">deshacer</button>
+                            </div>
+                          ) : (
+                            (orden.estado_visual || orden.estado) === 'pendiente' && (
+                              <button
+                                type="button"
+                                onClick={() => marcarMuestra(orden)}
+                                className="mt-1 rounded-lg border border-cyan-300 bg-cyan-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-cyan-700"
+                              >
+                                🧪 Muestra tomada
+                              </button>
+                            )
+                          )}
+                          {orden.resultado_min !== null && orden.resultado_min !== undefined && (
+                            <div className="mt-1 text-[11px] text-emerald-700">✅ Resultado a los {orden.resultado_min} min de la llegada</div>
                           )}
                         </td>
                         <td className="px-4 py-3 text-sm text-gray-600">
