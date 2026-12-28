@@ -138,12 +138,16 @@ export default function ReservaRapida({ onClose, volverA = "/agenda-del-dia" }) 
         </div>
 
         <div className="mb-4">
-          <div className="mb-1 text-xs font-semibold text-gray-600">4 · Hora {nombreMedico && <span className="font-normal text-gray-500">de {nombreMedico}</span>}</div>
+          <div className="mb-1 text-xs font-semibold text-gray-600">4 · Hora {horas.length > 0 && medicoId ? "(consulta programada)" : ""} {nombreMedico && <span className="font-normal text-gray-500">de {nombreMedico}</span>}</div>
           {!medicoId ? <div className="text-xs text-gray-400">Elige un médico para ver sus horas libres.</div>
             : cargandoHoras ? <div className="text-xs text-gray-500">Cargando horas…</div>
             : horas.length === 0 ? (
               <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                No hay horas libres regulares ese día. Puedes escribir la hora igualmente: en el siguiente paso el sistema te pedirá confirmar si se registra como <b>adicional</b> (con autorización del médico) o te sugerirá otras horas, igual que en los demás cotizadores.
+                {fecha === mas(0)
+                  ? <>El médico no tiene turnos libres hoy. Escribe la hora: se registrará como <b>consulta espontánea</b> (requiere tu caja abierta).</>
+                  : fecha > mas(0)
+                    ? <>El médico no tiene turnos libres ese día. Escribe la hora: se registrará como <b>reservada sin turno</b>.</>
+                    : <>Esa fecha ya pasó.</>}
               </div>
             ) : (
               <div className="flex max-h-28 flex-wrap gap-1 overflow-auto">
