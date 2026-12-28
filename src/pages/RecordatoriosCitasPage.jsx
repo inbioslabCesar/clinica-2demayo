@@ -2713,10 +2713,67 @@ export default function RecordatoriosCitasPage() {
           const l = porClave.get(String(row?.llegada_clave || ""));
           return l ? { ...row, llegada_en: l.llegada_en, espera_min: l.espera_min ?? 0 } : row;
         }));
-        setMensaje(porClave.size > 1 ? `Llegada registrada en ${porClave.size} citas de hoy.` : "Llegada registrada.");
+        const saldoAlLlegar = Number(item?.saldo_pendiente || 0);
+        setMensaje(saldoAlLlegar > 0
+          ? `Llegada registrada. ⚠ Tiene un saldo de S/ ${saldoAlLlegar.toFixed(2)}: cóbrelo antes de pasar a atención.`
+          : (porClave.size > 1 ? `Llegada registrada en ${porClave.size} citas de hoy.` : "Llegada registrada."));
       }
     } catch (err) {
       setError(err?.message || "No se pudo actualizar la llegada");
+    }
+  };
+
+  const guardarPromesaPago = async (item) => {
+    const cotizacionId = Number(item?.cotizacion_id || 0);
+    if (cotizacionId <= 0) return;
+    const saldo = Number(item?.saldo_pendiente || 0);
+    const hoy = new Date();
+    const sumar = (d) => { const x = new Date(hoy); x.setDate(x.getDate() + d); return x.toLocaleDateString("en-CA"); };
+    const { isConfirmed, isDenied, value } = await Swal.fire({
+      title: "¿Cuándo pagaría el saldo?",
+      html: `
+        <div style="text-align:left;font-size:14px">
+          <div style="margin-bottom:6px">Saldo pendiente: <b>S/ ${saldo.toFixed(2)}</b></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+            ${[["Hoy", 0], ["Mañana", 1], ["En 3 días", 3], ["En 7 días", 7]].map(([t, d]) => `<button type="button" data-dias="${d}" class="swal2-styled" style="margin:0;padding:4px 10px;font-size:12px;background:#e0e7ff;color:#3730a3">${t}</button>`).join("")}
+          </div>
+          <input id="promesa-fecha" type="date" class="swal2-input" style="margin:0 0 8px 0;width:100%" min="${sumar(0)}" value="${item?.promesa_fecha || sumar(1)}">
+          <input id="promesa-nota" class="swal2-input" style="margin:0;width:100%" placeholder="Nota (opcional): quién paga, cómo..." value="${String(item?.promesa_nota || "").replace(/"/g, "&quot;")}">
+        </div>`,
+      showCancelButton: true,
+      showDenyButton: Boolean(item?.promesa_fecha),
+      confirmButtonText: "Guardar",
+      denyButtonText: "Quitar promesa",
+      cancelButtonText: "Cancelar",
+      didOpen: () => {
+        document.querySelectorAll("button[data-dias]").forEach((b) => b.addEventListener("click", () => {
+          const input = document.getElementById("promesa-fecha");
+          if (input) input.value = sumar(Number(b.getAttribute("data-dias")));
+        }));
+      },
+      preConfirm: () => {
+        const fecha = document.getElementById("promesa-fecha")?.value || "";
+        if (!fecha) { Swal.showValidationMessage("Elige una fecha"); return null; }
+        return { fecha, nota: document.getElementById("promesa-nota")?.value || "" };
+      },
+    });
+    if (!isConfirmed && !isDenied) return;
+    try {
+      const res = await authFetch("api_promesas_pago.php", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(isDenied
+          ? { accion: "quitar", cotizacion_id: cotizacionId }
+          : { accion: "guardar", cotizacion_id: cotizacionId, fecha_promesa: value.fecha, nota: value.nota }),
+      });
+      const data = await res.json();
+      if (!data?.success) throw new Error(data?.error || "No se pudo guardar la promesa");
+      setItems((prev) => prev.map((row) => (Number(row?.cotizacion_id || 0) === cotizacionId
+        ? { ...row, promesa_fecha: isDenied ? null : data.promesa_fecha, promesa_nota: isDenied ? null : (data.promesa_nota || ""), promesa_vencida: 0 }
+        : row)));
+      setMensaje(isDenied ? "Promesa de pago quitada." : "Promesa de pago registrada.");
+    } catch (err) {
+      setError(err?.message || "No se pudo guardar la promesa");
     }
   };
 
@@ -3618,6 +3675,11 @@ export default function RecordatoriosCitasPage() {
                               <span className="inline-flex rounded-full border border-amber-200 bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">
                                 💰 {String(item?.cotizacion_estado || "").toLowerCase() === "parcial" ? "Pago parcial" : "Falta cancelar"}
                               </span>
+                              {item?.promesa_fecha && (
+                                <div className={`mt-1 text-xs font-semibold ${Number(item.promesa_vencida) === 1 ? "text-red-700" : "text-indigo-700"}`} title={item.promesa_nota || ""}>
+                                  {Number(item.promesa_vencida) === 1 ? "⚠ Promesa vencida" : "📅 Pagará"} {formatFecha(item.promesa_fecha)}
+                                </div>
+                              )}
                             </>
                           ) : (() => {
                             const principal = estadoPrincipalItem(item, colaEstado);
@@ -3633,6 +3695,11 @@ export default function RecordatoriosCitasPage() {
                                   </span>
                                 )}
                                 {prox && <div className="mt-1 text-xs text-slate-500">Llamar de nuevo:  {prox}</div>}
+                                {item?.promesa_fecha && (
+                                  <div className={`mt-1 text-xs font-semibold ${Number(item.promesa_vencida) === 1 ? "text-red-700" : "text-indigo-700"}`} title={item.promesa_nota || ""}>
+                                    {Number(item.promesa_vencida) === 1 ? "⚠ Promesa vencida" : "📅 Pagará"} {formatFecha(item.promesa_fecha)}
+                                  </div>
+                                )}
                                 {(colaEsSiguiente || prioridadEspecial) && (
                                   <div className="mt-1 flex flex-wrap gap-1">
                                     {colaEsSiguiente && (
@@ -3657,6 +3724,7 @@ export default function RecordatoriosCitasPage() {
                           <div className="flex flex-wrap gap-2">
                             {esFaltaCancelar ? (
                               Number(item?.cotizacion_id || 0) > 0 ? (
+                                <>
                                 <button
                                   type="button"
                                   onClick={() => navigate(`/cobrar-cotizacion/${Number(item.cotizacion_id)}`)}
@@ -3664,6 +3732,15 @@ export default function RecordatoriosCitasPage() {
                                 >
                                   💰 {Number(item?.saldo_pendiente || 0) > 0 ? `Cobrar saldo S/ ${Number(item.saldo_pendiente).toFixed(2)}` : "Ir a cobrar"}
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() => guardarPromesaPago(item)}
+                                  title="Registrar cuándo prometió pagar"
+                                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                                >
+                                  📅 {item?.promesa_fecha ? "Cambiar promesa" : "¿Cuándo pagará?"}
+                                </button>
+                                </>
                               ) : (
                                 <span className="text-xs text-slate-500">Sin cotización vinculada</span>
                               )
@@ -3956,6 +4033,7 @@ export default function RecordatoriosCitasPage() {
                               </>
                             )}
                             {!esFaltaCancelar && Number(item?.cotizacion_id || 0) > 0 && Number(item?.saldo_pendiente || 0) > 0 && !esReevaluacion && (
+                              <>
                               <button
                                 type="button"
                                 onClick={() => navigate(`/cobrar-cotizacion/${Number(item.cotizacion_id)}`)}
@@ -3964,6 +4042,15 @@ export default function RecordatoriosCitasPage() {
                               >
                                 💰 Cobrar saldo S/ {Number(item.saldo_pendiente).toFixed(2)}
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => guardarPromesaPago(item)}
+                                title="Registrar cuándo prometió pagar"
+                                className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                              >
+                                📅 {item?.promesa_fecha ? "Cambiar promesa" : "¿Cuándo pagará?"}
+                              </button>
+                              </>
                             )}
                           </div>
                         </td>

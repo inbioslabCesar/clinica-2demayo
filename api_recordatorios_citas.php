@@ -9,6 +9,7 @@ require_once __DIR__ . '/modules/EpisodioAtencionModule.php';
 require_once __DIR__ . '/modules/ReevaluacionModule.php';
 require_once __DIR__ . '/modules/SeguimientoClinico.php';
 require_once __DIR__ . '/modules/LlegadasPaciente.php';
+require_once __DIR__ . '/modules/PromesasPago.php';
 api_liberar_sesion_lectura();
 
 function rc_require_session_roles(array $rolesPermitidos) {
@@ -2336,6 +2337,7 @@ if ($method === 'GET') {
         }
         return LlegadasPaciente::claveConsulta($it['id'] ?? 0);
     });
+        PromesasPago::adjuntar($conn, $response['items']);
         SeguimientoClinico::marcarFilasExoneradas($conn, $response['items']);
         echo json_encode($response);
         exit;
@@ -2900,6 +2902,7 @@ if ($method === 'GET') {
         }
         return LlegadasPaciente::claveConsulta($it['id'] ?? 0);
     });
+    PromesasPago::adjuntar($conn, $response['items']);
     SeguimientoClinico::marcarFilasExoneradas($conn, $response['items']);
     echo json_encode($response);
     exit;

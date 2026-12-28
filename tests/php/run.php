@@ -4885,6 +4885,52 @@ prueba('llegadas (API): registra la llegada a una consulta de hoy, rechaza otra 
     }
 }, true);
 
+prueba('promesa de pago: se guarda por cotizacion, vence si la fecha paso y hay saldo, y se quita', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/PromesasPago.php';
+    verdadero(PromesasPago::asegurarEsquema($mysqli), 'tabla');
+    $cot = 990100;
+    $mysqli->query("DELETE FROM cotizacion_promesas_pago WHERE cotizacion_id = $cot");
+    try {
+        iguales(false, PromesasPago::guardar($mysqli, $cot, '2031-02-30', 'x', 1), 'fecha invalida');
+        iguales(true, PromesasPago::guardar($mysqli, $cot, '2031-01-20', 'paga el esposo', 1));
+        iguales(true, PromesasPago::guardar($mysqli, $cot, '2031-01-25', 'cambio', 1), 'segunda vez reemplaza');
+        $filas = [['cotizacion_id' => $cot, 'saldo_pendiente' => 50], ['cotizacion_id' => $cot, 'saldo_pendiente' => 0], ['cotizacion_id' => 1, 'saldo_pendiente' => 10]];
+        PromesasPago::adjuntar($mysqli, $filas);
+        iguales('2031-01-25', $filas[0]['promesa_fecha']);
+        iguales('cambio', $filas[0]['promesa_nota']);
+        iguales(null, $filas[1]['promesa_fecha'], 'sin saldo la promesa ya no aplica');
+        iguales(null, $filas[2]['promesa_fecha']);
+        iguales(true, PromesasPago::estaVencida('2031-01-25', 50, '2031-01-26'));
+        iguales(false, PromesasPago::estaVencida('2031-01-25', 50, '2031-01-25'), 'el dia prometido aun no vence');
+        iguales(false, PromesasPago::estaVencida('2031-01-25', 0, '2031-02-01'), 'sin saldo no vence');
+        PromesasPago::quitar($mysqli, $cot);
+        $f2 = [['cotizacion_id' => $cot, 'saldo_pendiente' => 50]];
+        PromesasPago::adjuntar($mysqli, $f2);
+        iguales(null, $f2[0]['promesa_fecha']);
+    } finally {
+        $mysqli->query("DELETE FROM cotizacion_promesas_pago WHERE cotizacion_id = $cot");
+    }
+}, true);
+
+prueba('promesa de pago (API): rechaza fecha pasada y cotizacion sin saldo, guarda y quita', function () {
+    global $mysqli;
+    $c = $mysqli->query("SELECT id FROM cotizaciones WHERE saldo_pendiente > 0 AND estado IN ('pendiente','parcial') LIMIT 1")->fetch_assoc();
+    $sin = $mysqli->query("SELECT id FROM cotizaciones WHERE COALESCE(saldo_pendiente,0) = 0 LIMIT 1")->fetch_assoc();
+    if (!$c || !$sin) { return; }
+    $id = (int)$c['id'];
+    try {
+        $pasada = ejecutarApi('api_promesas_pago.php', 'POST', json_encode(['accion' => 'guardar', 'cotizacion_id' => $id, 'fecha_promesa' => '2020-01-01']));
+        iguales(false, $pasada['success'] ?? null, 'fecha anterior a hoy');
+        $nosaldo = ejecutarApi('api_promesas_pago.php', 'POST', json_encode(['accion' => 'guardar', 'cotizacion_id' => (int)$sin['id'], 'fecha_promesa' => date('Y-m-d', strtotime('+2 days'))]));
+        iguales(false, $nosaldo['success'] ?? null, 'sin saldo');
+        $ok = ejecutarApi('api_promesas_pago.php', 'POST', json_encode(['accion' => 'guardar', 'cotizacion_id' => $id, 'fecha_promesa' => date('Y-m-d', strtotime('+2 days')), 'nota' => 'PHPTEST']));
+        verdadero(($ok['success'] ?? false) === true, json_encode($ok));
+    } finally {
+        ejecutarApi('api_promesas_pago.php', 'POST', json_encode(['accion' => 'quitar', 'cotizacion_id' => $id]));
+    }
+}, true);
+
 prueba('llegadas: minutos de espera y color', function () {
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
     iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));
