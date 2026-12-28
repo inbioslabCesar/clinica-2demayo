@@ -1,3 +1,4 @@
+import LlegadaBadge from "../components/LlegadaBadge";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FiChevronDown, FiChevronUp, FiFileText, FiRefreshCw, FiTrash2, FiUser } from "react-icons/fi";
 import { useNavigate } from "react-router-dom";
@@ -525,6 +526,7 @@ export default function MisInformesImagenologiaPage({ usuario }) {
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs text-slate-700">{formatearFechaProgramada(orden.fecha_programada, orden.hora_programada)}</p>
+                        <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} estimada={Number(orden.llegada_estimada) === 1} className="mt-1" />
                         <p className="mt-0.5 text-xs text-slate-500">Solicitado: {formatearFechaSolicitud(orden.fecha)}</p>
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colaEstadoBadge(orden.cola_estado)}`}>
@@ -616,6 +618,7 @@ export default function MisInformesImagenologiaPage({ usuario }) {
                       <p className="mt-2 text-sm font-medium capitalize text-slate-700">{TIPO_LABEL[orden.tipo] || orden.tipo}</p>
                       {(orden.servicios_nombres || []).length > 0 && <p className="mt-1 text-xs text-slate-500">{orden.servicios_nombres.join(" · ")}</p>}
                       <p className="mt-1 text-xs text-slate-500">Programado: {formatearFechaProgramada(orden.fecha_programada, orden.hora_programada)}</p>
+                      <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} estimada={Number(orden.llegada_estimada) === 1} className="mt-1" />
                       <p className="mt-1 text-xs text-slate-500">Solicitado: {formatearFechaSolicitud(orden.fecha)}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-1">
                         <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colaEstadoBadge(orden.cola_estado)}`}>

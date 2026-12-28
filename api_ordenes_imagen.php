@@ -2388,6 +2388,15 @@ if ($method === 'GET') {
             $r['paciente'] = $pacienteMap[$pid] ?? null;
             $rows[] = $r;
         }
+        // Hora de llegada del paciente a la clinica (se ve junto a "Programado" para saber cuanto espera)
+        if (is_file(__DIR__ . '/modules/LlegadasPaciente.php')) {
+            require_once __DIR__ . '/modules/LlegadasPaciente.php';
+            foreach ($rows as &$rowLl) {
+                $rowLl['_fecha_llegada'] = substr((string)(($rowLl['fecha_programada'] ?? '') !== '' ? $rowLl['fecha_programada'] : ($rowLl['fecha'] ?? '')), 0, 10);
+            }
+            unset($rowLl);
+            LlegadasPaciente::adjuntar($conn, $rows, '_fecha_llegada');
+        }
         echo json_encode([
             'success' => true,
             'ordenes' => $rows,
