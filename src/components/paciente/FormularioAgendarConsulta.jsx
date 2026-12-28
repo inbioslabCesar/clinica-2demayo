@@ -182,6 +182,9 @@ function FormularioAgendarConsulta({
               {episodioFijo && !horariosDisponibles.some((h) => String(h.hora || "").slice(0, 5) === episodioFijo.hora) && (
                 <option value={episodioFijo.hora}>{episodioFijo.hora} - horario del episodio</option>
               )}
+              {hora && !episodioFijo && !horariosDisponibles.some((h) => String(h.hora || "").slice(0, 5) === String(hora).slice(0, 5)) && (
+                <option value={hora}>{String(hora).slice(0, 5)} - hora elegida (se validará: puede quedar como adicional)</option>
+              )}
               {horariosDisponibles.map((horario) => (
                 <option
                   key={`${horario.medico_id}-${horario.hora}`}
@@ -191,6 +194,15 @@ function FormularioAgendarConsulta({
                 </option>
               ))}
             </select>
+            {medicoId && fecha && !cargandoHorarios && !episodioFijo && horariosDisponibles.length === 0 ? (
+              <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                <div className="mb-1">Sin horarios regulares ese día. Puedes escribir la hora: al registrar, el sistema preguntará si se programa como <b>adicional</b> (con autorización del médico) o sugerirá otras horas.</div>
+                <label className="flex items-center gap-2">
+                  Hora:
+                  <input type="time" value={String(hora || "").slice(0, 5)} onChange={(e) => setHora(e.target.value)} className="rounded border px-2 py-1" />
+                </label>
+              </div>
+            ) : null}
           </>
         ) : (
           <>
