@@ -1,5 +1,4 @@
-﻿import { puedeAnularEliminar } from "../config/recepcionPermisos";
-import LlegadaBadge from "../components/LlegadaBadge";
+﻿import LlegadaBadge from "../components/LlegadaBadge";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { authFetch } from "../utils/apiClient";
@@ -747,8 +746,7 @@ function obtenerPrioridad(item) {
   return { nivel: "normal", etiqueta: "Normal", orden: 2, badge: "bg-sky-100 text-sky-700 border-sky-200" };
 }
 
-export default function RecordatoriosCitasPage({ usuario }) {
-  const puedeAnular = puedeAnularEliminar(usuario);
+export default function RecordatoriosCitasPage() {
   const navigate = useNavigate();
 
   const initialOrdenCitas = (() => {
@@ -3919,14 +3917,14 @@ export default function RecordatoriosCitasPage({ usuario }) {
                                 </button>
                               </>
                             )}
-                            {puedeAnular && Number(item?.cotizacion_id || 0) > 0 && !esReevaluacion && (
+                            {Number(item?.cotizacion_id || 0) > 0 && Number(item?.saldo_pendiente || 0) > 0 && !esReevaluacion && (
                               <button
                                 type="button"
-                                onClick={() => navigate(`/cotizaciones?accion=anular&cotizacion_id=${Number(item.cotizacion_id)}`)}
-                                title="Cancelar la cita: anula la cotización (pide motivo) y libera la agenda"
-                                className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
+                                onClick={() => navigate(`/cobrar-cotizacion/${Number(item.cotizacion_id)}`)}
+                                title="Cobrar el saldo que falta (cancelar la deuda)"
+                                className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
                               >
-                                Cancelar cita
+                                💰 Cobrar saldo S/ {Number(item.saldo_pendiente).toFixed(2)}
                               </button>
                             )}
                           </div>
