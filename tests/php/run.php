@@ -4931,6 +4931,87 @@ prueba('promesa de pago (API): rechaza fecha pasada y cotizacion sin saldo, guar
     }
 }, true);
 
+prueba('cotizaciones vencidas: solo las seguras, segun dias de espera y tipo; paquete o pago las dejan en revision', function () {
+    global $mysqli, $marcador;
+    require_once __DIR__ . '/../../modules/VencimientoCotizaciones.php';
+    $crear = function (int $diasAtras, string $tipo, float $pagado = 0) use ($mysqli, $marcador): int {
+        $fecha = date('Y-m-d H:i:s', strtotime("-{$diasAtras} days"));
+        $obs = $marcador . ' vencidas';
+        $mysqli->query("INSERT INTO cotizaciones (paciente_id, usuario_id, total, estado, saldo_pendiente, total_pagado, fecha, observaciones)
+            VALUES (0, 1, 50, 'pendiente', 50, 0, '$fecha', '$obs')");
+        $id = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO cotizaciones_detalle (cotizacion_id, servicio_tipo, servicio_id, descripcion, cantidad, precio_unitario, subtotal) VALUES ($id, '$tipo', 999999, 'PHPTEST', 1, 50, 50)");
+        if ($pagado > 0) {
+            $mysqli->query("INSERT INTO cotizacion_movimientos (cotizacion_id, tipo_movimiento, monto, saldo_anterior, saldo_nuevo, usuario_id) VALUES ($id, 'abono', $pagado, 50, 50, 1)");
+        }
+        return $id;
+    };
+    try {
+        $vieja = $crear(40, 'laboratorio');
+        $reciente = $crear(10, 'laboratorio');
+        $paquete = $crear(40, 'paquete');
+        $conPago = $crear(40, 'laboratorio', 10);
+        $farmVieja = $crear(8, 'farmacia');
+        $farmReciente = $crear(5, 'farmacia');
+        $cfg = ['dias_servicios' => 30, 'dias_farmacia' => 7];
+        $sim = VencimientoCotizaciones::simulacro($mysqli, $cfg, 5000);
+        $seg = array_column($sim['seguras'], 'id');
+        $rev = array_column($sim['revisar'], 'id');
+        verdadero(in_array($vieja, $seg, true), 'servicio viejo sin nada: segura');
+        verdadero(!in_array($reciente, array_merge($seg, $rev), true), 'reciente no se lista');
+        verdadero(in_array($paquete, $rev, true) && !in_array($paquete, $seg, true), 'paquete: a revisar');
+        verdadero(in_array($conPago, $rev, true) && !in_array($conPago, $seg, true), 'con movimiento de pago: a revisar');
+        verdadero(in_array($farmVieja, $seg, true), 'farmacia de 8 dias con umbral 7: segura');
+        verdadero(!in_array($farmReciente, array_merge($seg, $rev), true), 'farmacia de 5 dias no');
+        $apagado = VencimientoCotizaciones::simulacro($mysqli, ['dias_servicios' => 0, 'dias_farmacia' => 0], 5000);
+        iguales([], $apagado['seguras'], 'apagado no propone nada');
+        verdadero(VencimientoCotizaciones::puedeAnularComoVencida($mysqli, $vieja, $cfg), 'puede anular la segura');
+        verdadero(!VencimientoCotizaciones::puedeAnularComoVencida($mysqli, $paquete, $cfg), 'no el paquete');
+        verdadero(!VencimientoCotizaciones::puedeAnularComoVencida($mysqli, $reciente, $cfg), 'no la reciente');
+        verdadero(!VencimientoCotizaciones::puedeAnularComoVencida($mysqli, $vieja, ['dias_servicios' => 0, 'dias_farmacia' => 0]), 'no si esta apagado');
+    } finally {
+        limpiarDatosDePrueba($mysqli);
+    }
+}, true);
+
+prueba('cotizaciones vencidas (API): anula la segura y rechaza la que ya no cumple; el simulacro no cambia nada', function () {
+    global $mysqli, $marcador;
+    require_once __DIR__ . '/../../modules/VencimientoCotizaciones.php';
+    VencimientoCotizaciones::asegurarEsquema($mysqli);
+    $antes = $mysqli->query('SELECT dias_servicios, dias_farmacia FROM cotizaciones_vencimiento_config WHERE id = 1')->fetch_assoc();
+    $mysqli->query("INSERT INTO cotizaciones_vencimiento_config (id, dias_servicios, dias_farmacia) VALUES (1, 30, 7) ON DUPLICATE KEY UPDATE dias_servicios = 30, dias_farmacia = 7");
+    $mk = function (int $dias, string $tipo) use ($mysqli, $marcador): int {
+        $f = date('Y-m-d H:i:s', strtotime("-{$dias} days"));
+        $mysqli->query("INSERT INTO cotizaciones (paciente_id, usuario_id, total, estado, saldo_pendiente, total_pagado, fecha, observaciones) VALUES (0, 1, 20, 'pendiente', 20, 0, '$f', '$marcador vencidas api')");
+        $id = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO cotizaciones_detalle (cotizacion_id, servicio_tipo, servicio_id, descripcion, cantidad, precio_unitario, subtotal) VALUES ($id, '$tipo', 999999, 'PHPTEST', 1, 20, 20)");
+        return $id;
+    };
+    try {
+        $segura = $mk(45, 'laboratorio');
+        $reciente = $mk(3, 'laboratorio');
+        $lista = ejecutarApi('api_cotizaciones_vencidas.php', 'GET', '');
+        verdadero(($lista['success'] ?? false) === true, json_encode($lista));
+        verdadero(in_array($segura, array_column($lista['seguras'], 'id'), true), 'la segura aparece en el simulacro');
+        iguales('pendiente', $mysqli->query("SELECT estado FROM cotizaciones WHERE id = $segura")->fetch_assoc()['estado'], 'el simulacro no anula');
+        $rec = ejecutarApi('api_cotizaciones.php', 'POST', json_encode(['accion' => 'anular', 'cotizacion_id' => $reciente, 'vencida' => true, 'motivo' => 'Vencida sin pago']));
+        iguales(false, $rec['success'] ?? null, 'la reciente se rechaza');
+        iguales('pendiente', $mysqli->query("SELECT estado FROM cotizaciones WHERE id = $reciente")->fetch_assoc()['estado']);
+        $ok = ejecutarApi('api_cotizaciones.php', 'POST', json_encode(['accion' => 'anular', 'cotizacion_id' => $segura, 'vencida' => true, 'motivo' => 'Vencida sin pago (45 dias)']));
+        verdadero(($ok['success'] ?? false) === true, json_encode($ok));
+        $r = $mysqli->query("SELECT estado, motivo_anulacion FROM cotizaciones WHERE id = $segura")->fetch_assoc();
+        iguales('anulada', strtolower($r['estado']));
+        verdadero(strpos((string)$r['motivo_anulacion'], 'Vencida sin pago') === 0, 'motivo registrado');
+    } finally {
+        limpiarDatosDePrueba($mysqli);
+        if ($antes) {
+            $mysqli->query("UPDATE cotizaciones_vencimiento_config SET dias_servicios = " . (int)$antes['dias_servicios'] . ", dias_farmacia = " . (int)$antes['dias_farmacia'] . " WHERE id = 1");
+        } else {
+            $mysqli->query('DELETE FROM cotizaciones_vencimiento_config WHERE id = 1');
+        }
+    }
+}, true);
+
 prueba('llegadas: minutos de espera y color', function () {
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
     iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));

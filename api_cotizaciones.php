@@ -12,6 +12,7 @@ require_once __DIR__ . '/modules/BloqueAtencionModule.php';
 require_once __DIR__ . '/modules/EpisodioAtencionModule.php';
 require_once __DIR__ . '/modules/ConsultaClinicaModule.php';
 require_once __DIR__ . '/modules/OrdenesClinicasModule.php';
+require_once __DIR__ . '/modules/VencimientoCotizaciones.php';
 require_once __DIR__ . '/modules/PaqueteComercialModule.php';
 require_once __DIR__ . '/modules/HonorarioRecuperoModule.php';
 require_once __DIR__ . '/modules/AtencionModule.php';
@@ -5659,6 +5660,15 @@ function anular_cotizacion($conn, $data) {
 
     if (!$cotizacionId || !$usuarioId || $motivo === '') {
         respond(['success' => false, 'error' => 'Cotización, usuario y motivo son obligatorios'], 400);
+    }
+    // Anulacion por vencimiento (limpieza masiva): solo administrador y solo si sigue siendo vencida y segura.
+    if (!empty($data['vencida'])) {
+        if (trim((string)($_SESSION['usuario']['rol'] ?? '')) !== 'administrador') {
+            respond(['success' => false, 'error' => 'Solo el administrador puede anular cotizaciones vencidas'], 403);
+        }
+        if (!VencimientoCotizaciones::puedeAnularComoVencida($conn, $cotizacionId)) {
+            respond(['success' => false, 'error' => 'La cotización ya no cumple las condiciones para anularse como vencida'], 409);
+        }
     }
     if (!PermisoAnulacion::puedeSobreCotizacion($conn, $cotizacionId)) {
         respond(['success' => false, 'error' => 'No tiene permiso para anular cotizaciones con pagos. Solicítelo al administrador.'], 403);

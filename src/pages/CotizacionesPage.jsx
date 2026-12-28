@@ -2840,7 +2840,14 @@ export default function CotizacionesPage({ usuario }) {
       <div className="bg-white rounded-xl shadow border border-gray-200 p-4 md:p-6">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
           <h2 className="text-2xl font-bold" style={{ color: "var(--color-primary-dark)" }}>Atenciones/Cotizaciones</h2>
-          <div className="text-sm text-gray-600">Total registros: <b>{total}</b> · Filas operativas visibles: <b>{rowsOperativos.length}</b></div>
+          <div className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
+            {String(usuario?.rol || "") === "administrador" && (
+              <button type="button" onClick={() => navigate("/cotizaciones-vencidas")} className="rounded border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100">
+                🧹 Limpiar cotizaciones viejas
+              </button>
+            )}
+            <span>Total registros: <b>{total}</b> · Filas operativas visibles: <b>{rowsOperativos.length}</b></span>
+          </div>
         </div>
 
         <QuickAccessNav
