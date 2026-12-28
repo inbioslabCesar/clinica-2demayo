@@ -3580,7 +3580,7 @@ export default function RecordatoriosCitasPage() {
                             <span className="text-xs text-slate-400">Sin detalle</span>
                           )}
                         </td>
-                        <td className="p-3 text-slate-700">{esFaltaCancelar ? "-" : `${item.medico_nombre} ${item.medico_apellido}`}</td>
+                        <td className="p-3 text-slate-700">{esFaltaCancelar ? "-" : (`${item.medico_nombre || ""} ${item.medico_apellido || ""}`.trim() || <span className="text-xs text-slate-400">Sin médico</span>)}</td>
                         <td className="p-3">
                           {esFaltaCancelar ? (
                             <>

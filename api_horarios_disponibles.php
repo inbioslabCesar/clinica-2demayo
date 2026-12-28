@@ -213,6 +213,7 @@ if ($method === 'GET') {
                     . ($hasDetalleServ ? 'cd.servicio_id, ' : '')
                     . ($hasAgendaServicio ? 'a.servicio_id' : '0')
                     . ')'
+                    . ' AND LOWER(TRIM(COALESCE(a.servicio_tipo, ""))) NOT IN ("laboratorio", "farmacia", "paquete", "perfil")'
                 : '';
 
             $medicoParts = [];

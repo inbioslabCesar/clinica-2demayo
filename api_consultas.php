@@ -1166,6 +1166,7 @@ function consultas_stats_agenda_clinica_abierta_hoy($conn, $medicoId, $fechaYmd)
             . ($hasDetalleServ ? 'cd.servicio_id, ' : '')
             . ($hasAgendaServicioId ? 'a.servicio_id' : '0')
             . ')'
+            . ' AND LOWER(TRIM(COALESCE(a.servicio_tipo, "")))  NOT IN ("laboratorio", "farmacia", "paquete", "perfil")'
         : '';
 
     $medicoParts = [];
@@ -1380,6 +1381,7 @@ function consultas_calcular_siguiente_correlativo_reprogramacion($conn, $medicoI
             . ' FROM agenda_servicios_cotizacion a'
             . ' LEFT JOIN cotizaciones_detalle cd ON cd.id = a.cotizacion_detalle_id'
             . ' LEFT JOIN tarifas t ON t.id = COALESCE(cd.servicio_id, a.servicio_id)'
+            . ' AND LOWER(TRIM(COALESCE(a.servicio_tipo, ""))) NOT IN ("laboratorio", "farmacia", "paquete", "perfil")'
             . ($hasRas ? ' LEFT JOIN recordatorios_agenda_servicios ras ON ras.cotizacion_id = a.cotizacion_id' : '')
             . ' WHERE COALESCE(a.medico_id, cd.medico_id, t.medico_id, 0) = ?'
             . '   AND a.fecha_programada = ?'
