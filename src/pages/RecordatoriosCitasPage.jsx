@@ -19,22 +19,6 @@ const ESTADOS_GESTION = [
 const ORDER_STORAGE_KEY = "recordatorios_citas_orden_v1";
 const ROWS_STORAGE_KEY = "recordatorios_citas_rows_v1";
 
-function estadoBadgeClasses(estado) {
-  switch (estado) {
-    case "confirmado":
-      return "bg-emerald-100 text-emerald-700 border-emerald-200";
-    case "contactado":
-      return "bg-sky-100 text-sky-700 border-sky-200";
-    case "no_contesta":
-      return "bg-amber-100 text-amber-700 border-amber-200";
-    case "reprogramar":
-      return "bg-fuchsia-100 text-fuchsia-700 border-fuchsia-200";
-    case "cancelado":
-      return "bg-rose-100 text-rose-700 border-rose-200";
-    default:
-      return "bg-slate-100 text-slate-700 border-slate-200";
-  }
-}
 
 function formatFecha(fecha) {
   if (!fecha) return "-";
@@ -134,25 +118,36 @@ function estadoLabel(estado) {
   }
 }
 
-function colaEstadoLabel(estado) {
-  const t = String(estado || "").toLowerCase().trim();
-  if (t === "llego") return "Llegó";
-  if (t === "en_sala") return "En sala";
-  if (t === "llamando") return "Llamando";
-  if (t === "en_atencion") return "En atención";
-  if (t === "retirado") return "Retirado";
-  return "Pendiente";
+const ESTADO_PRINCIPAL_CLS = {
+  atencion: "border-violet-300 bg-violet-100 text-violet-800",
+  sala: "border-rose-300 bg-rose-100 text-rose-800",
+  confirmado: "border-emerald-300 bg-emerald-100 text-emerald-800",
+  reprogramar: "border-fuchsia-300 bg-fuchsia-100 text-fuchsia-800",
+  neutro: "border-slate-300 bg-slate-100 text-slate-700",
+  alerta: "border-amber-300 bg-amber-100 text-amber-800",
+  cancelado: "border-rose-300 bg-rose-100 text-rose-700",
+};
+
+// Un solo estado principal por fila: dónde está el paciente > si confirmó > pendiente de contactar.
+function estadoPrincipalItem(item, colaEstado) {
+  const cola = String(colaEstado || "").toLowerCase();
+  const gestion = String(item?.estado_gestion || "pendiente").toLowerCase();
+  if (cola === "en_atencion") return { tipo: "estado", texto: "🟣 En atención", cls: ESTADO_PRINCIPAL_CLS.atencion };
+  if (cola === "llamando") return { tipo: "estado", texto: "🔔 Llamando al paciente", cls: ESTADO_PRINCIPAL_CLS.sala };
+  if (cola === "en_sala") return { tipo: "estado", texto: "🔴 En sala", cls: ESTADO_PRINCIPAL_CLS.sala };
+  if (cola === "retirado") return { tipo: "estado", texto: "Se retiró", cls: ESTADO_PRINCIPAL_CLS.neutro };
+  if (item?.llegada_en || cola === "llego") {
+    return item?.llegada_en ? { tipo: "llegada" } : { tipo: "estado", texto: "🟢 Llegó", cls: ESTADO_PRINCIPAL_CLS.confirmado };
+  }
+  if (gestion === "confirmado") return { tipo: "estado", texto: "✅ Confirmó asistencia", cls: ESTADO_PRINCIPAL_CLS.confirmado };
+  if (gestion === "reprogramar") return { tipo: "estado", texto: "🔁 Por reprogramar", cls: ESTADO_PRINCIPAL_CLS.reprogramar };
+  if (gestion === "cancelado") return { tipo: "estado", texto: "Cancelado", cls: ESTADO_PRINCIPAL_CLS.cancelado };
+  if (gestion === "no_contesta") return { tipo: "estado", texto: "⚪ No contesta", cls: ESTADO_PRINCIPAL_CLS.neutro };
+  if (gestion === "contactado") return { tipo: "estado", texto: "📞 Contactado", cls: ESTADO_PRINCIPAL_CLS.alerta };
+  return { tipo: "estado", texto: "📞 Por confirmar", cls: ESTADO_PRINCIPAL_CLS.alerta };
 }
 
-function colaEstadoBadge(estado) {
-  const t = String(estado || "").toLowerCase().trim();
-  if (t === "en_sala") return "bg-rose-100 text-rose-700 border-rose-200";
-  if (t === "llamando") return "bg-amber-100 text-amber-700 border-amber-200";
-  if (t === "en_atencion") return "bg-emerald-100 text-emerald-700 border-emerald-200";
-  if (t === "llego") return "bg-sky-100 text-sky-700 border-sky-200";
-  if (t === "retirado") return "bg-slate-200 text-slate-700 border-slate-300";
-  return "bg-slate-100 text-slate-700 border-slate-200";
-}
+
 
 function colaPrioridadLabel(prioridad) {
   const p = String(prioridad || "").toLowerCase().trim();
@@ -3514,7 +3509,6 @@ export default function RecordatoriosCitasPage() {
                         </td>
                         <td className="p-3">
                           <div className="font-semibold text-slate-800">{item.paciente_nombre} {item.paciente_apellido}</div>
-                          <LlegadaBadge llegadaEn={item?.llegada_en} esperaMin={item?.espera_min} estimada={Number(item?.llegada_estimada) === 1} />
                           <div className="text-xs text-slate-600">DNI: {item.paciente_dni || "-"}</div>
                           <div className="text-xs text-slate-600">Tel: {item.paciente_telefono || "Sin telefono"}</div>
                           <div className="mt-1">
@@ -3589,39 +3583,53 @@ export default function RecordatoriosCitasPage() {
                         <td className="p-3 text-slate-700">{esFaltaCancelar ? "-" : `${item.medico_nombre} ${item.medico_apellido}`}</td>
                         <td className="p-3">
                           {esFaltaCancelar ? (
-                            <span className="inline-flex rounded-full border border-amber-200 bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">
-                              Pendiente pago
-                            </span>
-                          ) : (
-                            <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${estadoBadgeClasses(item.estado_gestion)}`}>
-                              {estadoLabel(item.estado_gestion)}
-                            </span>
-                          )}
-                          <div className="mt-1 text-xs text-slate-500">
-                            Prox: {item.fecha_proximo_contacto ? item.fecha_proximo_contacto.replace("T", " ") : "-"}
-                          </div>
-                          {!esReevaluacion && (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colaEstadoBadge(colaEstado)}`}>
-                              {colaCorrelativo > 0 ? `N-${colaCorrelativo} · ` : ""}{colaEstadoLabel(colaEstado)}
-                            </span>
-                            {colaEsSiguiente && (
-                              <span className="inline-flex rounded-full border border-indigo-200 bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                                Siguiente
+                            <>
+                              <span className="inline-flex rounded-full border border-amber-200 bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">
+                                💰 {String(item?.cotizacion_estado || "").toLowerCase() === "parcial" ? "Pago parcial" : "Falta cancelar"}
                               </span>
-                            )}
-                            <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colaPrioridadBadge(colaPrioridad)}`}>
-                              {colaPrioridadLabel(colaPrioridad)}
-                            </span>
-                          </div>
-                          )}
-                          {esFaltaCancelar && Number(item?.saldo_pendiente || 0) > 0 && (
-                            <div className="mt-1">
-                              <span className="inline-flex rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">
-                                {String(item?.cotizacion_estado || "").toLowerCase() === "parcial" ? "Pago parcial" : "Falta cancelar"}
-                              </span>
-                            </div>
-                          )}
+                              {Number(item?.saldo_pendiente || 0) > 0 && (
+                                <div className="mt-1 text-xs font-semibold text-rose-700">Debe S/ {Number(item.saldo_pendiente).toFixed(2)}</div>
+                              )}
+                            </>
+                          ) : (() => {
+                            const principal = estadoPrincipalItem(item, colaEstado);
+                            const gestion = String(item.estado_gestion || "pendiente");
+                            const intentos = Number(item.intentos || 0);
+                            const prox = item.fecha_proximo_contacto ? String(item.fecha_proximo_contacto).replace("T", " ").slice(0, 16) : "";
+                            const prioridadEspecial = !esReevaluacion && colaPrioridad !== "normal" && colaPrioridad !== "";
+                            return (
+                              <>
+                                {principal.tipo === "llegada" ? (
+                                  <LlegadaBadge llegadaEn={item.llegada_en} esperaMin={item.espera_min} estimada={Number(item.llegada_estimada) === 1} />
+                                ) : (
+                                  <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${principal.cls}`}>
+                                    {principal.texto}
+                                  </span>
+                                )}
+                                <div className="mt-1 text-xs text-slate-500">
+                                  Contacto: {estadoLabel(gestion)}{intentos > 0 ? ` · ${intentos} intento${intentos === 1 ? "" : "s"}` : ""}
+                                </div>
+                                {prox && <div className="text-xs text-slate-500">Próx. contacto: {prox}</div>}
+                                {(colaEsSiguiente || prioridadEspecial) && (
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    {colaEsSiguiente && (
+                                      <span className="inline-flex rounded-full border border-indigo-200 bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                                        Siguiente{colaCorrelativo > 0 ? ` · N-${colaCorrelativo}` : ""}
+                                      </span>
+                                    )}
+                                    {prioridadEspecial && (
+                                      <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colaPrioridadBadge(colaPrioridad)}`}>
+                                        {colaPrioridadLabel(colaPrioridad)}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                {Number(item?.saldo_pendiente || 0) > 0 && !esReevaluacion && (
+                                  <div className="mt-1 text-xs font-semibold text-amber-700">💰 Debe S/ {Number(item.saldo_pendiente).toFixed(2)}</div>
+                                )}
+                              </>
+                            );
+                          })()}
                         </td>
                         <td className="p-3 text-slate-700">{item.intentos || 0}</td>
                         <td className="p-3 text-xs text-slate-600">{item.observacion || "-"}</td>
