@@ -315,18 +315,25 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
   const marcarLlegada = async (orden) => {
     const pacienteId = Number(orden?.paciente_id || 0);
     if (pacienteId <= 0) return;
+    const cotizacionId = Number(orden?.cotizacion_id || 0);
+    const fechaSrv = String(orden?.fecha_programada_operativa || orden?.fecha || '').slice(0, 10);
+    const consultaId = Number(orden?.consulta_id || orden?.consulta_id_ref || 0);
+    const cita = cotizacionId > 0
+      ? { tipo: 'servicio', cotizacion_id: cotizacionId, servicio_tipo: 'laboratorio', fecha: fechaSrv }
+      : { tipo: 'consulta', consulta_id: consultaId };
     try {
       const res = await authFetch('api_llegadas.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accion: 'registrar', paciente_id: pacienteId }),
+        body: JSON.stringify({ accion: 'registrar', paciente_id: pacienteId, ...cita }),
       });
       const data = await res.json();
       if (!data?.success) throw new Error(data?.error || 'No se pudo registrar la llegada');
-      const ll = data.llegada || {};
-      setOrdenes((prev) => prev.map((o) => (Number(o.paciente_id || 0) === pacienteId
-        ? { ...o, llegada_en: ll.llegada_en || null, llegada_estimada: Number(ll.estimada || 0), espera_min: ll.espera_min ?? null }
-        : o)));
+      const porClave = new Map((data.llegadas || []).map((l) => [String(l.clave), l]));
+      setOrdenes((prev) => prev.map((o) => {
+        const l = porClave.get(String(o.llegada_clave || ''));
+        return l ? { ...o, llegada_en: l.llegada_en, espera_min: l.espera_min ?? 0 } : o;
+      }));
     } catch (err) {
       window.alert(err?.message || 'No se pudo registrar la llegada');
     }
@@ -797,8 +804,8 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
                         <td className="px-4 py-3 text-sm font-medium text-gray-900">#{orden.id}</td>
                         <td className="px-4 py-3 text-sm text-gray-900">
                           <div className="font-medium">{orden.paciente_nombre} {orden.paciente_apellido}</div>
-                          <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} estimada={Number(orden.llegada_estimada) === 1} desdePedido={Number(orden.espera_desde_pedido) === 1} className="mt-1" />
-                          {!orden.llegada_en && Number(orden.paciente_id || 0) > 0 && String(orden.fecha_programada_operativa || orden.fecha || '').slice(0, 10) === new Date().toLocaleDateString('en-CA') && (
+                          <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} className="mt-1" />
+                          {!orden.llegada_en && orden.llegada_clave && Number(orden.paciente_id || 0) > 0 && String(orden.fecha_programada_operativa || orden.fecha || '').slice(0, 10) === new Date().toLocaleDateString('en-CA') && (
                             <button
                               type="button"
                               onClick={() => marcarLlegada(orden)}

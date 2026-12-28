@@ -2325,7 +2325,17 @@ if ($method === 'GET') {
             ];
         }
 
-        LlegadasPaciente::adjuntar($conn, $response['items']);
+        LlegadasPaciente::adjuntar($conn, $response['items'], function ($it) {
+        // Solo las citas reales tienen llegada: consultas y servicios agendados (no faltas por cancelar ni reevaluaciones).
+        $tipoRec = (string)($it['recordatorio_tipo'] ?? '');
+        if ($tipoRec === 'falta_cancelar' || $tipoRec === 'reevaluacion' || (string)($it['origen'] ?? '') === 'reevaluacion') {
+            return '';
+        }
+        if ((string)($it['origen_consulta'] ?? '') === 'agenda_servicio') {
+            return LlegadasPaciente::claveServicio($it['cotizacion_id'] ?? 0, $it['servicio_tipo'] ?? '', $it['fecha'] ?? '');
+        }
+        return LlegadasPaciente::claveConsulta($it['id'] ?? 0);
+    });
         SeguimientoClinico::marcarFilasExoneradas($conn, $response['items']);
         echo json_encode($response);
         exit;
@@ -2879,7 +2889,17 @@ if ($method === 'GET') {
         ];
     }
 
-    LlegadasPaciente::adjuntar($conn, $response['items']);
+    LlegadasPaciente::adjuntar($conn, $response['items'], function ($it) {
+        // Solo las citas reales tienen llegada: consultas y servicios agendados (no faltas por cancelar ni reevaluaciones).
+        $tipoRec = (string)($it['recordatorio_tipo'] ?? '');
+        if ($tipoRec === 'falta_cancelar' || $tipoRec === 'reevaluacion' || (string)($it['origen'] ?? '') === 'reevaluacion') {
+            return '';
+        }
+        if ((string)($it['origen_consulta'] ?? '') === 'agenda_servicio') {
+            return LlegadasPaciente::claveServicio($it['cotizacion_id'] ?? 0, $it['servicio_tipo'] ?? '', $it['fecha'] ?? '');
+        }
+        return LlegadasPaciente::claveConsulta($it['id'] ?? 0);
+    });
     SeguimientoClinico::marcarFilasExoneradas($conn, $response['items']);
     echo json_encode($response);
     exit;

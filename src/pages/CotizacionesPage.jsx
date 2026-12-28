@@ -1,4 +1,3 @@
-import LlegadaBadge from "../components/LlegadaBadge";
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -1031,7 +1030,6 @@ const CotizacionRow = memo(function CotizacionRow({ row, canAnular, onCobrar, on
           )}
         </div>
         <div className="text-xs text-gray-500">DNI: {row.dni || "-"} | HC: {row.historia_clinica || "-"}</div>
-        <LlegadaBadge llegadaEn={row.llegada_en} esperaMin={row.espera_min} estimada={Number(row.llegada_estimada) === 1} desdePedido={Number(row.espera_desde_pedido) === 1} mostrarEspera={estadoRow !== "pagado"} className="mt-1" />
       </td>
       <td className="px-3 py-2">
         <span

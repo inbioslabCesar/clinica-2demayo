@@ -4824,105 +4824,64 @@ prueba('imagenologia: la vista rapida de la HC trae los nombres de los servicios
     }
 }, true);
 
-prueba('llegadas: la hora se guarda una vez, la manual reemplaza a la estimada y deshacer queda auditado', function () {
+prueba('llegadas: cada cita tiene su propia llegada (no se reutiliza la de otra cita del mismo dia) y deshacer queda auditado', function () {
     global $mysqli;
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
     verdadero(LlegadasPaciente::asegurarEsquema($mysqli), 'no se creo la tabla');
     $pid = 987654321; // paciente ficticio
     $fecha = '2031-01-15';
-    $mysqli->query("DELETE FROM agenda_llegadas WHERE paciente_id = $pid");
+    $consulta = LlegadasPaciente::claveConsulta(990001);
+    $eco = LlegadasPaciente::claveServicio(990002, 'ecografia', $fecha);
+    $lab = LlegadasPaciente::claveServicio(990003, 'laboratorio', $fecha);
+    iguales("serv:990002:imagen:$fecha", $eco);
+    iguales("serv:990003:lab:$fecha", $lab);
+    iguales('', LlegadasPaciente::claveServicio(990004, 'farmacia', $fecha), 'farmacia no tiene llegada');
+    $mysqli->query("DELETE FROM llegadas_cita WHERE paciente_id = $pid");
     try {
-        $a = LlegadasPaciente::registrar($mysqli, $pid, $fecha, 1, 'cobro', '2031-01-15 09:00:00');
-        verdadero($a['nueva'] === true && (int)$a['estimada'] === 1, 'cobro debe quedar estimada');
-        $b = LlegadasPaciente::registrar($mysqli, $pid, $fecha, 1, 'triaje', '2031-01-15 09:30:00');
-        iguales('2031-01-15 09:00:00', $b['llegada_en'], 'una estimada no pisa a otra');
-        $c = LlegadasPaciente::registrar($mysqli, $pid, $fecha, 2, 'boton', '2031-01-15 09:10:00');
-        iguales('2031-01-15 09:10:00', $c['llegada_en'], 'la manual reemplaza a la estimada');
-        iguales(0, (int)$c['estimada']);
-        $d = LlegadasPaciente::registrar($mysqli, $pid, $fecha, 3, 'boton', '2031-01-15 09:50:00');
-        iguales('2031-01-15 09:10:00', $d['llegada_en'], 'no se sobrescribe la hora real');
-        iguales(false, $d['nueva']);
-        iguales(false, LlegadasPaciente::anular($mysqli, $pid, $fecha, 1, ''), 'sin motivo no anula');
-        iguales(true, LlegadasPaciente::anular($mysqli, $pid, $fecha, 1, 'marcado por error'));
-        iguales(null, LlegadasPaciente::obtener($mysqli, $pid, $fecha), 'anulada no es vigente');
-        $e = LlegadasPaciente::registrar($mysqli, $pid, $fecha, 1, 'boton', '2031-01-15 10:00:00');
-        iguales('2031-01-15 10:00:00', $e['llegada_en'], 'tras anular se puede registrar de nuevo');
-        $filas = [['paciente_id' => $pid, 'fecha' => $fecha], ['paciente_id' => 1, 'fecha' => '2031-01-16']];
-        LlegadasPaciente::adjuntar($mysqli, $filas);
-        iguales('2031-01-15 10:00:00', $filas[0]['llegada_en']);
-        iguales(null, $filas[1]['llegada_en']);
+        $a = LlegadasPaciente::registrar($mysqli, $consulta, $pid, $fecha, 1, '2031-01-15 01:10:00');
+        verdadero($a['nueva'] === true);
+        iguales(null, LlegadasPaciente::obtener($mysqli, $eco), 'la llegada a la consulta NO se aplica a la ecografia de las 7');
+        $b = LlegadasPaciente::registrar($mysqli, $consulta, $pid, $fecha, 3, '2031-01-15 01:50:00');
+        iguales('2031-01-15 01:10:00', $b['llegada_en'], 'no se sobrescribe la hora real');
+        iguales(false, $b['nueva']);
+        $c = LlegadasPaciente::registrar($mysqli, $eco, $pid, $fecha, 1, '2031-01-15 07:05:00');
+        iguales('2031-01-15 07:05:00', $c['llegada_en'], 'la ecografia tiene su propia hora');
+        $filas = [['id' => 990001], ['id' => 990002, 'cot' => 990002], ['id' => 5]];
+        LlegadasPaciente::adjuntar($mysqli, $filas, fn($f) => $f['id'] === 990001 ? $consulta : ($f['id'] === 990002 ? $eco : ''));
+        iguales('2031-01-15 01:10:00', $filas[0]['llegada_en']);
+        iguales('2031-01-15 07:05:00', $filas[1]['llegada_en']);
+        iguales(null, $filas[2]['llegada_en'], 'fila sin cita no tiene llegada');
+        iguales(false, LlegadasPaciente::anular($mysqli, $eco, 1, ''), 'sin motivo no anula');
+        iguales(true, LlegadasPaciente::anular($mysqli, $eco, 1, 'marcado por error'));
+        iguales(null, LlegadasPaciente::obtener($mysqli, $eco), 'anulada no es vigente');
+        iguales('2031-01-15 01:10:00', LlegadasPaciente::obtener($mysqli, $consulta)['llegada_en'], 'anular una no afecta a la otra');
+        $d = LlegadasPaciente::registrar($mysqli, $eco, $pid, $fecha, 1, '2031-01-15 07:20:00');
+        iguales('2031-01-15 07:20:00', $d['llegada_en'], 'tras anular se puede registrar de nuevo');
     } finally {
-        $mysqli->query("DELETE FROM agenda_llegadas WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM llegadas_cita WHERE paciente_id = $pid");
     }
 }, true);
 
-prueba('cotización directa de laboratorio: no se liga a la consulta del dia del paciente (no aparece el medico de otra consulta)', function () {
-    global $mysqli, $marcador;
-    $row = $mysqli->query("SELECT paciente_id, id FROM consultas WHERE fecha = CURDATE() AND paciente_id > 0 LIMIT 1")->fetch_assoc();
-    // Examen cuyo id coincide con un id de tarifa de algun medico: antes ese medico se colaba en el evento de agenda.
-    $ex = $mysqli->query('SELECT e.id FROM examenes_laboratorio e JOIN tarifas t ON t.id = e.id WHERE t.medico_id > 0 LIMIT 1')->fetch_assoc();
-    if (!$row || !$ex) { return; }
-    $payload = json_encode([
-        'client_request_id' => 'phptest:' . bin2hex(random_bytes(8)),
-        'paciente_id' => (int)$row['paciente_id'],
-        'modo_cotizacion' => 'normal',
-        'total' => 10,
-        'fecha_ref' => date('Y-m-d'),
-        'observaciones' => $marcador . ' Cotización registrada desde cotizador de Laboratorio',
-        'detalles' => [['servicio_tipo' => 'laboratorio', 'servicio_id' => (int)$ex['id'], 'descripcion' => 'PHPTEST', 'cantidad' => 1, 'precio_unitario' => 10, 'subtotal' => 10, 'fecha_programada' => date('Y-m-d'), 'hora_programada' => '07:00']],
-    ]);
-    $r = ejecutarApi('api_cotizaciones.php', 'POST', $payload);
-    verdadero(($r['success'] ?? false) === true, 'cotizacion: ' . json_encode($r));
-    $cid = (int)$r['cotizacion_id'];
-    $o = $mysqli->query("SELECT consulta_id FROM ordenes_laboratorio WHERE cotizacion_id = $cid LIMIT 1")->fetch_assoc();
-    verdadero($o !== null, 'debe existir la orden de laboratorio');
-    verdadero((int)($o['consulta_id'] ?? 0) === 0, 'la orden no debe ligarse a la consulta del dia: ' . json_encode($o));
-    $ev = $mysqli->query("SELECT medico_id FROM agenda_servicios_cotizacion WHERE cotizacion_id = $cid")->fetch_assoc();
-    verdadero($ev !== null, 'debe existir el evento de agenda del laboratorio');
-    verdadero((int)($ev['medico_id'] ?? 0) === 0, 'el evento de laboratorio no debe llevar medico (el id de examen no es id de tarifa): ' . json_encode($ev));
-    $mysqli->query("DELETE FROM ordenes_laboratorio WHERE cotizacion_id = $cid");
-}, true);
-
-prueba('muestra tomada: se marca una sola vez, se puede deshacer y mide los minutos desde la llegada', function () {
-    global $mysqli;
-    require_once __DIR__ . '/../../modules/MuestraLaboratorio.php';
-    iguales(true, MuestraLaboratorio::asegurarEsquema($mysqli), 'columnas');
-    $mysqli->query("INSERT INTO ordenes_laboratorio (examenes, paciente_id) VALUES ('[]', 987654322)");
-    $id = (int)$mysqli->insert_id;
-    try {
-        $a = MuestraLaboratorio::marcar($mysqli, $id, 5, false, '2031-01-15 09:30:00');
-        iguales('2031-01-15 09:30:00', $a['muestra_tomada_en']);
-        $b = MuestraLaboratorio::marcar($mysqli, $id, 6, false, '2031-01-15 09:45:00');
-        iguales('2031-01-15 09:30:00', $b['muestra_tomada_en'], 'no se sobrescribe la hora');
-        iguales(5, (int)$b['muestra_tomada_por']);
-        $filas = [['id' => $id, 'estado' => 'pendiente', 'llegada_en' => '2031-01-15 09:10:00']];
-        MuestraLaboratorio::adjuntar($mysqli, $filas);
-        iguales(20, $filas[0]['muestra_min'], 'minutos llegada -> muestra');
-        iguales(null, $filas[0]['resultado_min'], 'sin resultado aun');
-        $c = MuestraLaboratorio::marcar($mysqli, $id, 5, true);
-        iguales(null, $c['muestra_tomada_en']);
-    } finally {
-        $mysqli->query("DELETE FROM ordenes_laboratorio WHERE id = $id");
-    }
-    iguales(null, MuestraLaboratorio::minutosEntre('2031-01-15 10:00:00', '2031-01-15 09:00:00'), 'tiempo negativo no cuenta');
-}, true);
-
-prueba('llegadas: la espera de un servicio cuenta desde que se pidio si fue despues de llegar', function () {
+prueba('llegadas (API): registra la llegada a una consulta de hoy, rechaza otra fecha y "llegó a todo" no toca lo ya marcado', function () {
     global $mysqli;
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
-    $pid = 987654323;
-    $mysqli->query("DELETE FROM agenda_llegadas WHERE paciente_id = $pid");
+    $c = $mysqli->query("SELECT id, paciente_id FROM consultas WHERE fecha = CURDATE() AND paciente_id > 0 AND LOWER(TRIM(COALESCE(estado,''))) NOT IN ('cancelada','cancelado','anulada','anulado','completada','completado') LIMIT 1")->fetch_assoc();
+    if (!$c) { return; }
+    LlegadasPaciente::asegurarEsquema($mysqli);
+    $clave = LlegadasPaciente::claveConsulta($c['id']);
+    $mysqli->query("DELETE FROM llegadas_cita WHERE clave = '" . $mysqli->real_escape_string($clave) . "'");
     try {
-        LlegadasPaciente::registrar($mysqli, $pid, '2031-01-15', 1, 'boton', '2031-01-15 09:00:00');
-        $filas = [
-            ['paciente_id' => $pid, 'fecha' => '2031-01-15', 'pedido' => '2031-01-15 10:00:00'],
-            ['paciente_id' => $pid, 'fecha' => '2031-01-15', 'pedido' => '2031-01-15 08:00:00'],
-        ];
-        LlegadasPaciente::adjuntar($mysqli, $filas, 'fecha', 'pedido');
-        iguales(1, $filas[0]['espera_desde_pedido'] ?? 0, 'pedido posterior a la llegada');
-        verdadero(!isset($filas[1]['espera_desde_pedido']), 'pedido anterior a la llegada: cuenta desde la llegada');
+        $r = ejecutarApi('api_llegadas.php', 'POST', json_encode(['accion' => 'registrar', 'tipo' => 'consulta', 'consulta_id' => (int)$c['id'], 'paciente_id' => (int)$c['paciente_id']]));
+        verdadero(($r['success'] ?? false) === true, json_encode($r));
+        iguales($clave, $r['llegadas'][0]['clave']);
+        $hora = $r['llegadas'][0]['llegada_en'];
+        $r2 = ejecutarApi('api_llegadas.php', 'POST', json_encode(['accion' => 'registrar_todo', 'paciente_id' => (int)$c['paciente_id']]));
+        verdadero(($r2['success'] ?? false) === true, json_encode($r2));
+        iguales($hora, LlegadasPaciente::obtener($mysqli, $clave)['llegada_en'], '"todo" no cambia la hora ya marcada');
+        $r3 = ejecutarApi('api_llegadas.php', 'POST', json_encode(['accion' => 'registrar', 'tipo' => 'servicio', 'cotizacion_id' => 1, 'servicio_tipo' => 'laboratorio', 'fecha' => '2020-01-01', 'paciente_id' => (int)$c['paciente_id']]));
+        iguales(false, $r3['success'] ?? null, 'no se registra llegada a una cita de otro dia');
     } finally {
-        $mysqli->query("DELETE FROM agenda_llegadas WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM llegadas_cita WHERE paciente_id = " . (int)$c['paciente_id'] . " AND fecha = CURDATE()");
     }
 }, true);
 

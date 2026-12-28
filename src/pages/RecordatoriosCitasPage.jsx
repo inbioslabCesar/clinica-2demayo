@@ -139,6 +139,18 @@ function estadoPrincipalItem(item, colaEstado) {
   if (item?.llegada_en || cola === "llego") {
     return item?.llegada_en ? { tipo: "llegada" } : { tipo: "estado", texto: "🟢 Llegó", cls: ESTADO_PRINCIPAL_CLS.confirmado };
   }
+  // Cita de hoy sin llegada: "Por llegar HH:MM" o "Atrasada N min" (la llegada la marca solo recepción).
+  const fechaItem = String(item?.fecha || "").slice(0, 10);
+  const horaItem = String(item?.hora || "").slice(0, 5);
+  const hoyLocal = new Date().toLocaleDateString("en-CA");
+  if (item?.llegada_clave && fechaItem === hoyLocal && /^\d{2}:\d{2}$/.test(horaItem)) {
+    const ahora = new Date();
+    const minutosAhora = ahora.getHours() * 60 + ahora.getMinutes();
+    const minutosCita = Number(horaItem.slice(0, 2)) * 60 + Number(horaItem.slice(3, 5));
+    const atraso = minutosAhora - minutosCita;
+    if (atraso > 10) return { tipo: "estado", texto: `⏰ Atrasada ${atraso} min (era ${horaItem})`, cls: ESTADO_PRINCIPAL_CLS.reprogramar };
+    return { tipo: "estado", texto: `⏳ Por llegar ${horaItem}`, cls: ESTADO_PRINCIPAL_CLS.neutro };
+  }
   if (gestion === "confirmado") return { tipo: "estado", texto: "✅ Confirmó asistencia", cls: ESTADO_PRINCIPAL_CLS.confirmado };
   if (gestion === "reprogramar") return { tipo: "estado", texto: "🔁 Por reprogramar", cls: ESTADO_PRINCIPAL_CLS.reprogramar };
   if (gestion === "cancelado") return { tipo: "estado", texto: "Cancelado", cls: ESTADO_PRINCIPAL_CLS.cancelado };
@@ -2653,12 +2665,26 @@ export default function RecordatoriosCitasPage() {
     }
   };
 
-  const registrarLlegada = async (item, anular = false) => {
+  // Descriptor de la cita de la fila: consulta o servicio agendado (cada cita tiene su propia llegada).
+  const descriptorLlegada = (item) => {
+    if (esRecordatorioAgendaServicio(item)) {
+      return {
+        tipo: "servicio",
+        cotizacion_id: Number(item?.cotizacion_id || 0),
+        servicio_tipo: String(item?.servicio_tipo || ""),
+        fecha: String(item?.fecha || "").slice(0, 10),
+      };
+    }
+    return { tipo: "consulta", consulta_id: Number(item?.id || 0) };
+  };
+
+  const registrarLlegada = async (item, modo = "uno") => {
     const pacienteId = Number(item?.paciente_id || 0);
     if (pacienteId <= 0) {
       setError("No se pudo registrar la llegada: falta el paciente.");
       return;
     }
+    const anular = modo === "anular";
     let motivo = "";
     if (anular) {
       motivo = String(window.prompt("¿Por qué se deshace la llegada? (ej. se marcó por error)") || "").trim();
@@ -2667,23 +2693,28 @@ export default function RecordatoriosCitasPage() {
     setMensaje("");
     setError("");
     try {
+      const body = modo === "todo"
+        ? { accion: "registrar_todo", paciente_id: pacienteId }
+        : { accion: anular ? "anular" : "registrar", paciente_id: pacienteId, motivo, ...descriptorLlegada(item) };
       const res = await authFetch(`api_llegadas.php`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accion: anular ? "anular" : "registrar", paciente_id: pacienteId, motivo }),
+        body: JSON.stringify(body),
       });
       const data = await res.json();
       if (!data?.success) throw new Error(data?.error || "No se pudo actualizar la llegada");
-      const ll = data?.llegada || null;
-      setItems((prev) => prev.map((row) => (Number(row?.paciente_id || 0) === pacienteId
-        ? {
-            ...row,
-            llegada_en: anular ? null : ll?.llegada_en || null,
-            llegada_estimada: anular ? 0 : Number(ll?.estimada || 0),
-            espera_min: anular ? null : (ll?.espera_min ?? null),
-          }
-        : row)));
-      setMensaje(anular ? "Llegada deshecha." : "Llegada registrada.");
+      if (anular) {
+        const clave = String(data?.clave || item?.llegada_clave || "");
+        setItems((prev) => prev.map((row) => (clave && row?.llegada_clave === clave ? { ...row, llegada_en: null, espera_min: null } : row)));
+        setMensaje("Llegada deshecha.");
+      } else {
+        const porClave = new Map((data?.llegadas || []).map((l) => [String(l.clave), l]));
+        setItems((prev) => prev.map((row) => {
+          const l = porClave.get(String(row?.llegada_clave || ""));
+          return l ? { ...row, llegada_en: l.llegada_en, espera_min: l.espera_min ?? 0 } : row;
+        }));
+        setMensaje(porClave.size > 1 ? `Llegada registrada en ${porClave.size} citas de hoy.` : "Llegada registrada.");
+      }
     } catch (err) {
       setError(err?.message || "No se pudo actualizar la llegada");
     }
@@ -3595,7 +3626,7 @@ export default function RecordatoriosCitasPage() {
                             return (
                               <>
                                 {principal.tipo === "llegada" ? (
-                                  <LlegadaBadge llegadaEn={item.llegada_en} esperaMin={item.espera_min} estimada={Number(item.llegada_estimada) === 1} />
+                                  <LlegadaBadge llegadaEn={item.llegada_en} esperaMin={item.espera_min} />
                                 ) : (
                                   <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${principal.cls}`}>
                                     {principal.texto}
@@ -3841,7 +3872,7 @@ export default function RecordatoriosCitasPage() {
                                 {item?.llegada_en ? (
                                   <button
                                     type="button"
-                                    onClick={() => registrarLlegada(item, true)}
+                                    onClick={() => registrarLlegada(item, "anular")}
                                     title="Deshacer la llegada (queda registrado el motivo)"
                                     className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100"
                                   >
@@ -3854,6 +3885,16 @@ export default function RecordatoriosCitasPage() {
                                     className="rounded-lg border border-emerald-300 bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
                                   >
                                     Llegó
+                                  </button>
+                                )}
+                                {!item?.llegada_en && items.filter((x) => Number(x?.paciente_id || 0) === Number(item?.paciente_id || 0) && x?.llegada_clave && !x?.llegada_en && String(x?.fecha || "").slice(0, 10) === String(item?.fecha || "").slice(0, 10)).length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => registrarLlegada(item, "todo")}
+                                    title="Marca la llegada en todas las citas de hoy de este paciente que aún no la tienen"
+                                    className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                                  >
+                                    Llegó a todo lo de hoy
                                   </button>
                                 )}
                                 <button

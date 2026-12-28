@@ -9555,16 +9555,6 @@ switch ($method) {
         $total = (int)$stmtCount->get_result()->fetch_assoc()['total'];
         atenciones_debug_log('listado_cotizaciones_total', ['total' => $total, 'page' => $page, 'limit' => $limit]);
 
-        // Hora de llegada del paciente a la clinica el dia de la atencion (para ver cuanto espera quien esta en recepcion)
-        if (is_file(__DIR__ . '/modules/LlegadasPaciente.php')) {
-            require_once __DIR__ . '/modules/LlegadasPaciente.php';
-            foreach ($cotizaciones as &$cotLl) {
-                $cotLl['_fecha_llegada'] = substr((string)($cotLl['fecha'] ?? ''), 0, 10);
-            }
-            unset($cotLl);
-            LlegadasPaciente::adjuntar($conn, $cotizaciones, '_fecha_llegada', 'fecha');
-        }
-
         respond([
             'success' => true,
             'cotizaciones' => $cotizaciones,

@@ -1765,7 +1765,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
                             {(() => {
                               const principal = getEstadoPrincipal(consulta, estadoVisual);
                               return principal.tipo === 'llegada' ? (
-                                <LlegadaBadge llegadaEn={consulta?.llegada_en} esperaMin={consulta?.espera_min} estimada={Number(consulta?.llegada_estimada) === 1} className="w-fit" />
+                                <LlegadaBadge llegadaEn={consulta?.llegada_en} esperaMin={consulta?.espera_min} className="w-fit" />
                               ) : (
                                 <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium border ${principal.className} w-fit`}>
                                   {principal.texto}
@@ -2100,7 +2100,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
                   {(() => {
                     const principal = getEstadoPrincipal(consulta, estadoVisual);
                     return principal.tipo === 'llegada' ? (
-                      <LlegadaBadge llegadaEn={consulta?.llegada_en} esperaMin={consulta?.espera_min} estimada={Number(consulta?.llegada_estimada) === 1} />
+                      <LlegadaBadge llegadaEn={consulta?.llegada_en} esperaMin={consulta?.espera_min} />
                     ) : (
                       <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium border ${principal.className}`}>
                         {principal.texto}

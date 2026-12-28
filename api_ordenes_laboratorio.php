@@ -3291,17 +3291,14 @@ switch ($method) {
                 $totalRegistros = max($totalRegistros, $totalFiltrado);
             }
 
-            // Hora de llegada del paciente a la clinica (la ve laboratorio junto al tiempo de espera)
+            // Hora de llegada del paciente a ESTA orden (la marca recepcion o el laboratorista): por servicio de la cotizacion o, si no, por la consulta
             if (is_file(__DIR__ . '/modules/LlegadasPaciente.php')) {
                 require_once __DIR__ . '/modules/LlegadasPaciente.php';
-                foreach ($ordenesSalida as &$ordLl) {
-                    if (empty($ordLl['paciente_id']) && !empty($ordLl['paciente_id_ref'])) {
-                        $ordLl['paciente_id'] = (int)$ordLl['paciente_id_ref'];
-                    }
-                    $ordLl['_fecha_llegada'] = substr((string)($ordLl['fecha_programada_operativa'] ?? $ordLl['fecha'] ?? ''), 0, 10);
-                }
-                unset($ordLl);
-                LlegadasPaciente::adjuntar($conn, $ordenesSalida, '_fecha_llegada', 'fecha');
+                LlegadasPaciente::adjuntar($conn, $ordenesSalida, function ($o) {
+                    $fechaSrv = ($o['fecha_programada_operativa'] ?? '') !== '' ? $o['fecha_programada_operativa'] : ($o['fecha'] ?? '');
+                    $c = LlegadasPaciente::claveServicio($o['cotizacion_id'] ?? 0, 'laboratorio', $fechaSrv);
+                    return $c !== '' ? $c : LlegadasPaciente::claveConsulta($o['consulta_id'] ?? $o['consulta_id_ref'] ?? 0);
+                });
                 require_once __DIR__ . '/modules/MuestraLaboratorio.php';
                 MuestraLaboratorio::adjuntar($conn, $ordenesSalida);
             }

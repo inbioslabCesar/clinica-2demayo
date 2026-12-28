@@ -21,16 +21,16 @@ const CLASES = {
 };
 
 /** "Llegó 09:42 · espera 18 min". No muestra nada si el paciente aun no llego. */
-export default function LlegadaBadge({ llegadaEn, esperaMin, estimada = false, mostrarEspera = true, desdePedido = false, className = '' }) {
+export default function LlegadaBadge({ llegadaEn, esperaMin, mostrarEspera = true, className = '' }) {
   const hora = horaLlegada(llegadaEn);
   if (!hora) return null;
   const nivel = nivelEspera(esperaMin);
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${CLASES[nivel]} ${className}`}
-      title={desdePedido ? 'Hora en que el paciente llegó a la clínica. La espera cuenta desde que se pidió este servicio.' : (estimada ? 'Hora estimada (tomada del cobro o triaje)' : 'Hora en que el paciente llegó a la clínica')}
+      title="Hora en que recepción marcó la llegada del paciente a esta cita"
     >
-      🕒 Llegó {hora}{estimada ? ' (aprox.)' : ''}
+      🕒 Llegó {hora}
       {mostrarEspera && esperaMin !== null && esperaMin !== undefined ? ` · espera ${Number(esperaMin)} min` : ''}
     </span>
   );

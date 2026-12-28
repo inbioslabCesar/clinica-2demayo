@@ -3264,13 +3264,8 @@ switch ($method) {
         }
         unset($row);
 
-        // Hora de llegada del paciente a la clinica (la ve el medico junto a su tiempo de espera)
-        LlegadasPaciente::adjuntar($conn, $rows);
-        $ahoraLlegadas = date('Y-m-d H:i:s');
-        foreach ($rows as &$rowLl) {
-            $rowLl['espera_min'] = LlegadasPaciente::esperaMinutos($rowLl['llegada_en'] ?? null, $ahoraLlegadas);
-        }
-        unset($rowLl);
+        // Hora de llegada del paciente A ESTA consulta (la marca recepcion; el medico ve cuanto lleva esperando)
+        LlegadasPaciente::adjuntar($conn, $rows, fn($f) => LlegadasPaciente::claveConsulta($f['id'] ?? 0));
 
         $totalFiltrado = intval($statsRow['total'] ?? count($rows));
         $respuesta = [

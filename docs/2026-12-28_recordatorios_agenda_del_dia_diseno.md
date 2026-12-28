@@ -31,7 +31,7 @@ contra el sistema (sin datos personales en este documento):
 8. Laboratorio: «muestra tomada» y tiempo llegada → muestra → resultado.
 
 ## 1. Llegada del paciente
-- Tabla `agenda_llegadas` (paciente_id, fecha, llegada_en, registrado_por, origen, estimada, anulada_*). Un registro por
+- Tabla `llegadas_cita` (paciente_id, fecha, llegada_en, registrado_por, origen, estimada, anulada_*). Un registro por
   paciente y día: la llegada es a la clínica, no a una cita. Cada área (médico, laboratorio, imagenología) la ve solo si el
   paciente tiene algo agendado/ordenado allí ese día.
 - Origen: `boton` (recepción), `espontaneo` (al registrar un servicio del mismo día: «¿Ya está en la clínica?», por defecto sí),
