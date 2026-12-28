@@ -4824,6 +4824,309 @@ prueba('imagenologia: la vista rapida de la HC trae los nombres de los servicios
     }
 }, true);
 
+prueba('llegadas: cada cita tiene su propia llegada (no se reutiliza la de otra cita del mismo dia) y deshacer queda auditado', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
+    verdadero(LlegadasPaciente::asegurarEsquema($mysqli), 'no se creo la tabla');
+    $pid = 987654321; // paciente ficticio
+    $fecha = '2031-01-15';
+    $consulta = LlegadasPaciente::claveConsulta(990001);
+    $eco = LlegadasPaciente::claveServicio(990002, 'ecografia', $fecha);
+    $lab = LlegadasPaciente::claveServicio(990003, 'laboratorio', $fecha);
+    iguales("serv:990002:imagen:$fecha", $eco);
+    iguales("serv:990003:lab:$fecha", $lab);
+    iguales('', LlegadasPaciente::claveServicio(990004, 'farmacia', $fecha), 'farmacia no tiene llegada');
+    $mysqli->query("DELETE FROM llegadas_cita WHERE paciente_id = $pid");
+    try {
+        $a = LlegadasPaciente::registrar($mysqli, $consulta, $pid, $fecha, 1, '2031-01-15 01:10:00');
+        verdadero($a['nueva'] === true);
+        iguales(null, LlegadasPaciente::obtener($mysqli, $eco), 'la llegada a la consulta NO se aplica a la ecografia de las 7');
+        $b = LlegadasPaciente::registrar($mysqli, $consulta, $pid, $fecha, 3, '2031-01-15 01:50:00');
+        iguales('2031-01-15 01:10:00', $b['llegada_en'], 'no se sobrescribe la hora real');
+        iguales(false, $b['nueva']);
+        $c = LlegadasPaciente::registrar($mysqli, $eco, $pid, $fecha, 1, '2031-01-15 07:05:00');
+        iguales('2031-01-15 07:05:00', $c['llegada_en'], 'la ecografia tiene su propia hora');
+        $filas = [['id' => 990001], ['id' => 990002, 'cot' => 990002], ['id' => 5]];
+        LlegadasPaciente::adjuntar($mysqli, $filas, fn($f) => $f['id'] === 990001 ? $consulta : ($f['id'] === 990002 ? $eco : ''));
+        iguales('2031-01-15 01:10:00', $filas[0]['llegada_en']);
+        iguales('2031-01-15 07:05:00', $filas[1]['llegada_en']);
+        iguales(null, $filas[2]['llegada_en'], 'fila sin cita no tiene llegada');
+        iguales(false, LlegadasPaciente::anular($mysqli, $eco, 1, ''), 'sin motivo no anula');
+        iguales(true, LlegadasPaciente::anular($mysqli, $eco, 1, 'marcado por error'));
+        iguales(null, LlegadasPaciente::obtener($mysqli, $eco), 'anulada no es vigente');
+        iguales('2031-01-15 01:10:00', LlegadasPaciente::obtener($mysqli, $consulta)['llegada_en'], 'anular una no afecta a la otra');
+        $d = LlegadasPaciente::registrar($mysqli, $eco, $pid, $fecha, 1, '2031-01-15 07:20:00');
+        iguales('2031-01-15 07:20:00', $d['llegada_en'], 'tras anular se puede registrar de nuevo');
+    } finally {
+        $mysqli->query("DELETE FROM llegadas_cita WHERE paciente_id = $pid");
+    }
+}, true);
+
+prueba('llegadas (API): registra la llegada a una consulta de hoy, rechaza otra fecha y "llegó a todo" no toca lo ya marcado', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
+    $c = $mysqli->query("SELECT id, paciente_id FROM consultas WHERE fecha = CURDATE() AND paciente_id > 0 AND LOWER(TRIM(COALESCE(estado,''))) NOT IN ('cancelada','cancelado','anulada','anulado','completada','completado') LIMIT 1")->fetch_assoc();
+    if (!$c) { return; }
+    LlegadasPaciente::asegurarEsquema($mysqli);
+    $clave = LlegadasPaciente::claveConsulta($c['id']);
+    $mysqli->query("DELETE FROM llegadas_cita WHERE clave = '" . $mysqli->real_escape_string($clave) . "'");
+    try {
+        $r = ejecutarApi('api_llegadas.php', 'POST', json_encode(['accion' => 'registrar', 'tipo' => 'consulta', 'consulta_id' => (int)$c['id'], 'paciente_id' => (int)$c['paciente_id']]));
+        verdadero(($r['success'] ?? false) === true, json_encode($r));
+        iguales($clave, $r['llegadas'][0]['clave']);
+        $hora = $r['llegadas'][0]['llegada_en'];
+        $r2 = ejecutarApi('api_llegadas.php', 'POST', json_encode(['accion' => 'registrar_todo', 'paciente_id' => (int)$c['paciente_id']]));
+        verdadero(($r2['success'] ?? false) === true, json_encode($r2));
+        iguales($hora, LlegadasPaciente::obtener($mysqli, $clave)['llegada_en'], '"todo" no cambia la hora ya marcada');
+        $r3 = ejecutarApi('api_llegadas.php', 'POST', json_encode(['accion' => 'registrar', 'tipo' => 'servicio', 'cotizacion_id' => 1, 'servicio_tipo' => 'laboratorio', 'fecha' => '2020-01-01', 'paciente_id' => (int)$c['paciente_id']]));
+        iguales(false, $r3['success'] ?? null, 'no se registra llegada a una cita de otro dia');
+    } finally {
+        $mysqli->query("DELETE FROM llegadas_cita WHERE paciente_id = " . (int)$c['paciente_id'] . " AND fecha = CURDATE()");
+    }
+}, true);
+
+prueba('promesa de pago: se guarda por cotizacion, vence si la fecha paso y hay saldo, y se quita', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/PromesasPago.php';
+    verdadero(PromesasPago::asegurarEsquema($mysqli), 'tabla');
+    $cot = 990100;
+    $mysqli->query("DELETE FROM cotizacion_promesas_pago WHERE cotizacion_id = $cot");
+    try {
+        iguales(false, PromesasPago::guardar($mysqli, $cot, '2031-02-30', 'x', 1), 'fecha invalida');
+        iguales(true, PromesasPago::guardar($mysqli, $cot, '2031-01-20', 'paga el esposo', 1));
+        iguales(true, PromesasPago::guardar($mysqli, $cot, '2031-01-25', 'cambio', 1), 'segunda vez reemplaza');
+        $filas = [['cotizacion_id' => $cot, 'saldo_pendiente' => 50], ['cotizacion_id' => $cot, 'saldo_pendiente' => 0], ['cotizacion_id' => 1, 'saldo_pendiente' => 10]];
+        PromesasPago::adjuntar($mysqli, $filas);
+        iguales('2031-01-25', $filas[0]['promesa_fecha']);
+        iguales('cambio', $filas[0]['promesa_nota']);
+        iguales(null, $filas[1]['promesa_fecha'], 'sin saldo la promesa ya no aplica');
+        iguales(null, $filas[2]['promesa_fecha']);
+        iguales(true, PromesasPago::estaVencida('2031-01-25', 50, '2031-01-26'));
+        iguales(false, PromesasPago::estaVencida('2031-01-25', 50, '2031-01-25'), 'el dia prometido aun no vence');
+        iguales(false, PromesasPago::estaVencida('2031-01-25', 0, '2031-02-01'), 'sin saldo no vence');
+        PromesasPago::quitar($mysqli, $cot);
+        $f2 = [['cotizacion_id' => $cot, 'saldo_pendiente' => 50]];
+        PromesasPago::adjuntar($mysqli, $f2);
+        iguales(null, $f2[0]['promesa_fecha']);
+    } finally {
+        $mysqli->query("DELETE FROM cotizacion_promesas_pago WHERE cotizacion_id = $cot");
+    }
+}, true);
+
+prueba('promesa de pago (API): rechaza fecha pasada y cotizacion sin saldo, guarda y quita', function () {
+    global $mysqli;
+    $c = $mysqli->query("SELECT id FROM cotizaciones WHERE saldo_pendiente > 0 AND estado IN ('pendiente','parcial') LIMIT 1")->fetch_assoc();
+    $sin = $mysqli->query("SELECT id FROM cotizaciones WHERE COALESCE(saldo_pendiente,0) = 0 LIMIT 1")->fetch_assoc();
+    if (!$c || !$sin) { return; }
+    $id = (int)$c['id'];
+    try {
+        $pasada = ejecutarApi('api_promesas_pago.php', 'POST', json_encode(['accion' => 'guardar', 'cotizacion_id' => $id, 'fecha_promesa' => '2020-01-01']));
+        iguales(false, $pasada['success'] ?? null, 'fecha anterior a hoy');
+        $nosaldo = ejecutarApi('api_promesas_pago.php', 'POST', json_encode(['accion' => 'guardar', 'cotizacion_id' => (int)$sin['id'], 'fecha_promesa' => date('Y-m-d', strtotime('+2 days'))]));
+        iguales(false, $nosaldo['success'] ?? null, 'sin saldo');
+        $ok = ejecutarApi('api_promesas_pago.php', 'POST', json_encode(['accion' => 'guardar', 'cotizacion_id' => $id, 'fecha_promesa' => date('Y-m-d', strtotime('+2 days')), 'nota' => 'PHPTEST']));
+        verdadero(($ok['success'] ?? false) === true, json_encode($ok));
+    } finally {
+        ejecutarApi('api_promesas_pago.php', 'POST', json_encode(['accion' => 'quitar', 'cotizacion_id' => $id]));
+    }
+}, true);
+
+prueba('cotizaciones vencidas: solo las seguras, segun dias de espera y tipo; paquete o pago las dejan en revision', function () {
+    global $mysqli, $marcador;
+    require_once __DIR__ . '/../../modules/VencimientoCotizaciones.php';
+    $crear = function (int $diasAtras, string $tipo, float $pagado = 0) use ($mysqli, $marcador): int {
+        $fecha = date('Y-m-d H:i:s', strtotime("-{$diasAtras} days"));
+        $obs = $marcador . ' vencidas';
+        $mysqli->query("INSERT INTO cotizaciones (paciente_id, usuario_id, total, estado, saldo_pendiente, total_pagado, fecha, observaciones)
+            VALUES (0, 1, 50, 'pendiente', 50, 0, '$fecha', '$obs')");
+        $id = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO cotizaciones_detalle (cotizacion_id, servicio_tipo, servicio_id, descripcion, cantidad, precio_unitario, subtotal) VALUES ($id, '$tipo', 999999, 'PHPTEST', 1, 50, 50)");
+        if ($pagado > 0) {
+            $mysqli->query("INSERT INTO cotizacion_movimientos (cotizacion_id, tipo_movimiento, monto, saldo_anterior, saldo_nuevo, usuario_id) VALUES ($id, 'abono', $pagado, 50, 50, 1)");
+        }
+        return $id;
+    };
+    try {
+        $vieja = $crear(40, 'laboratorio');
+        $reciente = $crear(10, 'laboratorio');
+        $paquete = $crear(40, 'paquete');
+        $conPago = $crear(40, 'laboratorio', 10);
+        $farmVieja = $crear(8, 'farmacia');
+        $farmReciente = $crear(5, 'farmacia');
+        $cfg = ['dias_servicios' => 30, 'dias_farmacia' => 7];
+        $sim = VencimientoCotizaciones::simulacro($mysqli, $cfg, 5000);
+        $seg = array_column($sim['seguras'], 'id');
+        $rev = array_column($sim['revisar'], 'id');
+        verdadero(in_array($vieja, $seg, true), 'servicio viejo sin nada: segura');
+        verdadero(!in_array($reciente, array_merge($seg, $rev), true), 'reciente no se lista');
+        verdadero(in_array($paquete, $rev, true) && !in_array($paquete, $seg, true), 'paquete: a revisar');
+        verdadero(in_array($conPago, $rev, true) && !in_array($conPago, $seg, true), 'con movimiento de pago: a revisar');
+        verdadero(in_array($farmVieja, $seg, true), 'farmacia de 8 dias con umbral 7: segura');
+        verdadero(!in_array($farmReciente, array_merge($seg, $rev), true), 'farmacia de 5 dias no');
+        $apagado = VencimientoCotizaciones::simulacro($mysqli, ['dias_servicios' => 0, 'dias_farmacia' => 0], 5000);
+        iguales([], $apagado['seguras'], 'apagado no propone nada');
+        verdadero(VencimientoCotizaciones::puedeAnularComoVencida($mysqli, $vieja, $cfg), 'puede anular la segura');
+        verdadero(!VencimientoCotizaciones::puedeAnularComoVencida($mysqli, $paquete, $cfg), 'no el paquete');
+        verdadero(!VencimientoCotizaciones::puedeAnularComoVencida($mysqli, $reciente, $cfg), 'no la reciente');
+        verdadero(!VencimientoCotizaciones::puedeAnularComoVencida($mysqli, $vieja, ['dias_servicios' => 0, 'dias_farmacia' => 0]), 'no si esta apagado');
+    } finally {
+        limpiarDatosDePrueba($mysqli);
+    }
+}, true);
+
+prueba('cotizaciones vencidas (API): anula la segura y rechaza la que ya no cumple; el simulacro no cambia nada', function () {
+    global $mysqli, $marcador;
+    require_once __DIR__ . '/../../modules/VencimientoCotizaciones.php';
+    VencimientoCotizaciones::asegurarEsquema($mysqli);
+    $antes = $mysqli->query('SELECT dias_servicios, dias_farmacia FROM cotizaciones_vencimiento_config WHERE id = 1')->fetch_assoc();
+    $mysqli->query("INSERT INTO cotizaciones_vencimiento_config (id, dias_servicios, dias_farmacia) VALUES (1, 30, 7) ON DUPLICATE KEY UPDATE dias_servicios = 30, dias_farmacia = 7");
+    $mk = function (int $dias, string $tipo) use ($mysqli, $marcador): int {
+        $f = date('Y-m-d H:i:s', strtotime("-{$dias} days"));
+        $mysqli->query("INSERT INTO cotizaciones (paciente_id, usuario_id, total, estado, saldo_pendiente, total_pagado, fecha, observaciones) VALUES (0, 1, 20, 'pendiente', 20, 0, '$f', '$marcador vencidas api')");
+        $id = (int)$mysqli->insert_id;
+        $mysqli->query("INSERT INTO cotizaciones_detalle (cotizacion_id, servicio_tipo, servicio_id, descripcion, cantidad, precio_unitario, subtotal) VALUES ($id, '$tipo', 999999, 'PHPTEST', 1, 20, 20)");
+        return $id;
+    };
+    try {
+        $segura = $mk(45, 'laboratorio');
+        $reciente = $mk(3, 'laboratorio');
+        $lista = ejecutarApi('api_cotizaciones_vencidas.php', 'GET', '');
+        verdadero(($lista['success'] ?? false) === true, json_encode($lista));
+        verdadero(in_array($segura, array_column($lista['seguras'], 'id'), true), 'la segura aparece en el simulacro');
+        iguales('pendiente', $mysqli->query("SELECT estado FROM cotizaciones WHERE id = $segura")->fetch_assoc()['estado'], 'el simulacro no anula');
+        $rec = ejecutarApi('api_cotizaciones.php', 'POST', json_encode(['accion' => 'anular', 'cotizacion_id' => $reciente, 'vencida' => true, 'motivo' => 'Vencida sin pago']));
+        iguales(false, $rec['success'] ?? null, 'la reciente se rechaza');
+        iguales('pendiente', $mysqli->query("SELECT estado FROM cotizaciones WHERE id = $reciente")->fetch_assoc()['estado']);
+        $ok = ejecutarApi('api_cotizaciones.php', 'POST', json_encode(['accion' => 'anular', 'cotizacion_id' => $segura, 'vencida' => true, 'motivo' => 'Vencida sin pago (45 dias)']));
+        verdadero(($ok['success'] ?? false) === true, json_encode($ok));
+        $r = $mysqli->query("SELECT estado, motivo_anulacion FROM cotizaciones WHERE id = $segura")->fetch_assoc();
+        iguales('anulada', strtolower($r['estado']));
+        verdadero(strpos((string)$r['motivo_anulacion'], 'Vencida sin pago') === 0, 'motivo registrado');
+    } finally {
+        limpiarDatosDePrueba($mysqli);
+        if ($antes) {
+            $mysqli->query("UPDATE cotizaciones_vencimiento_config SET dias_servicios = " . (int)$antes['dias_servicios'] . ", dias_farmacia = " . (int)$antes['dias_farmacia'] . " WHERE id = 1");
+        } else {
+            $mysqli->query('DELETE FROM cotizaciones_vencimiento_config WHERE id = 1');
+        }
+    }
+}, true);
+
+prueba('agenda del dia (API): devuelve citas ordenadas por hora, resumen coherente y rechaza fecha invalida', function () {
+    global $mysqli;
+    $f = $mysqli->query("SELECT fecha FROM consultas WHERE fecha IS NOT NULL GROUP BY fecha ORDER BY COUNT(*) DESC LIMIT 1")->fetch_assoc();
+    if (!$f) { return; }
+    $tmp = tempnam(sys_get_temp_dir(), 'qs');
+    $ejecutar = function (string $qs) use ($tmp): array {
+        global $root;
+        file_put_contents($tmp, $qs);
+        $proc = proc_open([PHP_BINARY, $root . '/tests/php/support/http_harness.php', 'api_agenda_dia.php', 'GET', $tmp], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $out = stream_get_contents($pipes[1]); fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
+        return json_decode(trim($out), true) ?: ['_raw' => $out];
+    };
+    $r = $ejecutar('fecha=' . $f['fecha']);
+    @unlink($tmp);
+    verdadero(($r['success'] ?? false) === true, json_encode($r));
+    iguales(count($r['citas']), $r['resumen']['total_citas']);
+    $horas = array_column($r['citas'], 'hora');
+    $orden = $horas; sort($orden);
+    iguales($orden, $horas, 'ordenadas por hora');
+    $suma = 0; foreach ($r['resumen']['cobrado_por_metodo'] as $m) { $suma += $m['monto']; }
+    verdadero(abs($suma - $r['resumen']['cobrado_total']) < 0.01, 'el total cobrado es la suma por metodo');
+    verdadero(is_array($r['ventas_mostrador']) && is_array($r['pagos_cuentas_anteriores']), 'secciones de farmacia y pagos anteriores');
+    $sv = 0; foreach ($r['ventas_mostrador'] as $v) { $sv += $v['total']; }
+    verdadero(abs($sv - $r['resumen']['ventas_mostrador_total']) < 0.01, 'el total de farmacia es la suma de sus ventas');
+    $sp = 0; foreach ($r['pagos_cuentas_anteriores'] as $v) { $sp += $v['monto']; }
+    verdadero(abs($sp - $r['resumen']['pagos_anteriores_total']) < 0.01, 'el total de pagos anteriores es la suma de sus pagos');
+    $mal = $ejecutar('fecha=2026-13-45');
+    iguales(false, $mal['success'] ?? null, 'fecha invalida');
+}, true);
+
+prueba('plantillas de WhatsApp: renderiza igual que el front, guarda, restaura y solo el admin edita (API)', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/PlantillasWhatsApp.php';
+    $plantilla = "{clinica}\nHola {paciente},\nLe recordamos su cita {cuando}[ a las {hora}][ con {medico}].\n{indicaciones}\nGracias.";
+    iguales("CLINICA X\nHola Ana Prueba,\nLe recordamos su cita mañana a las 07:00 con Dr. Demo.\nVenir en ayunas.\nGracias.",
+        PlantillasWhatsApp::renderizar($plantilla, ['clinica' => 'CLINICA X', 'paciente' => 'Ana Prueba', 'cuando' => 'mañana', 'hora' => '07:00', 'medico' => 'Dr. Demo', 'indicaciones' => 'Venir en ayunas.']));
+    iguales("CLINICA X\nHola Ana Prueba,\nLe recordamos su cita hoy.\nGracias.",
+        PlantillasWhatsApp::renderizar($plantilla, ['clinica' => 'CLINICA X', 'paciente' => 'Ana Prueba', 'cuando' => 'hoy']));
+    PlantillasWhatsApp::asegurarEsquema($mysqli);
+    $antes = $mysqli->query("SELECT texto FROM recordatorios_plantillas_wa WHERE clave = 'otro'")->fetch_assoc();
+    try {
+        iguales(false, PlantillasWhatsApp::guardar($mysqli, 'inventada', 'x', 1), 'clave desconocida');
+        iguales(false, PlantillasWhatsApp::guardar($mysqli, 'otro', '   ', 1), 'vacia');
+        $r = ejecutarApi('api_plantillas_wa.php', 'POST', json_encode(['accion' => 'guardar', 'clave' => 'otro', 'texto' => 'PHPTEST {paciente}']));
+        verdadero(($r['success'] ?? false) === true, json_encode($r));
+        iguales('PHPTEST {paciente}', $r['plantillas']['otro']);
+        verdadero($r['plantillas']['laboratorio'] === $r['por_defecto']['laboratorio'], 'las demas siguen de fabrica');
+        $r2 = ejecutarApi('api_plantillas_wa.php', 'POST', json_encode(['accion' => 'restaurar', 'clave' => 'otro']));
+        iguales($r2['por_defecto']['otro'], $r2['plantillas']['otro'], 'restaurada');
+    } finally {
+        if ($antes) {
+            PlantillasWhatsApp::guardar($mysqli, 'otro', $antes['texto'], 1);
+        } else {
+            PlantillasWhatsApp::restaurar($mysqli, 'otro');
+        }
+    }
+}, true);
+
+prueba('canal de la cita: se guarda por cita, rechaza canales o citas invalidas y sale en la agenda del dia', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/CanalCita.php';
+    require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
+    CanalCita::asegurarEsquema($mysqli);
+    $clave = LlegadasPaciente::claveConsulta(990555);
+    $mysqli->query("DELETE FROM citas_canal WHERE clave = '" . $mysqli->real_escape_string($clave) . "'");
+    try {
+        iguales(false, CanalCita::guardar($mysqli, $clave, 'telepatia', 1), 'canal desconocido');
+        iguales(false, CanalCita::guardar($mysqli, '', 'whatsapp', 1), 'cita vacia');
+        iguales(true, CanalCita::guardar($mysqli, $clave, 'WhatsApp', 1));
+        iguales(true, CanalCita::guardar($mysqli, $clave, 'llamada', 2), 'se puede corregir');
+        $filas = [['id' => 990555], ['id' => 1]];
+        CanalCita::adjuntar($mysqli, $filas, fn($f) => $f['id'] === 990555 ? $clave : '');
+        iguales('llamada', $filas[0]['canal']);
+        iguales(null, $filas[1]['canal']);
+        $r = ejecutarApi('api_canal_cita.php', 'POST', json_encode(['tipo' => 'consulta', 'consulta_id' => 990555, 'canal' => 'instagram']));
+        verdadero(($r['success'] ?? false) === true, json_encode($r));
+        $mal = ejecutarApi('api_canal_cita.php', 'POST', json_encode(['tipo' => 'consulta', 'consulta_id' => 0, 'canal' => 'instagram']));
+        iguales(false, $mal['success'] ?? null);
+    } finally {
+        $mysqli->query("DELETE FROM citas_canal WHERE clave = '" . $mysqli->real_escape_string($clave) . "'");
+    }
+}, true);
+
+prueba('consulta fuera de horario regular: sin autorizacion se rechaza, con adicional autorizado se registra y un choque exacto sigue bloqueado', function () {
+    global $mysqli;
+    $p = $mysqli->query('SELECT id FROM pacientes ORDER BY id DESC LIMIT 1')->fetch_assoc();
+    $m = $mysqli->query('SELECT id FROM medicos ORDER BY id ASC LIMIT 1')->fetch_assoc();
+    if (!$p || !$m) { return; }
+    $fecha = '2031-03-10'; // dia sin disponibilidad configurada
+    $mysqli->query("DELETE FROM consultas WHERE fecha = '$fecha' AND paciente_id = " . (int)$p['id']);
+    $cuerpo = fn(array $extra = []) => json_encode(array_merge(['paciente_id' => (int)$p['id'], 'medico_id' => (int)$m['id'], 'fecha' => $fecha, 'hora' => '10:00', 'tipo_consulta' => 'programada', 'origen_creacion' => 'agendada'], $extra));
+    try {
+        $sin = ejecutarApi('api_consultas.php', 'POST', $cuerpo());
+        iguales(false, $sin['success'] ?? null, 'sin autorizacion: ' . json_encode($sin));
+        verdadero(strpos((string)($sin['error'] ?? ''), 'No hay disponibilidad') !== false, 'motivo: disponibilidad');
+        $con = ejecutarApi('api_consultas.php', 'POST', $cuerpo(['adicional_autorizado' => true]));
+        verdadero(($con['success'] ?? false) === true, 'con adicional autorizado: ' . json_encode($con));
+        $choque = ejecutarApi('api_consultas.php', 'POST', $cuerpo(['adicional_autorizado' => true]));
+        iguales(false, $choque['success'] ?? null, 'la misma hora del mismo medico sigue bloqueada: ' . json_encode($choque));
+    } finally {
+        $mysqli->query("DELETE FROM consultas WHERE fecha = '$fecha' AND paciente_id = " . (int)$p['id']);
+    }
+}, true);
+
+prueba('llegadas: minutos de espera y color', function () {
+    require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
+    iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));
+    iguales(null, LlegadasPaciente::esperaMinutos(null));
+    iguales(null, LlegadasPaciente::esperaMinutos('2031-01-15 10:00:00', '2031-01-15 09:00:00'), 'llegada futura no cuenta');
+    iguales('verde', LlegadasPaciente::nivelEspera(19));
+    iguales('amarillo', LlegadasPaciente::nivelEspera(20));
+    iguales('rojo', LlegadasPaciente::nivelEspera(40));
+    iguales('sin_dato', LlegadasPaciente::nivelEspera(null));
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));

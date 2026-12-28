@@ -8,6 +8,8 @@ require_once __DIR__ . '/modules/AgendaMedicoRegla.php';
 require_once __DIR__ . '/modules/EpisodioAtencionModule.php';
 require_once __DIR__ . '/modules/ReevaluacionModule.php';
 require_once __DIR__ . '/modules/SeguimientoClinico.php';
+require_once __DIR__ . '/modules/LlegadasPaciente.php';
+require_once __DIR__ . '/modules/PromesasPago.php';
 api_liberar_sesion_lectura();
 
 function rc_require_session_roles(array $rolesPermitidos) {
@@ -825,7 +827,7 @@ function rc_listar_horas_ocupadas_medico_fecha($conn, $medicoId, $fechaYmd, $cot
         $sqlAgenda = 'SELECT a.hora_programada, a.titulo_evento, TRIM(CONCAT(COALESCE(p.nombre, ""), " ", COALESCE(p.apellido, ""))) AS paciente
              FROM agenda_servicios_cotizacion a
              LEFT JOIN cotizaciones_detalle cd ON cd.id = a.cotizacion_detalle_id
-             LEFT JOIN tarifas t ON t.id = COALESCE(cd.servicio_id, a.servicio_id)
+             LEFT JOIN tarifas t ON t.id = COALESCE(cd.servicio_id, a.servicio_id) AND LOWER(TRIM(COALESCE(a.servicio_tipo, ""))) NOT IN ("laboratorio", "farmacia", "paquete", "perfil")
              LEFT JOIN pacientes p ON p.id = a.paciente_id
              WHERE COALESCE(a.medico_id, cd.medico_id, t.medico_id, 0) = ?
                AND a.fecha_programada = ?
@@ -1167,7 +1169,7 @@ function rc_obtener_items_reprogramacion_cotizacion($conn, $cotizacionId) {
                 a.titulo_evento
          FROM agenda_servicios_cotizacion a
          LEFT JOIN cotizaciones_detalle cd ON cd.id = a.cotizacion_detalle_id
-         LEFT JOIN tarifas t ON t.id = COALESCE(cd.servicio_id, a.servicio_id)
+         LEFT JOIN tarifas t ON t.id = COALESCE(cd.servicio_id, a.servicio_id) AND LOWER(TRIM(COALESCE(a.servicio_tipo, ""))) NOT IN ("laboratorio", "farmacia", "paquete", "perfil")
          WHERE a.cotizacion_id IN (' . $placeholders . ')
            AND a.estado_evento IN ("pendiente", "confirmado")
            AND LOWER(TRIM(COALESCE(a.servicio_tipo, ""))) <> "consulta"
@@ -1372,7 +1374,7 @@ function rc_calcular_turno_original_agenda($conn, $cotizacionId) {
         'SELECT a.id, COALESCE(a.medico_id, cd.medico_id, t.medico_id, 0) AS medico_id, a.fecha_programada, a.hora_programada
          FROM agenda_servicios_cotizacion a
          LEFT JOIN cotizaciones_detalle cd ON cd.id = a.cotizacion_detalle_id
-         LEFT JOIN tarifas t ON t.id = COALESCE(cd.servicio_id, a.servicio_id)
+         LEFT JOIN tarifas t ON t.id = COALESCE(cd.servicio_id, a.servicio_id) AND LOWER(TRIM(COALESCE(a.servicio_tipo, ""))) NOT IN ("laboratorio", "farmacia", "paquete", "perfil")
          WHERE a.cotizacion_id = ?
            AND a.estado_evento IN ("pendiente", "confirmado")
          ORDER BY a.fecha_programada ASC, a.hora_programada ASC, a.id ASC
@@ -1400,7 +1402,7 @@ function rc_calcular_turno_original_agenda($conn, $cotizacionId) {
              SELECT ag.cotizacion_id, MIN(ag.hora_programada) AS hora_min, MIN(ag.id) AS id_min
              FROM agenda_servicios_cotizacion ag
              LEFT JOIN cotizaciones_detalle cd2 ON cd2.id = ag.cotizacion_detalle_id
-             LEFT JOIN tarifas t2 ON t2.id = COALESCE(cd2.servicio_id, ag.servicio_id)
+             LEFT JOIN tarifas t2 ON t2.id = COALESCE(cd2.servicio_id, ag.servicio_id) AND LOWER(TRIM(COALESCE(ag.servicio_tipo, ""))) NOT IN ("laboratorio", "farmacia", "paquete", "perfil")
              WHERE COALESCE(ag.medico_id, cd2.medico_id, t2.medico_id, 0) = ?
                AND ag.fecha_programada = ?
                AND ag.estado_evento IN ("pendiente", "confirmado")
@@ -1569,7 +1571,7 @@ function rc_calcular_siguiente_turno_vigente_agenda($conn, $medicoId, $fechaYmd,
         . 'COALESCE((SELECT MAX(' . $exprAgendaTurno . ')'
         . ' FROM agenda_servicios_cotizacion a'
         . ' LEFT JOIN cotizaciones_detalle cd ON cd.id = a.cotizacion_detalle_id'
-        . ' LEFT JOIN tarifas t ON t.id = COALESCE(cd.servicio_id, a.servicio_id)'
+        . ' LEFT JOIN tarifas t ON t.id = COALESCE(cd.servicio_id, a.servicio_id) AND LOWER(TRIM(COALESCE(a.servicio_tipo, ""))) NOT IN ("laboratorio", "farmacia", "paquete", "perfil")'
         . ' LEFT JOIN recordatorios_agenda_servicios ras ON ras.cotizacion_id = a.cotizacion_id'
         . ' WHERE COALESCE(a.medico_id, cd.medico_id, t.medico_id, 0) = ?'
         . '   AND a.fecha_programada = ?'
@@ -1865,6 +1867,7 @@ if ($method === 'GET') {
                     . ($hasDetalleServ ? 'cd.servicio_id, ' : '')
                     . ($hasAgendaServicioId ? 'a.servicio_id' : '0')
                     . ')'
+                    . ' AND LOWER(TRIM(COALESCE(a.servicio_tipo, ""))) NOT IN ("laboratorio", "farmacia", "paquete", "perfil")'
                 : '';
 
             $medicoParts = [];
@@ -2323,6 +2326,18 @@ if ($method === 'GET') {
             ];
         }
 
+        LlegadasPaciente::adjuntar($conn, $response['items'], function ($it) {
+        // Solo las citas reales tienen llegada: consultas y servicios agendados (no faltas por cancelar ni reevaluaciones).
+        $tipoRec = (string)($it['recordatorio_tipo'] ?? '');
+        if ($tipoRec === 'falta_cancelar' || $tipoRec === 'reevaluacion' || (string)($it['origen'] ?? '') === 'reevaluacion') {
+            return '';
+        }
+        if ((string)($it['origen_consulta'] ?? '') === 'agenda_servicio') {
+            return LlegadasPaciente::claveServicio($it['cotizacion_id'] ?? 0, $it['servicio_tipo'] ?? '', $it['fecha'] ?? '');
+        }
+        return LlegadasPaciente::claveConsulta($it['id'] ?? 0);
+    });
+        PromesasPago::adjuntar($conn, $response['items']);
         SeguimientoClinico::marcarFilasExoneradas($conn, $response['items']);
         echo json_encode($response);
         exit;
@@ -2696,7 +2711,7 @@ if ($method === 'GET') {
             FROM agenda_servicios_cotizacion a
             INNER JOIN pacientes p ON p.id = a.paciente_id
             LEFT JOIN cotizaciones_detalle cd ON cd.id = a.cotizacion_detalle_id
-            LEFT JOIN tarifas t ON t.id = COALESCE(cd.servicio_id, a.servicio_id)
+            LEFT JOIN tarifas t ON t.id = COALESCE(cd.servicio_id, a.servicio_id) AND LOWER(TRIM(COALESCE(a.servicio_tipo, ''))) NOT IN ('laboratorio', 'farmacia', 'paquete', 'perfil')
             LEFT JOIN (
                 SELECT
                     cd2.cotizacion_id,
@@ -2876,6 +2891,18 @@ if ($method === 'GET') {
         ];
     }
 
+    LlegadasPaciente::adjuntar($conn, $response['items'], function ($it) {
+        // Solo las citas reales tienen llegada: consultas y servicios agendados (no faltas por cancelar ni reevaluaciones).
+        $tipoRec = (string)($it['recordatorio_tipo'] ?? '');
+        if ($tipoRec === 'falta_cancelar' || $tipoRec === 'reevaluacion' || (string)($it['origen'] ?? '') === 'reevaluacion') {
+            return '';
+        }
+        if ((string)($it['origen_consulta'] ?? '') === 'agenda_servicio') {
+            return LlegadasPaciente::claveServicio($it['cotizacion_id'] ?? 0, $it['servicio_tipo'] ?? '', $it['fecha'] ?? '');
+        }
+        return LlegadasPaciente::claveConsulta($it['id'] ?? 0);
+    });
+    PromesasPago::adjuntar($conn, $response['items']);
     SeguimientoClinico::marcarFilasExoneradas($conn, $response['items']);
     echo json_encode($response);
     exit;

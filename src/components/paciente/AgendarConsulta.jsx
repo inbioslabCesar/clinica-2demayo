@@ -92,6 +92,14 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
   const consultaIdNum = Number(resolvedConsultaId || 0);
   const isEditingConsulta = hasEditIntent;
   const [tipoConsulta, setTipoConsulta] = useState("programada");
+  // El tipo se elige solo según la agenda del médico ese día (turnos -> programada; sin turnos: hoy -> espontánea, día posterior ->
+  // reservada sin turno). Si el usuario lo cambia a mano, el sistema ya no lo toca.
+  const [tipoAutomatico, setTipoAutomatico] = useState(false);
+  const [horariosKey, setHorariosKey] = useState("");
+  const setTipoConsultaManual = (valor) => {
+    setTipoAutomatico(false);
+    setTipoConsulta(valor);
+  };
   const esReservaSinTurno = tipoConsulta === "reservada_sin_turno";
   const tipoConsultaPersistible = esReservaSinTurno ? "programada" : tipoConsulta;
   const resolverOrigenCreacion = (origenFallback = "agendada") => (
@@ -233,7 +241,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     return Number(tarifa?.precio_particular || 0);
   };
 
-  const construirDetalleConsulta = (tarifa, consultaInfo) => {
+  const construirDetalleConsulta = (tarifa, consultaInfo, adicionalAutorizado = false) => {
     const precio = getPrecioConsultaNeto(tarifa);
     if (!Number.isFinite(precio) || precio < 0) {
       throw new Error("La tarifa de consulta no tiene un precio válido");
@@ -243,7 +251,9 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
       servicio_tipo: "consulta",
       servicio_id: Number(tarifa.id) || null,
       tarifa_id: Number(tarifa.id) || null,
-      descripcion: tarifa.descripcion || "Consulta médica",
+      descripcion: adicionalAutorizado ? `${tarifa.descripcion || "Consulta médica"} · Adicional autorizado` : (tarifa.descripcion || "Consulta médica"),
+      adicional_autorizado: adicionalAutorizado,
+      observacion_programacion: adicionalAutorizado ? "Adicional autorizado por recepción" : "",
       cantidad: 1,
       precio_unitario: precio,
       subtotal: precio,
@@ -445,6 +455,27 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     return () => { cancelled = true; };
   }, [pacienteId, tarifasConsulta, fecha, medicoIdRespaldo, tarifaIdConsulta, especialidadEfectiva]);
 
+  // Tipo de consulta automático según la disponibilidad del médico en la fecha elegida.
+  useEffect(() => {
+    if (isEditingConsulta || hayEpisodioFijo || cargandoHorarios) return;
+    const key = `${medicoIdRespaldo}|${String(fecha).slice(0, 10)}`;
+    if (!(medicoIdRespaldo > 0) || horariosKey !== key) return; // aún no llegaron los horarios de este médico y fecha
+    const puedeAutomatizar = tipoAutomatico || tipoConsulta === "programada";
+    if (!puedeAutomatizar) return;
+    const hoy = getLimaDate();
+    const dia = String(fecha).slice(0, 10);
+    const sinTurnos = (Array.isArray(horariosDisponibles) ? horariosDisponibles.length : 0) === 0;
+    let objetivo = "programada";
+    if (sinTurnos && dia === hoy) objetivo = "espontanea";
+    else if (sinTurnos && dia > hoy) objetivo = "reservada_sin_turno";
+    if (objetivo === tipoConsulta) {
+      if (objetivo === "programada" && tipoAutomatico) setTipoAutomatico(false);
+      return;
+    }
+    setTipoConsulta(objetivo);
+    setTipoAutomatico(objetivo !== "programada");
+  }, [isEditingConsulta, hayEpisodioFijo, cargandoHorarios, medicoIdRespaldo, fecha, horariosKey, horariosDisponibles, tipoConsulta, tipoAutomatico]);
+
   // Cargar horarios disponibles cuando se selecciona médico y fecha
   useEffect(() => {
     if (!(medicoIdRespaldo > 0 && fecha)) {
@@ -478,6 +509,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
           if (data.success) {
             setHorariosDisponibles(data.horarios_disponibles || []);
             setHorariosOcupados(Array.isArray(data.horarios_ocupados) ? data.horarios_ocupados : []);
+            setHorariosKey(`${medicoIdRespaldo}|${String(fecha).slice(0, 10)}`);
           } else {
             setHorariosDisponibles([]);
             setHorariosOcupados([]);
@@ -1140,7 +1172,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     return true;
   };
 
-  const crearConsultaYDetalle = async ({ horaProgramadaOverride = "" } = {}) => {
+  const crearConsultaYDetalle = async ({ horaProgramadaOverride = "", adicionalAutorizado = false } = {}) => {
     const horaProgramada = String(horaProgramadaOverride || hora || "").slice(0, 5);
     const res = await authFetch(BASE_URL + "api_consultas.php", {
       method: "POST",
@@ -1153,6 +1185,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
         hora: horaProgramada,
         tipo_consulta: tipoConsultaPersistible,
         origen_creacion: resolverOrigenCreacion("agendada"),
+        adicional_autorizado: adicionalAutorizado,
       }),
     });
 
@@ -1163,6 +1196,18 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
 
     // Refrescar disponibilidad inmediatamente para reflejar cupos consumidos
     setRefreshDisponibilidadKey((prev) => prev + 1);
+
+    // Canal por el que se reservó (viene de la Reserva rápida): se guarda sin bloquear la reserva si falla.
+    const canalReserva = String(qs.get("canal") || "").trim().toLowerCase();
+    const consultaNuevaId = Number(data.consulta_id || data.id || 0);
+    if (canalReserva && consultaNuevaId > 0) {
+      authFetch(BASE_URL + "api_canal_cita.php", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ tipo: "consulta", consulta_id: consultaNuevaId, canal: canalReserva }),
+      }).catch(() => {});
+    }
 
     const medicoSeleccionado = medicos.find(
       (m) => String(m.id) === String(medicoId)
@@ -1182,7 +1227,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     };
 
     const tarifa = await obtenerTarifaConsulta(medicoId);
-    const detalleConsulta = construirDetalleConsulta(tarifa, consultaInfo);
+    const detalleConsulta = construirDetalleConsulta(tarifa, consultaInfo, adicionalAutorizado);
     const total = Number(detalleConsulta.subtotal || 0);
 
     return { consultaInfo, detalleConsulta, total };
@@ -1197,6 +1242,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     if (!iniciarAccion(accion)) return;
 
     let horaSeleccionada = String(hora || "").slice(0, 5);
+    let adicionalAutorizado = false;
     const agendaCheck = await validarAgendaAntesDeCotizar({
       authFetch,
       baseUrl: BASE_URL,
@@ -1207,9 +1253,12 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
         medicoId: Number(medicoId),
         fecha: String(fecha || "").slice(0, 10),
         hora: horaSeleccionada,
+        // Espontánea o reservada sin turno ya son el camino para atender fuera de agenda: no preguntar "adicional".
+        omitirAlertaFueraHorario: tipoConsulta === "espontanea" || esReservaSinTurno,
       }],
-      onApplySuggestion: (_entry, nuevaHora) => {
+      onApplySuggestion: (_entry, nuevaHora, _nuevaFecha, meta = {}) => {
         horaSeleccionada = String(nuevaHora || horaSeleccionada).slice(0, 5);
+        adicionalAutorizado = Boolean(meta?.isAdicional);
         setHora(horaSeleccionada);
       },
     });
@@ -1225,6 +1274,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     try {
       const { consultaInfo, detalleConsulta, total } = await crearConsultaYDetalle({
         horaProgramadaOverride: horaSeleccionada,
+        adicionalAutorizado,
       });
       const cotizacionId = await registrarCotizacionConsulta(
         consultaInfo,
@@ -1905,7 +1955,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
             )}
           <FormularioAgendarConsulta
             tipoConsulta={tipoConsulta}
-            setTipoConsulta={setTipoConsulta}
+            setTipoConsulta={setTipoConsultaManual}
             medicos={medicosConTarifa}
             tarifas={tarifasConsulta}
             coverageByTarifa={coverageByTarifa}
@@ -1914,7 +1964,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
             fecha={fecha}
             setFecha={setFecha}
             fechaHoy={getLimaDate()}
-            bloquearCambioFecha={tipoConsulta === "espontanea"}
+            bloquearCambioFecha={tipoConsulta === "espontanea" && !tipoAutomatico}
             episodioFijo={episodioFijo}
             hora={hora}
             setHora={setHora}

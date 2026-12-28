@@ -1,3 +1,4 @@
+import LlegadaBadge from "../components/LlegadaBadge";
 import { useEffect, useState } from "react";
 import { authFetch } from "../utils/apiClient";
 import { useNavigate } from "react-router-dom";
@@ -289,6 +290,53 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
       month: "2-digit",
       year: "numeric",
     });
+  };
+
+  const marcarMuestra = async (orden, deshacer = false) => {
+    if (deshacer && !window.confirm('¿Deshacer la muestra tomada de esta orden?')) return;
+    try {
+      const res = await authFetch('api_ordenes_laboratorio.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'marcar_muestra', orden_id: Number(orden.id), deshacer }),
+      });
+      const data = await res.json();
+      if (!data?.success) throw new Error(data?.error || 'No se pudo registrar la muestra');
+      const en = data.muestra_tomada_en || null;
+      const minutos = en && orden.llegada_en
+        ? Math.max(0, Math.floor((new Date(String(en).replace(' ', 'T')) - new Date(String(orden.llegada_en).replace(' ', 'T'))) / 60000))
+        : null;
+      setOrdenes((prev) => prev.map((o) => (o.id === orden.id ? { ...o, muestra_tomada_en: en, muestra_min: minutos } : o)));
+    } catch (err) {
+      window.alert(err?.message || 'No se pudo registrar la muestra');
+    }
+  };
+
+  const marcarLlegada = async (orden) => {
+    const pacienteId = Number(orden?.paciente_id || 0);
+    if (pacienteId <= 0) return;
+    const cotizacionId = Number(orden?.cotizacion_id || 0);
+    const fechaSrv = String(orden?.fecha_programada_operativa || orden?.fecha || '').slice(0, 10);
+    const consultaId = Number(orden?.consulta_id || orden?.consulta_id_ref || 0);
+    const cita = cotizacionId > 0
+      ? { tipo: 'servicio', cotizacion_id: cotizacionId, servicio_tipo: 'laboratorio', fecha: fechaSrv }
+      : { tipo: 'consulta', consulta_id: consultaId };
+    try {
+      const res = await authFetch('api_llegadas.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accion: 'registrar', paciente_id: pacienteId, ...cita }),
+      });
+      const data = await res.json();
+      if (!data?.success) throw new Error(data?.error || 'No se pudo registrar la llegada');
+      const porClave = new Map((data.llegadas || []).map((l) => [String(l.clave), l]));
+      setOrdenes((prev) => prev.map((o) => {
+        const l = porClave.get(String(o.llegada_clave || ''));
+        return l ? { ...o, llegada_en: l.llegada_en, espera_min: l.espera_min ?? 0 } : o;
+      }));
+    } catch (err) {
+      window.alert(err?.message || 'No se pudo registrar la llegada');
+    }
   };
 
   const getProgramacionBadge = (orden) => {
@@ -732,7 +780,7 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
                     <tr>
                       <th className="px-4 py-3 text-left text-sm font-medium">ID</th>
                       <th className="px-4 py-3 text-left text-sm font-medium">Paciente</th>
-                      <th className="px-4 py-3 text-left text-sm font-medium">Tipo de Cotización</th>
+                      <th className="px-4 py-3 text-left text-sm font-medium">Origen</th>
                       <th className="px-4 py-3 text-left text-sm font-medium hidden md:table-cell">Médico</th>
                       <th className="px-4 py-3 text-left text-sm font-medium hidden lg:table-cell">Consulta</th>
                       <th className="px-4 py-3 text-left text-sm font-medium hidden lg:table-cell">Fecha</th>
@@ -756,15 +804,47 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
                         <td className="px-4 py-3 text-sm font-medium text-gray-900">#{orden.id}</td>
                         <td className="px-4 py-3 text-sm text-gray-900">
                           <div className="font-medium">{orden.paciente_nombre} {orden.paciente_apellido}</div>
+                          <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} className="mt-1" />
+                          {!orden.llegada_en && orden.llegada_clave && Number(orden.paciente_id || 0) > 0 && String(orden.fecha_programada_operativa || orden.fecha || '').slice(0, 10) === new Date().toLocaleDateString('en-CA') && (
+                            <button
+                              type="button"
+                              onClick={() => marcarLlegada(orden)}
+                              className="mt-1 rounded-lg border border-emerald-300 bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                            >
+                              Llegó
+                            </button>
+                          )}
+                          {orden.muestra_tomada_en ? (
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              <span className="inline-flex items-center rounded-full border border-cyan-300 bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-800" title="Hora en que se tomó la muestra">
+                                🧪 Muestra {String(orden.muestra_tomada_en).slice(11, 16)}
+                                {orden.muestra_min !== null && orden.muestra_min !== undefined ? ` · ${orden.muestra_min} min desde la llegada` : ''}
+                              </span>
+                              <button type="button" onClick={() => marcarMuestra(orden, true)} className="text-[11px] text-gray-500 underline">deshacer</button>
+                            </div>
+                          ) : (
+                            (orden.estado_visual || orden.estado) === 'pendiente' && (
+                              <button
+                                type="button"
+                                onClick={() => marcarMuestra(orden)}
+                                className="mt-1 rounded-lg border border-cyan-300 bg-cyan-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-cyan-700"
+                              >
+                                🧪 Muestra tomada
+                              </button>
+                            )
+                          )}
+                          {orden.resultado_min !== null && orden.resultado_min !== undefined && (
+                            <div className="mt-1 text-[11px] text-emerald-700">✅ Resultado a los {orden.resultado_min} min de la llegada</div>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-sm text-gray-600">
                           {consultaIdVisual > 0 ? (
                             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 border border-blue-200">
-                              Médico
+                              <span title={`Consulta #${consultaIdVisual}`}>Con consulta</span>
                             </span>
                           ) : (
                             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-pink-100 text-pink-800 border border-pink-200">
-                              Particular
+                              Directo al laboratorio
                             </span>
                           )}
                         </td>

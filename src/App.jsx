@@ -137,6 +137,8 @@ const WebServiciosCrudPage = lazy(() => import("./pages/WebServiciosCrudPage.jsx
 const WebOfertasCrudPage = lazy(() => import("./pages/WebOfertasCrudPage.jsx"));
 const WebBannersCrudPage = lazy(() => import("./pages/WebBannersCrudPage.jsx"));
 const CotizacionesPage = lazy(() => import("./pages/CotizacionesPage.jsx"));
+const AgendaDelDiaPage = lazy(() => import("./pages/AgendaDelDiaPage.jsx"));
+const CotizacionesVencidasPage = lazy(() => import("./pages/CotizacionesVencidasPage.jsx"));
 const DetalleCotizacionPage = lazy(() => import("./pages/DetalleCotizacionPage.jsx"));
 const CobrarCotizacionPage = lazy(() => import("./pages/CobrarCotizacionPage.jsx"));
 const MiFirmaProfesionalPage = lazy(() => import("./pages/MiFirmaProfesionalPage.jsx"));
@@ -1581,6 +1583,26 @@ function App() {
                         permisosRequeridos={["ver_cotizaciones"]}
                       >
                         <EstadoCuentaContratoPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/agenda-del-dia"
+                    element={
+                      <ProtectedRoute
+                        usuario={usuario}
+                        rolesPermitidos={["administrador", "recepcionista"]}
+                        permisosRequeridos={["ver_recordatorios_citas"]}
+                      >
+                        <AgendaDelDiaPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/cotizaciones-vencidas"
+                    element={
+                      <ProtectedRoute usuario={usuario} rolesPermitidos={["administrador"]}>
+                        <CotizacionesVencidasPage />
                       </ProtectedRoute>
                     }
                   />

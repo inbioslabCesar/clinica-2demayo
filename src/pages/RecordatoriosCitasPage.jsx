@@ -1,8 +1,11 @@
-﻿import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+﻿import LlegadaBadge from "../components/LlegadaBadge";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { authFetch } from "../utils/apiClient";
 import Swal from "sweetalert2";
 import QuickAccessNav from "../components/comunes/QuickAccessNav";
+import ReservaRapida from "../components/agenda/ReservaRapida";
+import { renderizarPlantilla, clavePlantillaPorServicio } from "../utils/plantillasWhatsApp";
 import { REEVALUACION_BADGE_CLASSES, addDaysYmd, formatReevaluacionCuando, limaYmd } from "../utils/reevaluacion";
 
 const ESTADOS_GESTION = [
@@ -18,22 +21,6 @@ const ESTADOS_GESTION = [
 const ORDER_STORAGE_KEY = "recordatorios_citas_orden_v1";
 const ROWS_STORAGE_KEY = "recordatorios_citas_rows_v1";
 
-function estadoBadgeClasses(estado) {
-  switch (estado) {
-    case "confirmado":
-      return "bg-emerald-100 text-emerald-700 border-emerald-200";
-    case "contactado":
-      return "bg-sky-100 text-sky-700 border-sky-200";
-    case "no_contesta":
-      return "bg-amber-100 text-amber-700 border-amber-200";
-    case "reprogramar":
-      return "bg-fuchsia-100 text-fuchsia-700 border-fuchsia-200";
-    case "cancelado":
-      return "bg-rose-100 text-rose-700 border-rose-200";
-    default:
-      return "bg-slate-100 text-slate-700 border-slate-200";
-  }
-}
 
 function formatFecha(fecha) {
   if (!fecha) return "-";
@@ -133,25 +120,48 @@ function estadoLabel(estado) {
   }
 }
 
-function colaEstadoLabel(estado) {
-  const t = String(estado || "").toLowerCase().trim();
-  if (t === "llego") return "Llegó";
-  if (t === "en_sala") return "En sala";
-  if (t === "llamando") return "Llamando";
-  if (t === "en_atencion") return "En atención";
-  if (t === "retirado") return "Retirado";
-  return "Pendiente";
+const ESTADO_PRINCIPAL_CLS = {
+  atencion: "border-violet-300 bg-violet-100 text-violet-800",
+  sala: "border-rose-300 bg-rose-100 text-rose-800",
+  confirmado: "border-emerald-300 bg-emerald-100 text-emerald-800",
+  reprogramar: "border-fuchsia-300 bg-fuchsia-100 text-fuchsia-800",
+  neutro: "border-slate-300 bg-slate-100 text-slate-700",
+  alerta: "border-amber-300 bg-amber-100 text-amber-800",
+  cancelado: "border-rose-300 bg-rose-100 text-rose-700",
+};
+
+// Un solo estado principal por fila: dónde está el paciente > si confirmó > pendiente de contactar.
+function estadoPrincipalItem(item, colaEstado) {
+  const cola = String(colaEstado || "").toLowerCase();
+  const gestion = String(item?.estado_gestion || "pendiente").toLowerCase();
+  if (cola === "en_atencion") return { tipo: "estado", texto: "🟣 En atención", cls: ESTADO_PRINCIPAL_CLS.atencion };
+  if (cola === "llamando") return { tipo: "estado", texto: "🔔 Llamando al paciente", cls: ESTADO_PRINCIPAL_CLS.sala };
+  if (cola === "en_sala") return { tipo: "estado", texto: "🔴 En sala", cls: ESTADO_PRINCIPAL_CLS.sala };
+  if (cola === "retirado") return { tipo: "estado", texto: "Se retiró", cls: ESTADO_PRINCIPAL_CLS.neutro };
+  if (item?.llegada_en || cola === "llego") {
+    return item?.llegada_en ? { tipo: "llegada" } : { tipo: "estado", texto: "🟢 Llegó", cls: ESTADO_PRINCIPAL_CLS.confirmado };
+  }
+  // Cita de hoy sin llegada: "Por llegar HH:MM" o "Atrasada N min" (la llegada la marca solo recepción).
+  const fechaItem = String(item?.fecha || "").slice(0, 10);
+  const horaItem = String(item?.hora || "").slice(0, 5);
+  const hoyLocal = new Date().toLocaleDateString("en-CA");
+  if (item?.llegada_clave && fechaItem === hoyLocal && /^\d{2}:\d{2}$/.test(horaItem)) {
+    const ahora = new Date();
+    const minutosAhora = ahora.getHours() * 60 + ahora.getMinutes();
+    const minutosCita = Number(horaItem.slice(0, 2)) * 60 + Number(horaItem.slice(3, 5));
+    const atraso = minutosAhora - minutosCita;
+    if (atraso > 10) return { tipo: "estado", texto: `⏰ Atrasada ${atraso} min (era ${horaItem})`, cls: ESTADO_PRINCIPAL_CLS.reprogramar };
+    return { tipo: "estado", texto: `⏳ Por llegar ${horaItem}`, cls: ESTADO_PRINCIPAL_CLS.neutro };
+  }
+  if (gestion === "confirmado") return { tipo: "estado", texto: "✅ Confirmó asistencia", cls: ESTADO_PRINCIPAL_CLS.confirmado };
+  if (gestion === "reprogramar") return { tipo: "estado", texto: "🔁 Por reprogramar", cls: ESTADO_PRINCIPAL_CLS.reprogramar };
+  if (gestion === "cancelado") return { tipo: "estado", texto: "Cancelado", cls: ESTADO_PRINCIPAL_CLS.cancelado };
+  if (gestion === "no_contesta") return { tipo: "estado", texto: "⚪ No contesta", cls: ESTADO_PRINCIPAL_CLS.neutro };
+  if (gestion === "contactado") return { tipo: "estado", texto: "📞 Contactado", cls: ESTADO_PRINCIPAL_CLS.alerta };
+  return { tipo: "estado", texto: "📞 Por confirmar", cls: ESTADO_PRINCIPAL_CLS.alerta };
 }
 
-function colaEstadoBadge(estado) {
-  const t = String(estado || "").toLowerCase().trim();
-  if (t === "en_sala") return "bg-rose-100 text-rose-700 border-rose-200";
-  if (t === "llamando") return "bg-amber-100 text-amber-700 border-amber-200";
-  if (t === "en_atencion") return "bg-emerald-100 text-emerald-700 border-emerald-200";
-  if (t === "llego") return "bg-sky-100 text-sky-700 border-sky-200";
-  if (t === "retirado") return "bg-slate-200 text-slate-700 border-slate-300";
-  return "bg-slate-100 text-slate-700 border-slate-200";
-}
+
 
 function colaPrioridadLabel(prioridad) {
   const p = String(prioridad || "").toLowerCase().trim();
@@ -769,6 +779,9 @@ export default function RecordatoriosCitasPage() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState(null);
+  const [plantillasWa, setPlantillasWa] = useState(null);
+  const [irAlSiguiente, setIrAlSiguiente] = useState(false);
+  const [reservando, setReservando] = useState(false);
   const [error, setError] = useState("");
   const [mensaje, setMensaje] = useState("");
 
@@ -1409,6 +1422,25 @@ export default function RecordatoriosCitasPage() {
         "Gracias.",
       ].join("\n");
     }
+    // Plantillas editables por servicio (api_plantillas_wa.php); si aún no cargaron se usa el texto de siempre.
+    if (plantillasWa) {
+      const esFalta = esRecordatorioFaltaCancelar(item);
+      const clave = esFalta
+        ? "cobro_saldo"
+        : clavePlantillaPorServicio(item?.servicio_tipo, !esRecordatorioAgendaServicio(item));
+      const saldo = Number(item?.saldo_pendiente || 0);
+      return renderizarPlantilla(plantillasWa[clave] || "", {
+        clinica: remitente,
+        paciente,
+        servicio,
+        cuando,
+        hora: horaTxt,
+        medico: medico && medico !== "-" ? medico : "",
+        saldo: saldo > 0 ? saldo.toFixed(2) : "",
+        promesa: item?.promesa_fecha ? `Quedamos en que cancelaría el ${formatFecha(item.promesa_fecha)}.` : "",
+        indicaciones: "",
+      });
+    }
     const citaLinea = horaTxt
       ? `Le recordamos su cita ${cuando} a las ${horaTxt}`
       : `Le recordamos su cita ${cuando}`;
@@ -1448,16 +1480,19 @@ export default function RecordatoriosCitasPage() {
       return;
     }
 
-    const { isConfirmed } = await Swal.fire({
-      title: "¿Marcar como contactado?",
-      text: "Si el mensaje ya fue enviado, puedes actualizar la gestión para mantener trazabilidad.",
+    const { isConfirmed, isDenied } = await Swal.fire({
+      title: "¿Ya envió el mensaje?",
+      text: "Márquelo como contactado para llevar el control, y pase directo a la siguiente llamada.",
       icon: "question",
       showCancelButton: true,
-      confirmButtonText: "Sí, marcar",
+      showDenyButton: true,
+      confirmButtonText: "Marcar y pasar al siguiente",
+      denyButtonText: "Solo marcar",
       cancelButtonText: "Omitir",
     });
 
-    if (!isConfirmed) return;
+    if (!isConfirmed && !isDenied) return;
+    if (isConfirmed) setIrAlSiguiente(true);
 
     if (esRecordatorioAgendaServicio(item)) {
       await guardarGestionAgenda(item, "contactado");
@@ -1620,6 +1655,81 @@ export default function RecordatoriosCitasPage() {
       setPage(totalPagesVista);
     }
   }, [page, totalPagesVista]);
+
+  useEffect(() => {
+    let cancelado = false;
+    authFetch("api_plantillas_wa.php")
+      .then((res) => res.json())
+      .then((json) => { if (!cancelado && json?.success) setPlantillasWa(json.plantillas || null); })
+      .catch(() => {});
+    return () => { cancelado = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!irAlSiguiente) return;
+    setIrAlSiguiente(false);
+    if (siguienteLlamada) {
+      enfocarFilaVisual(siguienteLlamada._rowKey, { mensaje: "Siguiente llamada resaltada." });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [irAlSiguiente, siguienteLlamada]);
+
+  const editarPlantillasWa = async () => {
+    try {
+      const res = await authFetch("api_plantillas_wa.php");
+      const json = await res.json();
+      if (!json?.success) throw new Error(json?.error || "No se pudieron cargar las plantillas");
+      const claves = Object.keys(json.etiquetas || {});
+      let actuales = { ...json.plantillas };
+      const { isConfirmed, isDenied, value } = await Swal.fire({
+        title: "Plantillas de WhatsApp",
+        width: 640,
+        html: `
+          <div style="text-align:left;font-size:13px">
+            <select id="pw-clave" class="swal2-select" style="margin:0 0 8px 0;width:100%">${claves.map((k) => `<option value="${k}">${json.etiquetas[k]}</option>`).join("")}</select>
+            <textarea id="pw-texto" class="swal2-textarea" style="margin:0;width:100%;height:190px;font-size:13px"></textarea>
+            <div style="margin-top:6px;color:#64748b">Marcadores: {clinica} {paciente} {servicio} {cuando} {hora} {medico} {saldo} {promesa} {indicaciones}.<br/>
+            Entre corchetes va un tramo opcional que se omite si falta el dato, por ejemplo: <code>[ con {medico}]</code>.</div>
+          </div>`,
+        showCancelButton: true,
+        showDenyButton: Boolean(json.puede_editar),
+        showConfirmButton: Boolean(json.puede_editar),
+        confirmButtonText: "Guardar esta plantilla",
+        denyButtonText: "Restaurar original",
+        cancelButtonText: "Cerrar",
+        didOpen: () => {
+          const sel = document.getElementById("pw-clave");
+          const ta = document.getElementById("pw-texto");
+          const pintar = () => { ta.value = actuales[sel.value] || ""; };
+          sel.addEventListener("change", pintar);
+          ta.addEventListener("input", () => { actuales[sel.value] = ta.value; });
+          pintar();
+        },
+        preConfirm: () => ({ clave: document.getElementById("pw-clave").value, texto: document.getElementById("pw-texto").value }),
+        preDeny: () => ({ clave: document.getElementById("pw-clave").value }),
+      });
+      if (!isConfirmed && !isDenied) return;
+      const cuerpo = isDenied
+        ? { accion: "restaurar", clave: value.clave }
+        : { accion: "guardar", clave: value.clave, texto: value.texto };
+      const r2 = await authFetch("api_plantillas_wa.php", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+      const j2 = await r2.json();
+      if (!j2?.success) throw new Error(j2?.error || "No se pudo guardar");
+      setPlantillasWa(j2.plantillas || null);
+      setMensaje(isDenied ? "Plantilla restaurada." : "Plantilla guardada.");
+    } catch (err) {
+      setError(err?.message || "No se pudieron editar las plantillas");
+    }
+  };
+
+  const enviarWhatsAppCobro = async (item) => {
+    const telefono = normalizePhoneForWa(String(item?.paciente_telefono || "").trim());
+    if (!telefono) {
+      await Swal.fire("Sin teléfono", "Este paciente no tiene teléfono válido para WhatsApp.", "warning");
+      return;
+    }
+    window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(construirMensajeRecordatorioCita(item))}`, "_blank");
+  };
 
   const enfocarSiguienteLlamada = () => {
     if (!siguienteLlamada) return;
@@ -2311,6 +2421,10 @@ export default function RecordatoriosCitasPage() {
           <div>
             <label style="font-size:12px;font-weight:600;color:#334155;">Nueva fecha</label>
             <input id="rc_fecha_reprog" type="date" class="swal2-input" style="margin:0;width:100%;" value="${fechaActual}" />
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+              ${[["Mañana", 1], ["En 2 días", 2], ["En 3 días", 3], ["En 1 semana", 7]].map(([t, d]) => `<button type="button" data-rc-dias="${d}" class="swal2-styled" style="margin:0;padding:3px 10px;font-size:12px;background:#e0e7ff;color:#3730a3;">${t}</button>`).join("")}
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-top:4px;">Los botones conservan la misma hora si está libre; si no, proponen la primera disponible.</div>
           </div>
           <div>
             <label style="font-size:12px;font-weight:600;color:#334155;">Turnos libres del médico</label>
@@ -2501,6 +2615,13 @@ export default function RecordatoriosCitasPage() {
           }
         });
 
+        document.querySelectorAll("button[data-rc-dias]").forEach((b) => b.addEventListener("click", () => {
+          const d = new Date();
+          d.setDate(d.getDate() + Number(b.getAttribute("data-rc-dias")));
+          fechaEl.value = d.toLocaleDateString("en-CA");
+          cargarTurnos(String(fechaEl.value || "").trim(), true);
+        }));
+
         await cargarTurnos(String(fechaEl.value || "").trim(), true);
       },
       preConfirm: () => {
@@ -2657,6 +2778,118 @@ export default function RecordatoriosCitasPage() {
     }
   };
 
+  // Descriptor de la cita de la fila: consulta o servicio agendado (cada cita tiene su propia llegada).
+  const descriptorLlegada = (item) => {
+    if (esRecordatorioAgendaServicio(item)) {
+      return {
+        tipo: "servicio",
+        cotizacion_id: Number(item?.cotizacion_id || 0),
+        servicio_tipo: String(item?.servicio_tipo || ""),
+        fecha: String(item?.fecha || "").slice(0, 10),
+      };
+    }
+    return { tipo: "consulta", consulta_id: Number(item?.id || 0) };
+  };
+
+  const registrarLlegada = async (item, modo = "uno") => {
+    const pacienteId = Number(item?.paciente_id || 0);
+    if (pacienteId <= 0) {
+      setError("No se pudo registrar la llegada: falta el paciente.");
+      return;
+    }
+    const anular = modo === "anular";
+    let motivo = "";
+    if (anular) {
+      motivo = String(window.prompt("¿Por qué se deshace la llegada? (ej. se marcó por error)") || "").trim();
+      if (!motivo) return;
+    }
+    setMensaje("");
+    setError("");
+    try {
+      const body = modo === "todo"
+        ? { accion: "registrar_todo", paciente_id: pacienteId }
+        : { accion: anular ? "anular" : "registrar", paciente_id: pacienteId, motivo, ...descriptorLlegada(item) };
+      const res = await authFetch(`api_llegadas.php`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!data?.success) throw new Error(data?.error || "No se pudo actualizar la llegada");
+      if (anular) {
+        const clave = String(data?.clave || item?.llegada_clave || "");
+        setItems((prev) => prev.map((row) => (clave && row?.llegada_clave === clave ? { ...row, llegada_en: null, espera_min: null } : row)));
+        setMensaje("Llegada deshecha.");
+      } else {
+        const porClave = new Map((data?.llegadas || []).map((l) => [String(l.clave), l]));
+        setItems((prev) => prev.map((row) => {
+          const l = porClave.get(String(row?.llegada_clave || ""));
+          return l ? { ...row, llegada_en: l.llegada_en, espera_min: l.espera_min ?? 0 } : row;
+        }));
+        const saldoAlLlegar = Number(item?.saldo_pendiente || 0);
+        setMensaje(saldoAlLlegar > 0
+          ? `Llegada registrada. ⚠ Tiene un saldo de S/ ${saldoAlLlegar.toFixed(2)}: cóbrelo antes de pasar a atención.`
+          : (porClave.size > 1 ? `Llegada registrada en ${porClave.size} citas de hoy.` : "Llegada registrada."));
+      }
+    } catch (err) {
+      setError(err?.message || "No se pudo actualizar la llegada");
+    }
+  };
+
+  const guardarPromesaPago = async (item) => {
+    const cotizacionId = Number(item?.cotizacion_id || 0);
+    if (cotizacionId <= 0) return;
+    const saldo = Number(item?.saldo_pendiente || 0);
+    const hoy = new Date();
+    const sumar = (d) => { const x = new Date(hoy); x.setDate(x.getDate() + d); return x.toLocaleDateString("en-CA"); };
+    const { isConfirmed, isDenied, value } = await Swal.fire({
+      title: "¿Cuándo pagaría el saldo?",
+      html: `
+        <div style="text-align:left;font-size:14px">
+          <div style="margin-bottom:6px">Saldo pendiente: <b>S/ ${saldo.toFixed(2)}</b></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+            ${[["Hoy", 0], ["Mañana", 1], ["En 3 días", 3], ["En 7 días", 7]].map(([t, d]) => `<button type="button" data-dias="${d}" class="swal2-styled" style="margin:0;padding:4px 10px;font-size:12px;background:#e0e7ff;color:#3730a3">${t}</button>`).join("")}
+          </div>
+          <input id="promesa-fecha" type="date" class="swal2-input" style="margin:0 0 8px 0;width:100%" min="${sumar(0)}" value="${item?.promesa_fecha || sumar(1)}">
+          <input id="promesa-nota" class="swal2-input" style="margin:0;width:100%" placeholder="Nota (opcional): quién paga, cómo..." value="${String(item?.promesa_nota || "").replace(/"/g, "&quot;")}">
+        </div>`,
+      showCancelButton: true,
+      showDenyButton: Boolean(item?.promesa_fecha),
+      confirmButtonText: "Guardar",
+      denyButtonText: "Quitar promesa",
+      cancelButtonText: "Cancelar",
+      didOpen: () => {
+        document.querySelectorAll("button[data-dias]").forEach((b) => b.addEventListener("click", () => {
+          const input = document.getElementById("promesa-fecha");
+          if (input) input.value = sumar(Number(b.getAttribute("data-dias")));
+        }));
+      },
+      preConfirm: () => {
+        const fecha = document.getElementById("promesa-fecha")?.value || "";
+        if (!fecha) { Swal.showValidationMessage("Elige una fecha"); return null; }
+        return { fecha, nota: document.getElementById("promesa-nota")?.value || "" };
+      },
+    });
+    if (!isConfirmed && !isDenied) return;
+    try {
+      const res = await authFetch("api_promesas_pago.php", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(isDenied
+          ? { accion: "quitar", cotizacion_id: cotizacionId }
+          : { accion: "guardar", cotizacion_id: cotizacionId, fecha_promesa: value.fecha, nota: value.nota }),
+      });
+      const data = await res.json();
+      if (!data?.success) throw new Error(data?.error || "No se pudo guardar la promesa");
+      setItems((prev) => prev.map((row) => (Number(row?.cotizacion_id || 0) === cotizacionId
+        ? { ...row, promesa_fecha: isDenied ? null : data.promesa_fecha, promesa_nota: isDenied ? null : (data.promesa_nota || ""), promesa_vencida: 0 }
+        : row)));
+      setMensaje(isDenied ? "Promesa de pago quitada." : "Promesa de pago registrada.");
+    } catch (err) {
+      setError(err?.message || "No se pudo guardar la promesa");
+    }
+  };
+
   const actualizarColaMedico = async (item, cambios = {}) => {
     const esAgenda = esRecordatorioAgendaServicio(item);
     const consultaId = esAgenda ? Number(item?.consulta_id_ref || 0) : Number(item?.id || 0);
@@ -2771,6 +3004,7 @@ export default function RecordatoriosCitasPage() {
 
   return (
     <div className="min-h-screen p-4 sm:p-6" style={{ background: "linear-gradient(145deg, #f8fafc, #eef2ff)" }}>
+      {reservando && <ReservaRapida onClose={() => setReservando(false)} volverA="/recordatorios-citas" />}
       <div className="mx-auto max-w-7xl space-y-5">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -2789,7 +3023,7 @@ export default function RecordatoriosCitasPage() {
             </div>
           </div>
 
-          <QuickAccessNav keys={["pacientes", "recordatorios", "listaConsultas", "cotizaciones", "reporteCaja"]} className="mt-4" />
+          <QuickAccessNav keys={["pacientes", "recordatorios", "agendaDia", "listaConsultas", "cotizaciones", "reporteCaja"]} className="mt-4" />
 
           <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-7">
             <div>
@@ -3324,6 +3558,22 @@ export default function RecordatoriosCitasPage() {
           >
             Siguiente llamada
           </button>
+          <button
+            type="button"
+            onClick={editarPlantillasWa}
+            className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+            title="Ver o editar los mensajes de WhatsApp por tipo de servicio"
+          >
+            Plantillas de WhatsApp
+          </button>
+          <button
+            type="button"
+            onClick={() => setReservando(true)}
+            className="rounded-lg border border-indigo-600 bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+            title="Reservar una cita en pocos pasos"
+          >
+            ➕ Reservar cita
+          </button>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700 flex flex-wrap gap-3">
@@ -3526,7 +3776,7 @@ export default function RecordatoriosCitasPage() {
                               </span>
                             )}
                           </div>
-                          {!esReevaluacion && (
+                          {!esReevaluacion && (esFaltaCancelar || esPaqueteFinanciero || esCobroAnulado(item)) && (
                             <div className="mt-1">
                               <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${origenFinancieroBadge(item)}`}>
                                 {origenFinancieroLabel(item)}
@@ -3548,42 +3798,55 @@ export default function RecordatoriosCitasPage() {
                             <span className="text-xs text-slate-400">Sin detalle</span>
                           )}
                         </td>
-                        <td className="p-3 text-slate-700">{esFaltaCancelar ? "-" : `${item.medico_nombre} ${item.medico_apellido}`}</td>
+                        <td className="p-3 text-slate-700">{esFaltaCancelar ? "-" : (`${item.medico_nombre || ""} ${item.medico_apellido || ""}`.trim() || <span className="text-xs text-slate-400">Sin médico</span>)}</td>
                         <td className="p-3">
                           {esFaltaCancelar ? (
-                            <span className="inline-flex rounded-full border border-amber-200 bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">
-                              Pendiente pago
-                            </span>
-                          ) : (
-                            <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${estadoBadgeClasses(item.estado_gestion)}`}>
-                              {estadoLabel(item.estado_gestion)}
-                            </span>
-                          )}
-                          <div className="mt-1 text-xs text-slate-500">
-                            Prox: {item.fecha_proximo_contacto ? item.fecha_proximo_contacto.replace("T", " ") : "-"}
-                          </div>
-                          {!esReevaluacion && (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colaEstadoBadge(colaEstado)}`}>
-                              {colaCorrelativo > 0 ? `N-${colaCorrelativo} · ` : ""}{colaEstadoLabel(colaEstado)}
-                            </span>
-                            {colaEsSiguiente && (
-                              <span className="inline-flex rounded-full border border-indigo-200 bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                                Siguiente
+                            <>
+                              <span className="inline-flex rounded-full border border-amber-200 bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">
+                                💰 {String(item?.cotizacion_estado || "").toLowerCase() === "parcial" ? "Pago parcial" : "Falta cancelar"}
                               </span>
-                            )}
-                            <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colaPrioridadBadge(colaPrioridad)}`}>
-                              {colaPrioridadLabel(colaPrioridad)}
-                            </span>
-                          </div>
-                          )}
-                          {esFaltaCancelar && Number(item?.saldo_pendiente || 0) > 0 && (
-                            <div className="mt-1">
-                              <span className="inline-flex rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">
-                                {String(item?.cotizacion_estado || "").toLowerCase() === "parcial" ? "Pago parcial" : "Falta cancelar"}
-                              </span>
-                            </div>
-                          )}
+                              {item?.promesa_fecha && (
+                                <div className={`mt-1 text-xs font-semibold ${Number(item.promesa_vencida) === 1 ? "text-red-700" : "text-indigo-700"}`} title={item.promesa_nota || ""}>
+                                  {Number(item.promesa_vencida) === 1 ? "⚠ Promesa vencida" : "📅 Pagará"} {formatFecha(item.promesa_fecha)}
+                                </div>
+                              )}
+                            </>
+                          ) : (() => {
+                            const principal = estadoPrincipalItem(item, colaEstado);
+                            const prox = item.fecha_proximo_contacto ? String(item.fecha_proximo_contacto).replace("T", " ").slice(0, 16) : "";
+                            const prioridadEspecial = !esReevaluacion && colaPrioridad !== "normal" && colaPrioridad !== "";
+                            return (
+                              <>
+                                {principal.tipo === "llegada" ? (
+                                  <LlegadaBadge llegadaEn={item.llegada_en} esperaMin={item.espera_min} />
+                                ) : (
+                                  <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${principal.cls}`}>
+                                    {principal.texto}
+                                  </span>
+                                )}
+                                {prox && <div className="mt-1 text-xs text-slate-500">Llamar de nuevo:  {prox}</div>}
+                                {item?.promesa_fecha && (
+                                  <div className={`mt-1 text-xs font-semibold ${Number(item.promesa_vencida) === 1 ? "text-red-700" : "text-indigo-700"}`} title={item.promesa_nota || ""}>
+                                    {Number(item.promesa_vencida) === 1 ? "⚠ Promesa vencida" : "📅 Pagará"} {formatFecha(item.promesa_fecha)}
+                                  </div>
+                                )}
+                                {(colaEsSiguiente || prioridadEspecial) && (
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    {colaEsSiguiente && (
+                                      <span className="inline-flex rounded-full border border-indigo-200 bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                                        Siguiente{colaCorrelativo > 0 ? ` · N-${colaCorrelativo}` : ""}
+                                      </span>
+                                    )}
+                                    {prioridadEspecial && (
+                                      <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colaPrioridadBadge(colaPrioridad)}`}>
+                                        {colaPrioridadLabel(colaPrioridad)}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                         </td>
                         <td className="p-3 text-slate-700">{item.intentos || 0}</td>
                         <td className="p-3 text-xs text-slate-600">{item.observacion || "-"}</td>
@@ -3591,13 +3854,32 @@ export default function RecordatoriosCitasPage() {
                           <div className="flex flex-wrap gap-2">
                             {esFaltaCancelar ? (
                               Number(item?.cotizacion_id || 0) > 0 ? (
+                                <>
                                 <button
                                   type="button"
                                   onClick={() => navigate(`/cobrar-cotizacion/${Number(item.cotizacion_id)}`)}
                                   className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
                                 >
-                                  💰 Ir a cobrar
+                                  💰 {Number(item?.saldo_pendiente || 0) > 0 ? `Cobrar saldo S/ ${Number(item.saldo_pendiente).toFixed(2)}` : "Ir a cobrar"}
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() => enviarWhatsAppCobro(item)}
+                                  disabled={!String(item?.paciente_telefono || "").trim()}
+                                  className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                  title={!String(item?.paciente_telefono || "").trim() ? "Paciente sin teléfono" : "Recordar el saldo por WhatsApp"}
+                                >
+                                  WhatsApp
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => guardarPromesaPago(item)}
+                                  title="Registrar cuándo prometió pagar"
+                                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                                >
+                                  📅 {item?.promesa_fecha ? "Cambiar promesa" : "¿Cuándo pagará?"}
+                                </button>
+                                </>
                               ) : (
                                 <span className="text-xs text-slate-500">Sin cotización vinculada</span>
                               )
@@ -3803,6 +4085,34 @@ export default function RecordatoriosCitasPage() {
 
                             {!esFaltaCancelar && !esReevaluacion && (
                               <>
+                                {item?.llegada_en ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => registrarLlegada(item, "anular")}
+                                    title="Deshacer la llegada (queda registrado el motivo)"
+                                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                                  >
+                                    Deshacer llegada
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => registrarLlegada(item)}
+                                    className="rounded-lg border border-emerald-300 bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                                  >
+                                    Llegó
+                                  </button>
+                                )}
+                                {!item?.llegada_en && items.filter((x) => Number(x?.paciente_id || 0) === Number(item?.paciente_id || 0) && x?.llegada_clave && !x?.llegada_en && String(x?.fecha || "").slice(0, 10) === String(item?.fecha || "").slice(0, 10)).length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => registrarLlegada(item, "todo")}
+                                    title="Marca la llegada en todas las citas de hoy de este paciente que aún no la tienen"
+                                    className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                                  >
+                                    Llegó a todo lo de hoy
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => actualizarColaMedico(item, { estado_cola: "en_sala" })}
@@ -3859,6 +4169,26 @@ export default function RecordatoriosCitasPage() {
                                 >
                                   Reset cola
                                 </button>
+                              </>
+                            )}
+                            {!esFaltaCancelar && Number(item?.cotizacion_id || 0) > 0 && Number(item?.saldo_pendiente || 0) > 0 && !esReevaluacion && (
+                              <>
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/cobrar-cotizacion/${Number(item.cotizacion_id)}`)}
+                                title="Cobrar el saldo que falta (cancelar la deuda)"
+                                className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                              >
+                                💰 Cobrar saldo S/ {Number(item.saldo_pendiente).toFixed(2)}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => guardarPromesaPago(item)}
+                                title="Registrar cuándo prometió pagar"
+                                className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                              >
+                                📅 {item?.promesa_fecha ? "Cambiar promesa" : "¿Cuándo pagará?"}
+                              </button>
                               </>
                             )}
                           </div>

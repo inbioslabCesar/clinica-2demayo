@@ -2388,6 +2388,15 @@ if ($method === 'GET') {
             $r['paciente'] = $pacienteMap[$pid] ?? null;
             $rows[] = $r;
         }
+        // Hora de llegada del paciente a ESTE estudio (la marca recepcion): por servicio de la cotizacion o, si no, por la consulta
+        if (is_file(__DIR__ . '/modules/LlegadasPaciente.php')) {
+            require_once __DIR__ . '/modules/LlegadasPaciente.php';
+            LlegadasPaciente::adjuntar($conn, $rows, function ($o) {
+                $fechaSrv = ($o['fecha_programada'] ?? '') !== '' ? $o['fecha_programada'] : ($o['fecha'] ?? '');
+                $c = LlegadasPaciente::claveServicio($o['cotizacion_id'] ?? 0, 'imagenologia', $fechaSrv);
+                return $c !== '' ? $c : LlegadasPaciente::claveConsulta($o['consulta_id'] ?? 0);
+            });
+        }
         echo json_encode([
             'success' => true,
             'ordenes' => $rows,

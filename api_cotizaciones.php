@@ -12,6 +12,7 @@ require_once __DIR__ . '/modules/BloqueAtencionModule.php';
 require_once __DIR__ . '/modules/EpisodioAtencionModule.php';
 require_once __DIR__ . '/modules/ConsultaClinicaModule.php';
 require_once __DIR__ . '/modules/OrdenesClinicasModule.php';
+require_once __DIR__ . '/modules/VencimientoCotizaciones.php';
 require_once __DIR__ . '/modules/PaqueteComercialModule.php';
 require_once __DIR__ . '/modules/HonorarioRecuperoModule.php';
 require_once __DIR__ . '/modules/AtencionModule.php';
@@ -889,6 +890,20 @@ function resolver_consulta_referente_por_cotizacion($conn, $cotizacionId) {
     $fechaRefDia = $fechaRefRaw !== '' ? substr($fechaRefRaw, 0, 10) : '';
 
     $obs = trim((string)($cot['observaciones'] ?? ''));
+    // Una cotización hecha directo desde un cotizador (laboratorio, rayos X, ecografía...) se cotizó sin médico:
+    // no debe ligarse por "mismo paciente y mismo día" a la consulta de otro médico (aparecía ese médico en la orden).
+    $esCotizadorDirecto = $obs !== '' && preg_match('/desde cotizador/i', $obs) === 1;
+    if (!$esCotizadorDirecto && column_exists($conn, 'cotizaciones_detalle', 'medico_id')) {
+        // También es "sin médico" una cotización cuyo detalle no tiene consulta ni ningún médico asignado (venta particular).
+        $stmtSinMed = $conn->prepare("SELECT 1 FROM cotizaciones_detalle WHERE cotizacion_id = ? AND (LOWER(TRIM(servicio_tipo)) = 'consulta' OR COALESCE(medico_id, 0) > 0) LIMIT 1");
+        if ($stmtSinMed) {
+            $stmtSinMed->bind_param('i', $cotizacionId);
+            $stmtSinMed->execute();
+            $tieneMedicoEnDetalle = $stmtSinMed->get_result()->num_rows > 0;
+            $stmtSinMed->close();
+            $esCotizadorDirecto = !$tieneMedicoEnDetalle && !preg_match('/(consulta|hc)\s*#\s*\d+/i', $obs);
+        }
+    }
     if ($obs !== '' && preg_match('/consulta\s*#\s*(\d+)/i', $obs, $m)) {
         $idObs = (int)($m[1] ?? 0);
         if ($idObs > 0) return $idObs;
@@ -930,7 +945,7 @@ function resolver_consulta_referente_por_cotizacion($conn, $cotizacionId) {
             if ($consultaHon > 0) return $consultaHon;
 
             $medicoHon = (int)($rowHon['medico_id'] ?? 0);
-            if ($pacienteId > 0) {
+            if ($pacienteId > 0 && !$esCotizadorDirecto) {
                 if ($fechaRefDia !== '') {
                     if ($medicoHon > 0) {
                         $stmtConsDiaMed = $conn->prepare("SELECT id FROM consultas WHERE paciente_id = ? AND medico_id = ? AND fecha = ? ORDER BY id DESC LIMIT 1");
@@ -970,9 +985,10 @@ function resolver_consulta_referente_por_cotizacion($conn, $cotizacionId) {
         }
     }
 
-    // Fallback final incondicional: buscar consulta por paciente + fecha directamente,
-    // sin depender de la cadena de honorarios.
-    if ($pacienteId > 0 && $fechaRefDia !== '') {
+    // Fallback final: buscar consulta por paciente + fecha. NO aplica a una cotización hecha directo desde un cotizador
+    // (laboratorio, rayos X, ecografía...): esa se cotizó sin médico y no debe quedar ligada a la consulta del día
+    // del paciente (aparecía el médico de otra consulta en la orden de laboratorio).
+    if ($pacienteId > 0 && $fechaRefDia !== '' && !$esCotizadorDirecto) {
         $stmtDirect = $conn->prepare("SELECT id FROM consultas WHERE paciente_id = ? AND fecha = ? ORDER BY id DESC LIMIT 1");
         if ($stmtDirect) {
             $stmtDirect->bind_param("is", $pacienteId, $fechaRefDia);
@@ -2310,7 +2326,10 @@ function agenda_servicios_guardar_detalle($conn, $cotizacionId, $detalleId, $pac
 
     $servicioId = isset($detalle['servicio_id']) ? (int)$detalle['servicio_id'] : null;
     $medicoId = isset($detalle['medico_id']) ? (int)$detalle['medico_id'] : null;
-    if ($medicoId <= 0 && $servicioId > 0) {
+    // Solo estos servicios usan el id de tarifa como servicio_id: laboratorio (examen), farmacia y paquetes/perfiles
+    // usan otro catálogo y NO tienen médico; consultar tarifas con su id asignaba el médico de una tarifa cualquiera.
+    $tiposConTarifaMedico = ['consulta', 'ecografia', 'rayosx', 'tomografia', 'procedimiento', 'operacion', 'hospitalizacion', 'imagenologia'];
+    if ($medicoId <= 0 && $servicioId > 0 && in_array(correlativo_operativo_normalizar_servicio_tipo($servicioTipo), $tiposConTarifaMedico, true)) {
         $stmtMedTar = $conn->prepare('SELECT medico_id FROM tarifas WHERE id = ? LIMIT 1');
         if ($stmtMedTar) {
             $stmtMedTar->bind_param('i', $servicioId);
@@ -5641,6 +5660,15 @@ function anular_cotizacion($conn, $data) {
 
     if (!$cotizacionId || !$usuarioId || $motivo === '') {
         respond(['success' => false, 'error' => 'Cotización, usuario y motivo son obligatorios'], 400);
+    }
+    // Anulacion por vencimiento (limpieza masiva): solo administrador y solo si sigue siendo vencida y segura.
+    if (!empty($data['vencida'])) {
+        if (trim((string)($_SESSION['usuario']['rol'] ?? '')) !== 'administrador') {
+            respond(['success' => false, 'error' => 'Solo el administrador puede anular cotizaciones vencidas'], 403);
+        }
+        if (!VencimientoCotizaciones::puedeAnularComoVencida($conn, $cotizacionId)) {
+            respond(['success' => false, 'error' => 'La cotización ya no cumple las condiciones para anularse como vencida'], 409);
+        }
     }
     if (!PermisoAnulacion::puedeSobreCotizacion($conn, $cotizacionId)) {
         respond(['success' => false, 'error' => 'No tiene permiso para anular cotizaciones con pagos. Solicítelo al administrador.'], 403);

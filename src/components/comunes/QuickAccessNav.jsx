@@ -16,6 +16,12 @@ const LINK_CATALOG = {
     icon: FiBell,
     permiso: "ver_recordatorios_citas",
   },
+  agendaDia: {
+    label: "Agenda del día",
+    to: "/agenda-del-dia",
+    icon: FiClipboard,
+    permiso: "ver_recordatorios_citas",
+  },
   listaConsultas: {
     label: "Lista de Consultas",
     to: "/lista-consultas",
@@ -39,7 +45,7 @@ const LINK_CATALOG = {
 export default function QuickAccessNav({
   keys = ["pacientes", "recordatorios", "reporteCaja"],
   className = "mb-4",
-  variant = "default",
+  variant = "modern",
 }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();

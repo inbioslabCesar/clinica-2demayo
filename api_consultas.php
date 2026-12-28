@@ -9,6 +9,7 @@ require_once __DIR__ . '/modules/CorrelativoOperativoModule.php';
 require_once __DIR__ . '/modules/ReevaluacionModule.php';
 require_once __DIR__ . '/modules/ConsultasAgendaCore.php';
 require_once __DIR__ . '/modules/SeguimientoClinico.php';
+require_once __DIR__ . '/modules/LlegadasPaciente.php';
 api_liberar_sesion_lectura();
 
 function consultas_require_schema($conn) {
@@ -1165,6 +1166,7 @@ function consultas_stats_agenda_clinica_abierta_hoy($conn, $medicoId, $fechaYmd)
             . ($hasDetalleServ ? 'cd.servicio_id, ' : '')
             . ($hasAgendaServicioId ? 'a.servicio_id' : '0')
             . ')'
+            . ' AND LOWER(TRIM(COALESCE(a.servicio_tipo, "")))  NOT IN ("laboratorio", "farmacia", "paquete", "perfil")'
         : '';
 
     $medicoParts = [];
@@ -1379,6 +1381,7 @@ function consultas_calcular_siguiente_correlativo_reprogramacion($conn, $medicoI
             . ' FROM agenda_servicios_cotizacion a'
             . ' LEFT JOIN cotizaciones_detalle cd ON cd.id = a.cotizacion_detalle_id'
             . ' LEFT JOIN tarifas t ON t.id = COALESCE(cd.servicio_id, a.servicio_id)'
+            . ' AND LOWER(TRIM(COALESCE(a.servicio_tipo, ""))) NOT IN ("laboratorio", "farmacia", "paquete", "perfil")'
             . ($hasRas ? ' LEFT JOIN recordatorios_agenda_servicios ras ON ras.cotizacion_id = a.cotizacion_id' : '')
             . ' WHERE COALESCE(a.medico_id, cd.medico_id, t.medico_id, 0) = ?'
             . '   AND a.fecha_programada = ?'
@@ -3261,6 +3264,9 @@ switch ($method) {
         }
         unset($row);
 
+        // Hora de llegada del paciente A ESTA consulta (la marca recepcion; el medico ve cuanto lleva esperando)
+        LlegadasPaciente::adjuntar($conn, $rows, fn($f) => LlegadasPaciente::claveConsulta($f['id'] ?? 0));
+
         $totalFiltrado = intval($statsRow['total'] ?? count($rows));
         $respuesta = [
             'success' => true,
@@ -3415,7 +3421,11 @@ switch ($method) {
         // Para programada: valida bloque y cupos.
         // Para espontánea/reservada_sin_turno: permite cualquier hora, pero mantiene validación de conflicto exacto.
         $es_espontanea = ($tipo_consulta === 'espontanea');
-        $omitir_validacion_disponibilidad = $es_espontanea || $es_reservada_sin_turno;
+        // Adicional autorizado: recepción/administración confirmó (modal "Fuera de horario regular") programarla fuera del horario
+        // regular. Se omite el bloque de disponibilidad pero se mantiene la validación de conflicto exacto de hora.
+        $rolReserva = strtolower(trim((string)($_SESSION['usuario']['rol'] ?? '')));
+        $es_adicional_autorizado = !empty($data['adicional_autorizado']) && in_array($rolReserva, ['administrador', 'recepcionista'], true);
+        $omitir_validacion_disponibilidad = $es_espontanea || $es_reservada_sin_turno || $es_adicional_autorizado;
         try {
             $resultado = consultas_reservar_horario($conn, [
                 'paciente_id' => $paciente_id,

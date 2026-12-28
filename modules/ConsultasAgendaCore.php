@@ -256,6 +256,7 @@ function consultas_buscar_conflicto_agenda_horario($conn, $medicoId, $fechaYmd, 
     $joinDetalle = ($hasAgendaDetalle && $hasDetalleTable && $hasDetalleId) ? ' LEFT JOIN cotizaciones_detalle cd ON cd.id = a.cotizacion_detalle_id' : '';
     $joinTarifa = ($hasTarifasTable && $hasTarifaId)
         ? ' LEFT JOIN tarifas t ON t.id = COALESCE(' . ($hasDetalleServicioId ? 'cd.servicio_id, ' : '') . ($hasAgendaServicioId ? 'a.servicio_id' : '0') . ')'
+            . ' AND LOWER(TRIM(COALESCE(a.servicio_tipo, "")))  NOT IN ("laboratorio", "farmacia", "paquete", "perfil")'
         : '';
 
     $medicoExprParts = [];
