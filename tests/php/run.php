@@ -5042,6 +5042,34 @@ prueba('agenda del dia (API): devuelve citas ordenadas por hora, resumen coheren
     iguales(false, $mal['success'] ?? null, 'fecha invalida');
 }, true);
 
+prueba('plantillas de WhatsApp: renderiza igual que el front, guarda, restaura y solo el admin edita (API)', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/PlantillasWhatsApp.php';
+    $plantilla = "{clinica}\nHola {paciente},\nLe recordamos su cita {cuando}[ a las {hora}][ con {medico}].\n{indicaciones}\nGracias.";
+    iguales("CLINICA X\nHola Ana Prueba,\nLe recordamos su cita mañana a las 07:00 con Dr. Demo.\nVenir en ayunas.\nGracias.",
+        PlantillasWhatsApp::renderizar($plantilla, ['clinica' => 'CLINICA X', 'paciente' => 'Ana Prueba', 'cuando' => 'mañana', 'hora' => '07:00', 'medico' => 'Dr. Demo', 'indicaciones' => 'Venir en ayunas.']));
+    iguales("CLINICA X\nHola Ana Prueba,\nLe recordamos su cita hoy.\nGracias.",
+        PlantillasWhatsApp::renderizar($plantilla, ['clinica' => 'CLINICA X', 'paciente' => 'Ana Prueba', 'cuando' => 'hoy']));
+    PlantillasWhatsApp::asegurarEsquema($mysqli);
+    $antes = $mysqli->query("SELECT texto FROM recordatorios_plantillas_wa WHERE clave = 'otro'")->fetch_assoc();
+    try {
+        iguales(false, PlantillasWhatsApp::guardar($mysqli, 'inventada', 'x', 1), 'clave desconocida');
+        iguales(false, PlantillasWhatsApp::guardar($mysqli, 'otro', '   ', 1), 'vacia');
+        $r = ejecutarApi('api_plantillas_wa.php', 'POST', json_encode(['accion' => 'guardar', 'clave' => 'otro', 'texto' => 'PHPTEST {paciente}']));
+        verdadero(($r['success'] ?? false) === true, json_encode($r));
+        iguales('PHPTEST {paciente}', $r['plantillas']['otro']);
+        verdadero($r['plantillas']['laboratorio'] === $r['por_defecto']['laboratorio'], 'las demas siguen de fabrica');
+        $r2 = ejecutarApi('api_plantillas_wa.php', 'POST', json_encode(['accion' => 'restaurar', 'clave' => 'otro']));
+        iguales($r2['por_defecto']['otro'], $r2['plantillas']['otro'], 'restaurada');
+    } finally {
+        if ($antes) {
+            PlantillasWhatsApp::guardar($mysqli, 'otro', $antes['texto'], 1);
+        } else {
+            PlantillasWhatsApp::restaurar($mysqli, 'otro');
+        }
+    }
+}, true);
+
 prueba('llegadas: minutos de espera y color', function () {
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
     iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));

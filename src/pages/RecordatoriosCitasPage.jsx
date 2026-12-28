@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { authFetch } from "../utils/apiClient";
 import Swal from "sweetalert2";
 import QuickAccessNav from "../components/comunes/QuickAccessNav";
+import { renderizarPlantilla, clavePlantillaPorServicio } from "../utils/plantillasWhatsApp";
 import { REEVALUACION_BADGE_CLASSES, addDaysYmd, formatReevaluacionCuando, limaYmd } from "../utils/reevaluacion";
 
 const ESTADOS_GESTION = [
@@ -777,6 +778,8 @@ export default function RecordatoriosCitasPage() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState(null);
+  const [plantillasWa, setPlantillasWa] = useState(null);
+  const [irAlSiguiente, setIrAlSiguiente] = useState(false);
   const [error, setError] = useState("");
   const [mensaje, setMensaje] = useState("");
 
@@ -1417,6 +1420,25 @@ export default function RecordatoriosCitasPage() {
         "Gracias.",
       ].join("\n");
     }
+    // Plantillas editables por servicio (api_plantillas_wa.php); si aún no cargaron se usa el texto de siempre.
+    if (plantillasWa) {
+      const esFalta = esRecordatorioFaltaCancelar(item);
+      const clave = esFalta
+        ? "cobro_saldo"
+        : clavePlantillaPorServicio(item?.servicio_tipo, !esRecordatorioAgendaServicio(item));
+      const saldo = Number(item?.saldo_pendiente || 0);
+      return renderizarPlantilla(plantillasWa[clave] || "", {
+        clinica: remitente,
+        paciente,
+        servicio,
+        cuando,
+        hora: horaTxt,
+        medico: medico && medico !== "-" ? medico : "",
+        saldo: saldo > 0 ? saldo.toFixed(2) : "",
+        promesa: item?.promesa_fecha ? `Quedamos en que cancelaría el ${formatFecha(item.promesa_fecha)}.` : "",
+        indicaciones: "",
+      });
+    }
     const citaLinea = horaTxt
       ? `Le recordamos su cita ${cuando} a las ${horaTxt}`
       : `Le recordamos su cita ${cuando}`;
@@ -1456,16 +1478,19 @@ export default function RecordatoriosCitasPage() {
       return;
     }
 
-    const { isConfirmed } = await Swal.fire({
-      title: "¿Marcar como contactado?",
-      text: "Si el mensaje ya fue enviado, puedes actualizar la gestión para mantener trazabilidad.",
+    const { isConfirmed, isDenied } = await Swal.fire({
+      title: "¿Ya envió el mensaje?",
+      text: "Márquelo como contactado para llevar el control, y pase directo a la siguiente llamada.",
       icon: "question",
       showCancelButton: true,
-      confirmButtonText: "Sí, marcar",
+      showDenyButton: true,
+      confirmButtonText: "Marcar y pasar al siguiente",
+      denyButtonText: "Solo marcar",
       cancelButtonText: "Omitir",
     });
 
-    if (!isConfirmed) return;
+    if (!isConfirmed && !isDenied) return;
+    if (isConfirmed) setIrAlSiguiente(true);
 
     if (esRecordatorioAgendaServicio(item)) {
       await guardarGestionAgenda(item, "contactado");
@@ -1628,6 +1653,81 @@ export default function RecordatoriosCitasPage() {
       setPage(totalPagesVista);
     }
   }, [page, totalPagesVista]);
+
+  useEffect(() => {
+    let cancelado = false;
+    authFetch("api_plantillas_wa.php")
+      .then((res) => res.json())
+      .then((json) => { if (!cancelado && json?.success) setPlantillasWa(json.plantillas || null); })
+      .catch(() => {});
+    return () => { cancelado = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!irAlSiguiente) return;
+    setIrAlSiguiente(false);
+    if (siguienteLlamada) {
+      enfocarFilaVisual(siguienteLlamada._rowKey, { mensaje: "Siguiente llamada resaltada." });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [irAlSiguiente, siguienteLlamada]);
+
+  const editarPlantillasWa = async () => {
+    try {
+      const res = await authFetch("api_plantillas_wa.php");
+      const json = await res.json();
+      if (!json?.success) throw new Error(json?.error || "No se pudieron cargar las plantillas");
+      const claves = Object.keys(json.etiquetas || {});
+      let actuales = { ...json.plantillas };
+      const { isConfirmed, isDenied, value } = await Swal.fire({
+        title: "Plantillas de WhatsApp",
+        width: 640,
+        html: `
+          <div style="text-align:left;font-size:13px">
+            <select id="pw-clave" class="swal2-select" style="margin:0 0 8px 0;width:100%">${claves.map((k) => `<option value="${k}">${json.etiquetas[k]}</option>`).join("")}</select>
+            <textarea id="pw-texto" class="swal2-textarea" style="margin:0;width:100%;height:190px;font-size:13px"></textarea>
+            <div style="margin-top:6px;color:#64748b">Marcadores: {clinica} {paciente} {servicio} {cuando} {hora} {medico} {saldo} {promesa} {indicaciones}.<br/>
+            Entre corchetes va un tramo opcional que se omite si falta el dato, por ejemplo: <code>[ con {medico}]</code>.</div>
+          </div>`,
+        showCancelButton: true,
+        showDenyButton: Boolean(json.puede_editar),
+        showConfirmButton: Boolean(json.puede_editar),
+        confirmButtonText: "Guardar esta plantilla",
+        denyButtonText: "Restaurar original",
+        cancelButtonText: "Cerrar",
+        didOpen: () => {
+          const sel = document.getElementById("pw-clave");
+          const ta = document.getElementById("pw-texto");
+          const pintar = () => { ta.value = actuales[sel.value] || ""; };
+          sel.addEventListener("change", pintar);
+          ta.addEventListener("input", () => { actuales[sel.value] = ta.value; });
+          pintar();
+        },
+        preConfirm: () => ({ clave: document.getElementById("pw-clave").value, texto: document.getElementById("pw-texto").value }),
+        preDeny: () => ({ clave: document.getElementById("pw-clave").value }),
+      });
+      if (!isConfirmed && !isDenied) return;
+      const cuerpo = isDenied
+        ? { accion: "restaurar", clave: value.clave }
+        : { accion: "guardar", clave: value.clave, texto: value.texto };
+      const r2 = await authFetch("api_plantillas_wa.php", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+      const j2 = await r2.json();
+      if (!j2?.success) throw new Error(j2?.error || "No se pudo guardar");
+      setPlantillasWa(j2.plantillas || null);
+      setMensaje(isDenied ? "Plantilla restaurada." : "Plantilla guardada.");
+    } catch (err) {
+      setError(err?.message || "No se pudieron editar las plantillas");
+    }
+  };
+
+  const enviarWhatsAppCobro = async (item) => {
+    const telefono = normalizePhoneForWa(String(item?.paciente_telefono || "").trim());
+    if (!telefono) {
+      await Swal.fire("Sin teléfono", "Este paciente no tiene teléfono válido para WhatsApp.", "warning");
+      return;
+    }
+    window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(construirMensajeRecordatorioCita(item))}`, "_blank");
+  };
 
   const enfocarSiguienteLlamada = () => {
     if (!siguienteLlamada) return;
@@ -3444,6 +3544,14 @@ export default function RecordatoriosCitasPage() {
           >
             Siguiente llamada
           </button>
+          <button
+            type="button"
+            onClick={editarPlantillasWa}
+            className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+            title="Ver o editar los mensajes de WhatsApp por tipo de servicio"
+          >
+            Plantillas de WhatsApp
+          </button>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700 flex flex-wrap gap-3">
@@ -3731,6 +3839,15 @@ export default function RecordatoriosCitasPage() {
                                   className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
                                 >
                                   💰 {Number(item?.saldo_pendiente || 0) > 0 ? `Cobrar saldo S/ ${Number(item.saldo_pendiente).toFixed(2)}` : "Ir a cobrar"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => enviarWhatsAppCobro(item)}
+                                  disabled={!String(item?.paciente_telefono || "").trim()}
+                                  className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                  title={!String(item?.paciente_telefono || "").trim() ? "Paciente sin teléfono" : "Recordar el saldo por WhatsApp"}
+                                >
+                                  WhatsApp
                                 </button>
                                 <button
                                   type="button"
