@@ -873,7 +873,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
       }
       return {
         faltaPagar: true,
-        label: '🔒 Falta pagar · recepción debe cobrar',
+        label: estadoCotizacion === 'parcial' ? '🔒 Pago parcial · falta cobrar el saldo' : '🔒 Falta pagar · recepción debe cobrar',
         rowClass: 'opacity-50 cursor-not-allowed',
         badgeClass: 'bg-amber-100 text-amber-800 border-amber-200'
       };
