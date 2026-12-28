@@ -113,14 +113,12 @@ function formatLinesByStyle(lines, style) {
 }
 
 export default function SelectorRecomendacionesProtocolos({ recomendaciones, setRecomendaciones, consultaId }) {
-  const INITIAL_VISIBLE = 12;
   const QUICK_ACCESS_LIMIT = 5;
   const [protocolos, setProtocolos] = useState([]);
   const [loadingProtocolos, setLoadingProtocolos] = useState(false);
   const [deletingProtocoloId, setDeletingProtocoloId] = useState(0);
   const [filtro, setFiltro] = useState("");
   const [estiloLista, setEstiloLista] = useState(ESTILO_TAL_CUAL);
-  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE);
   const [contextoMedicoId, setContextoMedicoId] = useState(0);
   const [favoritosMap, setFavoritosMap] = useState({});
   const [usoMap, setUsoMap] = useState({});
@@ -140,8 +138,8 @@ export default function SelectorRecomendacionesProtocolos({ recomendaciones, set
     return nombre.includes(q) || contenido.includes(q);
   });
 
-  const protocolosVisibles = protocolosFiltrados.slice(0, visibleCount);
-  const hasMore = protocolosFiltrados.length > visibleCount;
+  // Se listan todos los protocolos (sin "mostrar más"); la lista tiene su propio scroll vertical.
+  const protocolosVisibles = protocolosFiltrados;
   const protocolosAccesoRapido = protocolos
     .map((p) => {
       const key = String(Number(p?.id || 0));
@@ -194,10 +192,6 @@ export default function SelectorRecomendacionesProtocolos({ recomendaciones, set
       cancelled = true;
     };
   }, [consultaId]);
-
-  useEffect(() => {
-    setVisibleCount(INITIAL_VISIBLE);
-  }, [filtro, protocolos.length]);
 
   useEffect(() => {
     if (Number(contextoMedicoId || 0) <= 0) {
@@ -544,7 +538,7 @@ export default function SelectorRecomendacionesProtocolos({ recomendaciones, set
       )}
 
       {!loadingProtocolos && protocolosFiltrados.length > 0 && (
-        <div className="space-y-1 max-h-64 overflow-y-auto pr-1">
+        <div className="space-y-1 max-h-96 overflow-y-auto pr-1">
           {protocolosVisibles.map((p) => (
             <div key={p.id} className="rounded border border-sky-300 bg-white p-2">
               <div className="flex items-start justify-between gap-2">
@@ -620,18 +614,6 @@ export default function SelectorRecomendacionesProtocolos({ recomendaciones, set
               </div>
             </div>
           ))}
-
-          {hasMore && (
-            <div className="pt-1">
-              <button
-                type="button"
-                className="text-xs sm:text-sm border border-sky-300 bg-white text-sky-800 hover:bg-sky-50 px-3 py-1 rounded"
-                onClick={() => setVisibleCount((prev) => prev + INITIAL_VISIBLE)}
-              >
-                Mostrar mas ({protocolosFiltrados.length - protocolosVisibles.length} restantes)
-              </button>
-            </div>
-          )}
         </div>
       )}
 
