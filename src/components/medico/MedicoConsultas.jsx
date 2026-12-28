@@ -67,7 +67,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
   const [fechaDesde, setFechaDesde] = useState(getTodayYmdLocal);
   const [fechaHasta, setFechaHasta] = useState(getTodayYmdLocal);
   const [filtroEstado, setFiltroEstado] = useState("activas");
-  const [filtroPago, setFiltroPago] = useState("solo_pagadas");
+  const [filtroPago, setFiltroPago] = useState("todas");
   const [filtroSemaforo, setFiltroSemaforo] = useState("todas");
   const [filtroTipoAtencion, setFiltroTipoAtencion] = useState("todas");
   const modoReevaluaciones = filtroTipoAtencion === "reevaluaciones";
@@ -559,6 +559,22 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
     };
   };
 
+  // Un solo estado principal por consulta: dónde está el paciente > si falta atender.
+  const getEstadoPrincipal = (consulta, estadoVisual) => {
+    const estado = String(consulta?.estado || '').trim().toLowerCase();
+    const cola = String(consulta?.cola_estado || '').toLowerCase().trim();
+    if (['completada', 'completado', 'cancelada', 'cancelado'].includes(estado)) {
+      return { tipo: 'estado', texto: `${estadoVisual.icon}${estadoVisual.label}`, className: estadoVisual.className };
+    }
+    if (cola === 'en_atencion') return { tipo: 'estado', texto: '🟣 En atención', className: 'bg-violet-100 text-violet-800 border-violet-200' };
+    if (cola === 'llamando') return { tipo: 'estado', texto: '🔔 Llamando al paciente', className: 'bg-rose-100 text-rose-800 border-rose-200' };
+    if (cola === 'en_sala') return { tipo: 'estado', texto: '🔴 En sala', className: 'bg-rose-100 text-rose-800 border-rose-200' };
+    if (cola === 'retirado') return { tipo: 'estado', texto: 'Se retiró', className: 'bg-gray-100 text-gray-700 border-gray-200' };
+    if (consulta?.llegada_en) return { tipo: 'llegada' };
+    if (cola === 'llego') return { tipo: 'estado', texto: '🟢 Llegó', className: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
+    return { tipo: 'estado', texto: `${estadoVisual.icon}${estadoVisual.label}`, className: estadoVisual.className };
+  };
+
   const getClasificacionColor = (clasificacion) => {
     switch (clasificacion?.toLowerCase()) {
       case 'emergencia':
@@ -839,7 +855,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
       }
       return {
         faltaPagar: true,
-        label: '⏳ Por cobrar',
+        label: '🔒 Falta pagar · recepción debe cobrar',
         rowClass: 'opacity-50 cursor-not-allowed',
         badgeClass: 'bg-amber-100 text-amber-800 border-amber-200'
       };
@@ -857,7 +873,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
       }
       return {
         faltaPagar: true,
-        label: '⏳ Pago pendiente',
+        label: '🔒 Falta pagar · recepción debe cobrar',
         rowClass: 'opacity-50 cursor-not-allowed',
         badgeClass: 'bg-amber-100 text-amber-800 border-amber-200'
       };
@@ -875,7 +891,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
       }
       return {
         faltaPagar: true,
-        label: '⏳ Por cobrar',
+        label: '🔒 Falta pagar · recepción debe cobrar',
         rowClass: 'opacity-50 cursor-not-allowed',
         badgeClass: 'bg-amber-100 text-amber-800 border-amber-200'
       };
@@ -884,7 +900,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
     if (cotizacionPagada) {
       return {
         faltaPagar: false,
-        label: '✅ Cotizacion pagada',
+        label: null,
         rowClass: '',
         badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200'
       };
@@ -1397,9 +1413,9 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
                 e.currentTarget.style.setProperty("--tw-ring-color", "var(--color-primary)");
               }}
             >
-              <option value="solo_pagadas">Solo pagadas (por defecto)</option>
+              <option value="solo_pagadas">Solo pagadas</option>
               <option value="solo_no_pagadas">Solo no pagadas</option>
-              <option value="todas">Pagadas y no pagadas</option>
+              <option value="todas">Pagadas y no pagadas (por defecto)</option>
             </select>
             {filtroEstado === 'canceladas_excluidas' && (
               <p className="mt-1 text-[11px] text-gray-500">Para canceladas/eliminadas se muestra todo sin filtrar por pago.</p>
@@ -1656,7 +1672,6 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
                                   </span>
                                 )}
                                 <ReevaluacionBadge consulta={consulta} />
-                      <LlegadaBadge llegadaEn={consulta?.llegada_en} esperaMin={consulta?.espera_min} estimada={Number(consulta?.llegada_estimada) === 1} className="ml-1" />
                               </div>
                             </div>
                           </div>
@@ -1747,24 +1762,28 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
                         
                         <td className="px-3 py-3">
                           <div className="flex flex-col gap-2">
-                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium border ${estadoVisual.className}`}>
-                              {estadoVisual.icon}
-                              {estadoVisual.label}
-                            </span>
-                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium border ${colaEstadoBadgeClass(consulta?.cola_estado)}`}>
-                              {Number(consulta?.cola_correlativo || 0) > 0 ? `N-${Number(consulta?.cola_correlativo || 0)} · ` : ''}
-                              {colaEstadoLabel(consulta?.cola_estado)}
-                            </span>
+                            {(() => {
+                              const principal = getEstadoPrincipal(consulta, estadoVisual);
+                              return principal.tipo === 'llegada' ? (
+                                <LlegadaBadge llegadaEn={consulta?.llegada_en} esperaMin={consulta?.espera_min} estimada={Number(consulta?.llegada_estimada) === 1} className="w-fit" />
+                              ) : (
+                                <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium border ${principal.className} w-fit`}>
+                                  {principal.texto}
+                                </span>
+                              );
+                            })()}
                             {Number(consulta?.cola_es_siguiente || 0) === 1 && (
-                              <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium border border-indigo-200 bg-indigo-100 text-indigo-700">
-                                Siguiente
+                              <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium border border-indigo-200 bg-indigo-100 text-indigo-700 w-fit">
+                                Siguiente{Number(consulta?.cola_correlativo || 0) > 0 ? ` · N-${Number(consulta?.cola_correlativo || 0)}` : ''}
                               </span>
                             )}
-                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium border ${colaPrioridadBadgeClass(consulta?.cola_prioridad)} w-fit`}>
-                              {colaPrioridadLabel(consulta?.cola_prioridad)}
-                            </span>
+                            {String(consulta?.cola_prioridad || 'normal').toLowerCase() !== 'normal' && String(consulta?.cola_prioridad || '') !== '' && (
+                              <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium border ${colaPrioridadBadgeClass(consulta?.cola_prioridad)} w-fit`}>
+                                {colaPrioridadLabel(consulta?.cola_prioridad)}
+                              </span>
+                            )}
                             {estadoCobro.label && (
-                              <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium border ${estadoCobro.badgeClass} w-fit`}>
+                              <span title={estadoCobro.title || (estadoCobro.faltaPagar ? 'No se puede abrir la HC hasta que se registre el pago' : '')} className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium border ${estadoCobro.badgeClass} w-fit`}>
                                 {estadoCobro.label}
                               </span>
                             )}
@@ -1969,7 +1988,6 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
                         </span>
                       )}
                       <ReevaluacionBadge consulta={consulta} />
-                      <LlegadaBadge llegadaEn={consulta?.llegada_en} esperaMin={consulta?.espera_min} estimada={Number(consulta?.llegada_estimada) === 1} className="ml-1" />
                     </p>
                   </div>
                 </div>
@@ -2079,10 +2097,16 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
                       {formatDateTime(consulta.reprogramada_en)}
                     </span>
                   )}
-                  <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium border ${estadoVisual.className}`}>
-                    {estadoVisual.icon}
-                    {estadoVisual.label}
-                  </span>
+                  {(() => {
+                    const principal = getEstadoPrincipal(consulta, estadoVisual);
+                    return principal.tipo === 'llegada' ? (
+                      <LlegadaBadge llegadaEn={consulta?.llegada_en} esperaMin={consulta?.espera_min} estimada={Number(consulta?.llegada_estimada) === 1} />
+                    ) : (
+                      <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium border ${principal.className}`}>
+                        {principal.texto}
+                      </span>
+                    );
+                  })()}
                   {estadoCobro.label && (
                     <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium border ${estadoCobro.badgeClass}`}>
                       {estadoCobro.label}
