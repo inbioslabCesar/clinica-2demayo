@@ -2851,7 +2851,7 @@ export default function CotizacionesPage({ usuario }) {
         </div>
 
         <QuickAccessNav
-          keys={["pacientes", "recordatorios", "reporteCaja"]}
+          keys={["pacientes", "recordatorios", "agendaDia", "reporteCaja"]}
           variant="modern"
         />
 

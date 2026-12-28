@@ -45,7 +45,7 @@ const LINK_CATALOG = {
 export default function QuickAccessNav({
   keys = ["pacientes", "recordatorios", "reporteCaja"],
   className = "mb-4",
-  variant = "default",
+  variant = "modern",
 }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
