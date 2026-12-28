@@ -10,6 +10,7 @@ if (!defined('SKIP_PDO_INIT')) {
 }
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/modules/LlegadasPaciente.php';
+require_once __DIR__ . '/modules/CanalCita.php';
 api_liberar_sesion_lectura();
 
 function ad_responder(int $codigo, array $cuerpo): void {
@@ -132,6 +133,12 @@ $st->close();
 
 // Llegada a cada cita (la marca recepcion)
 LlegadasPaciente::adjuntar($conn, $filas, function ($f) use ($fecha) {
+    return $f['tipo'] === 'consulta'
+        ? LlegadasPaciente::claveConsulta($f['ref_id'])
+        : LlegadasPaciente::claveServicio($f['cotizacion_id'], $f['servicio_tipo'], $fecha);
+});
+
+CanalCita::adjuntar($conn, $filas, function ($f) use ($fecha) {
     return $f['tipo'] === 'consulta'
         ? LlegadasPaciente::claveConsulta($f['ref_id'])
         : LlegadasPaciente::claveServicio($f['cotizacion_id'], $f['servicio_tipo'], $fecha);

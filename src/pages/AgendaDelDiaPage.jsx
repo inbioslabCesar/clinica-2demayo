@@ -3,7 +3,9 @@ import * as XLSX from "xlsx";
 import { authFetch } from "../utils/apiClient";
 import LlegadaBadge from "../components/LlegadaBadge";
 import QuickAccessNav from "../components/comunes/QuickAccessNav";
+import ReservaRapida from "../components/agenda/ReservaRapida";
 
+const CANAL_LABEL = { whatsapp: "WhatsApp", llamada: "Llamada", presencial: "Presencial", instagram: "Instagram", facebook: "Facebook", referido: "Referido", otro: "Otro" };
 const METODO_LABEL = { efectivo: "Efectivo", tarjeta: "Tarjeta", yape: "Yape", plin: "Plin", transferencia: "Transferencia", otro: "Otro" };
 
 function soles(n) {
@@ -46,6 +48,7 @@ export default function AgendaDelDiaPage() {
   const [error, setError] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [tipo, setTipo] = useState("todos");
+  const [reservando, setReservando] = useState(false);
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -97,6 +100,7 @@ export default function AgendaDelDiaPage() {
       Saldo: c.saldo ?? "",
       "Hora de llegada": c.llegada_en ? String(c.llegada_en).slice(11, 16) : "",
       Tipo: etiquetasIngreso(c).join(" / "),
+      Canal: CANAL_LABEL[c.canal] || "",
       "Registrado por": c.registrado_por || "",
       Observación: c.observacion || "",
     }));
@@ -128,6 +132,7 @@ export default function AgendaDelDiaPage() {
 
   return (
     <div className="mx-auto max-w-[1500px] p-4 md:p-8">
+      {reservando && <ReservaRapida onClose={() => setReservando(false)} volverA="/agenda-del-dia" />}
       <div className="rounded-xl border border-gray-200 bg-white p-4 shadow md:p-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-2xl font-bold" style={{ color: "var(--color-primary-dark)" }}>Agenda del día</h2>
@@ -137,6 +142,7 @@ export default function AgendaDelDiaPage() {
             <button type="button" onClick={() => setFecha(sumarDias(fecha, 1))} className="rounded border px-3 py-1.5 text-sm hover:bg-gray-50">Siguiente →</button>
             {!esHoy && <button type="button" onClick={() => setFecha(hoyYmd())} className="rounded border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-sm text-indigo-700">Hoy</button>}
             <button type="button" onClick={cargar} className="rounded border px-3 py-1.5 text-sm hover:bg-gray-50">Actualizar</button>
+            <button type="button" onClick={() => setReservando(true)} className="rounded bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-indigo-700">➕ Reservar cita</button>
             <button type="button" onClick={exportarExcel} disabled={!data} className="rounded bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">Exportar Excel</button>
           </div>
         </div>
@@ -174,12 +180,12 @@ export default function AgendaDelDiaPage() {
             <thead className="bg-gray-100 text-left">
               <tr>
                 <th className="p-2">Hora</th><th className="p-2">Paciente</th><th className="p-2">Servicio</th><th className="p-2">Médico</th>
-                <th className="p-2 text-right">Precio</th><th className="p-2">Pago</th><th className="p-2">Llegada</th><th className="p-2">Teléfono</th><th className="p-2">Tipo</th><th className="p-2">Registró</th>
+                <th className="p-2 text-right">Precio</th><th className="p-2">Pago</th><th className="p-2">Llegada</th><th className="p-2">Teléfono</th><th className="p-2">Tipo</th><th className="p-2">Canal</th><th className="p-2">Registró</th>
               </tr>
             </thead>
             <tbody>
-              {cargando && <tr><td colSpan={10} className="p-4 text-center text-gray-500">Cargando…</td></tr>}
-              {!cargando && citas.length === 0 && <tr><td colSpan={10} className="p-4 text-center text-gray-500">No hay citas para este día.</td></tr>}
+              {cargando && <tr><td colSpan={11} className="p-4 text-center text-gray-500">Cargando…</td></tr>}
+              {!cargando && citas.length === 0 && <tr><td colSpan={11} className="p-4 text-center text-gray-500">No hay citas para este día.</td></tr>}
               {!cargando && citas.map((c) => {
                 const pago = estadoPagoLabel(c);
                 const tel = String(c.telefono || "").replace(/\D/g, "");
@@ -194,6 +200,7 @@ export default function AgendaDelDiaPage() {
                     <td className="p-2">{c.llegada_en ? <LlegadaBadge llegadaEn={c.llegada_en} esperaMin={c.espera_min} /> : <span className="text-xs text-gray-400">Aún no llegó</span>}</td>
                     <td className="p-2">{tel ? <a className="text-emerald-700 underline" href={`https://wa.me/51${tel}`} target="_blank" rel="noreferrer">{c.telefono}</a> : <span className="text-xs text-gray-400">Sin teléfono</span>}</td>
                     <td className="p-2 text-xs">{etiquetasIngreso(c).map((t) => <div key={t}>{t}</div>)}</td>
+                    <td className="p-2 text-xs">{CANAL_LABEL[c.canal] || <span className="text-gray-400">—</span>}</td>
                     <td className="p-2 text-xs text-gray-600">{c.registrado_por || "—"}</td>
                   </tr>
                 );

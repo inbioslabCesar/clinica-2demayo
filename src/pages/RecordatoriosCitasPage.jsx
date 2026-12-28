@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { authFetch } from "../utils/apiClient";
 import Swal from "sweetalert2";
 import QuickAccessNav from "../components/comunes/QuickAccessNav";
+import ReservaRapida from "../components/agenda/ReservaRapida";
 import { renderizarPlantilla, clavePlantillaPorServicio } from "../utils/plantillasWhatsApp";
 import { REEVALUACION_BADGE_CLASSES, addDaysYmd, formatReevaluacionCuando, limaYmd } from "../utils/reevaluacion";
 
@@ -780,6 +781,7 @@ export default function RecordatoriosCitasPage() {
   const [savingId, setSavingId] = useState(null);
   const [plantillasWa, setPlantillasWa] = useState(null);
   const [irAlSiguiente, setIrAlSiguiente] = useState(false);
+  const [reservando, setReservando] = useState(false);
   const [error, setError] = useState("");
   const [mensaje, setMensaje] = useState("");
 
@@ -2419,6 +2421,10 @@ export default function RecordatoriosCitasPage() {
           <div>
             <label style="font-size:12px;font-weight:600;color:#334155;">Nueva fecha</label>
             <input id="rc_fecha_reprog" type="date" class="swal2-input" style="margin:0;width:100%;" value="${fechaActual}" />
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+              ${[["Mañana", 1], ["En 2 días", 2], ["En 3 días", 3], ["En 1 semana", 7]].map(([t, d]) => `<button type="button" data-rc-dias="${d}" class="swal2-styled" style="margin:0;padding:3px 10px;font-size:12px;background:#e0e7ff;color:#3730a3;">${t}</button>`).join("")}
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-top:4px;">Los botones conservan la misma hora si está libre; si no, proponen la primera disponible.</div>
           </div>
           <div>
             <label style="font-size:12px;font-weight:600;color:#334155;">Turnos libres del médico</label>
@@ -2608,6 +2614,13 @@ export default function RecordatoriosCitasPage() {
             }
           }
         });
+
+        document.querySelectorAll("button[data-rc-dias]").forEach((b) => b.addEventListener("click", () => {
+          const d = new Date();
+          d.setDate(d.getDate() + Number(b.getAttribute("data-rc-dias")));
+          fechaEl.value = d.toLocaleDateString("en-CA");
+          cargarTurnos(String(fechaEl.value || "").trim(), true);
+        }));
 
         await cargarTurnos(String(fechaEl.value || "").trim(), true);
       },
@@ -2991,6 +3004,7 @@ export default function RecordatoriosCitasPage() {
 
   return (
     <div className="min-h-screen p-4 sm:p-6" style={{ background: "linear-gradient(145deg, #f8fafc, #eef2ff)" }}>
+      {reservando && <ReservaRapida onClose={() => setReservando(false)} volverA="/recordatorios-citas" />}
       <div className="mx-auto max-w-7xl space-y-5">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -3551,6 +3565,14 @@ export default function RecordatoriosCitasPage() {
             title="Ver o editar los mensajes de WhatsApp por tipo de servicio"
           >
             Plantillas de WhatsApp
+          </button>
+          <button
+            type="button"
+            onClick={() => setReservando(true)}
+            className="rounded-lg border border-indigo-600 bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+            title="Reservar una cita en pocos pasos"
+          >
+            ➕ Reservar cita
           </button>
         </div>
 

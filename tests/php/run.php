@@ -5070,6 +5070,31 @@ prueba('plantillas de WhatsApp: renderiza igual que el front, guarda, restaura y
     }
 }, true);
 
+prueba('canal de la cita: se guarda por cita, rechaza canales o citas invalidas y sale en la agenda del dia', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/CanalCita.php';
+    require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
+    CanalCita::asegurarEsquema($mysqli);
+    $clave = LlegadasPaciente::claveConsulta(990555);
+    $mysqli->query("DELETE FROM citas_canal WHERE clave = '" . $mysqli->real_escape_string($clave) . "'");
+    try {
+        iguales(false, CanalCita::guardar($mysqli, $clave, 'telepatia', 1), 'canal desconocido');
+        iguales(false, CanalCita::guardar($mysqli, '', 'whatsapp', 1), 'cita vacia');
+        iguales(true, CanalCita::guardar($mysqli, $clave, 'WhatsApp', 1));
+        iguales(true, CanalCita::guardar($mysqli, $clave, 'llamada', 2), 'se puede corregir');
+        $filas = [['id' => 990555], ['id' => 1]];
+        CanalCita::adjuntar($mysqli, $filas, fn($f) => $f['id'] === 990555 ? $clave : '');
+        iguales('llamada', $filas[0]['canal']);
+        iguales(null, $filas[1]['canal']);
+        $r = ejecutarApi('api_canal_cita.php', 'POST', json_encode(['tipo' => 'consulta', 'consulta_id' => 990555, 'canal' => 'instagram']));
+        verdadero(($r['success'] ?? false) === true, json_encode($r));
+        $mal = ejecutarApi('api_canal_cita.php', 'POST', json_encode(['tipo' => 'consulta', 'consulta_id' => 0, 'canal' => 'instagram']));
+        iguales(false, $mal['success'] ?? null);
+    } finally {
+        $mysqli->query("DELETE FROM citas_canal WHERE clave = '" . $mysqli->real_escape_string($clave) . "'");
+    }
+}, true);
+
 prueba('llegadas: minutos de espera y color', function () {
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
     iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));

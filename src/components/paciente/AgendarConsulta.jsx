@@ -1164,6 +1164,18 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     // Refrescar disponibilidad inmediatamente para reflejar cupos consumidos
     setRefreshDisponibilidadKey((prev) => prev + 1);
 
+    // Canal por el que se reservó (viene de la Reserva rápida): se guarda sin bloquear la reserva si falla.
+    const canalReserva = String(qs.get("canal") || "").trim().toLowerCase();
+    const consultaNuevaId = Number(data.consulta_id || data.id || 0);
+    if (canalReserva && consultaNuevaId > 0) {
+      authFetch(BASE_URL + "api_canal_cita.php", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ tipo: "consulta", consulta_id: consultaNuevaId, canal: canalReserva }),
+      }).catch(() => {});
+    }
+
     const medicoSeleccionado = medicos.find(
       (m) => String(m.id) === String(medicoId)
     );
