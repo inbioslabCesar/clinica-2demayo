@@ -1,4 +1,5 @@
-﻿import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+﻿import LlegadaBadge from "../components/LlegadaBadge";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { authFetch } from "../utils/apiClient";
 import Swal from "sweetalert2";
@@ -2657,6 +2658,42 @@ export default function RecordatoriosCitasPage() {
     }
   };
 
+  const registrarLlegada = async (item, anular = false) => {
+    const pacienteId = Number(item?.paciente_id || 0);
+    if (pacienteId <= 0) {
+      setError("No se pudo registrar la llegada: falta el paciente.");
+      return;
+    }
+    let motivo = "";
+    if (anular) {
+      motivo = String(window.prompt("¿Por qué se deshace la llegada? (ej. se marcó por error)") || "").trim();
+      if (!motivo) return;
+    }
+    setMensaje("");
+    setError("");
+    try {
+      const res = await authFetch(`api_llegadas.php`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accion: anular ? "anular" : "registrar", paciente_id: pacienteId, motivo }),
+      });
+      const data = await res.json();
+      if (!data?.success) throw new Error(data?.error || "No se pudo actualizar la llegada");
+      const ll = data?.llegada || null;
+      setItems((prev) => prev.map((row) => (Number(row?.paciente_id || 0) === pacienteId
+        ? {
+            ...row,
+            llegada_en: anular ? null : ll?.llegada_en || null,
+            llegada_estimada: anular ? 0 : Number(ll?.estimada || 0),
+            espera_min: anular ? null : (ll?.espera_min ?? null),
+          }
+        : row)));
+      setMensaje(anular ? "Llegada deshecha." : "Llegada registrada.");
+    } catch (err) {
+      setError(err?.message || "No se pudo actualizar la llegada");
+    }
+  };
+
   const actualizarColaMedico = async (item, cambios = {}) => {
     const esAgenda = esRecordatorioAgendaServicio(item);
     const consultaId = esAgenda ? Number(item?.consulta_id_ref || 0) : Number(item?.id || 0);
@@ -3477,6 +3514,7 @@ export default function RecordatoriosCitasPage() {
                         </td>
                         <td className="p-3">
                           <div className="font-semibold text-slate-800">{item.paciente_nombre} {item.paciente_apellido}</div>
+                          <LlegadaBadge llegadaEn={item?.llegada_en} esperaMin={item?.espera_min} estimada={Number(item?.llegada_estimada) === 1} />
                           <div className="text-xs text-slate-600">DNI: {item.paciente_dni || "-"}</div>
                           <div className="text-xs text-slate-600">Tel: {item.paciente_telefono || "Sin telefono"}</div>
                           <div className="mt-1">
@@ -3803,6 +3841,24 @@ export default function RecordatoriosCitasPage() {
 
                             {!esFaltaCancelar && !esReevaluacion && (
                               <>
+                                {item?.llegada_en ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => registrarLlegada(item, true)}
+                                    title="Deshacer la llegada (queda registrado el motivo)"
+                                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                                  >
+                                    Deshacer llegada
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => registrarLlegada(item)}
+                                    className="rounded-lg border border-emerald-300 bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                                  >
+                                    Llegó
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => actualizarColaMedico(item, { estado_cola: "en_sala" })}

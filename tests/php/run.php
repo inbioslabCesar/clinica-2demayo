@@ -4824,6 +4824,49 @@ prueba('imagenologia: la vista rapida de la HC trae los nombres de los servicios
     }
 }, true);
 
+prueba('llegadas: la hora se guarda una vez, la manual reemplaza a la estimada y deshacer queda auditado', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
+    verdadero(LlegadasPaciente::asegurarEsquema($mysqli), 'no se creo la tabla');
+    $pid = 987654321; // paciente ficticio
+    $fecha = '2031-01-15';
+    $mysqli->query("DELETE FROM agenda_llegadas WHERE paciente_id = $pid");
+    try {
+        $a = LlegadasPaciente::registrar($mysqli, $pid, $fecha, 1, 'cobro', '2031-01-15 09:00:00');
+        verdadero($a['nueva'] === true && (int)$a['estimada'] === 1, 'cobro debe quedar estimada');
+        $b = LlegadasPaciente::registrar($mysqli, $pid, $fecha, 1, 'triaje', '2031-01-15 09:30:00');
+        iguales('2031-01-15 09:00:00', $b['llegada_en'], 'una estimada no pisa a otra');
+        $c = LlegadasPaciente::registrar($mysqli, $pid, $fecha, 2, 'boton', '2031-01-15 09:10:00');
+        iguales('2031-01-15 09:10:00', $c['llegada_en'], 'la manual reemplaza a la estimada');
+        iguales(0, (int)$c['estimada']);
+        $d = LlegadasPaciente::registrar($mysqli, $pid, $fecha, 3, 'boton', '2031-01-15 09:50:00');
+        iguales('2031-01-15 09:10:00', $d['llegada_en'], 'no se sobrescribe la hora real');
+        iguales(false, $d['nueva']);
+        iguales(false, LlegadasPaciente::anular($mysqli, $pid, $fecha, 1, ''), 'sin motivo no anula');
+        iguales(true, LlegadasPaciente::anular($mysqli, $pid, $fecha, 1, 'marcado por error'));
+        iguales(null, LlegadasPaciente::obtener($mysqli, $pid, $fecha), 'anulada no es vigente');
+        $e = LlegadasPaciente::registrar($mysqli, $pid, $fecha, 1, 'boton', '2031-01-15 10:00:00');
+        iguales('2031-01-15 10:00:00', $e['llegada_en'], 'tras anular se puede registrar de nuevo');
+        $filas = [['paciente_id' => $pid, 'fecha' => $fecha], ['paciente_id' => 1, 'fecha' => '2031-01-16']];
+        LlegadasPaciente::adjuntar($mysqli, $filas);
+        iguales('2031-01-15 10:00:00', $filas[0]['llegada_en']);
+        iguales(null, $filas[1]['llegada_en']);
+    } finally {
+        $mysqli->query("DELETE FROM agenda_llegadas WHERE paciente_id = $pid");
+    }
+}, true);
+
+prueba('llegadas: minutos de espera y color', function () {
+    require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
+    iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));
+    iguales(null, LlegadasPaciente::esperaMinutos(null));
+    iguales(null, LlegadasPaciente::esperaMinutos('2031-01-15 10:00:00', '2031-01-15 09:00:00'), 'llegada futura no cuenta');
+    iguales('verde', LlegadasPaciente::nivelEspera(19));
+    iguales('amarillo', LlegadasPaciente::nivelEspera(20));
+    iguales('rojo', LlegadasPaciente::nivelEspera(40));
+    iguales('sin_dato', LlegadasPaciente::nivelEspera(null));
+});
+
 prueba('ocupacional: cada estado nuevo de examen exige sus datos mínimos', function () {
     verdadero(OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => '']) !== '');
     iguales('', OcupacionalReglaAptitud::validarDatosEstado('referido', ['centro' => 'Clínica X']));

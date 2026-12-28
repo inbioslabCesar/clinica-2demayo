@@ -1,3 +1,4 @@
+import LlegadaBadge from '../LlegadaBadge';
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { authFetch } from "../../utils/apiClient";
@@ -1655,6 +1656,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
                                   </span>
                                 )}
                                 <ReevaluacionBadge consulta={consulta} />
+                      <LlegadaBadge llegadaEn={consulta?.llegada_en} esperaMin={consulta?.espera_min} estimada={Number(consulta?.llegada_estimada) === 1} className="ml-1" />
                               </div>
                             </div>
                           </div>
@@ -1967,6 +1969,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
                         </span>
                       )}
                       <ReevaluacionBadge consulta={consulta} />
+                      <LlegadaBadge llegadaEn={consulta?.llegada_en} esperaMin={consulta?.espera_min} estimada={Number(consulta?.llegada_estimada) === 1} className="ml-1" />
                     </p>
                   </div>
                 </div>

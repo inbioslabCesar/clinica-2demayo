@@ -9,6 +9,7 @@ require_once __DIR__ . '/modules/CorrelativoOperativoModule.php';
 require_once __DIR__ . '/modules/ReevaluacionModule.php';
 require_once __DIR__ . '/modules/ConsultasAgendaCore.php';
 require_once __DIR__ . '/modules/SeguimientoClinico.php';
+require_once __DIR__ . '/modules/LlegadasPaciente.php';
 api_liberar_sesion_lectura();
 
 function consultas_require_schema($conn) {
@@ -3260,6 +3261,14 @@ switch ($method) {
             $row['habilitacion_anticipada_vence_en'] = $hab['vence_en'] ?? null;
         }
         unset($row);
+
+        // Hora de llegada del paciente a la clinica (la ve el medico junto a su tiempo de espera)
+        LlegadasPaciente::adjuntar($conn, $rows);
+        $ahoraLlegadas = date('Y-m-d H:i:s');
+        foreach ($rows as &$rowLl) {
+            $rowLl['espera_min'] = LlegadasPaciente::esperaMinutos($rowLl['llegada_en'] ?? null, $ahoraLlegadas);
+        }
+        unset($rowLl);
 
         $totalFiltrado = intval($statsRow['total'] ?? count($rows));
         $respuesta = [
