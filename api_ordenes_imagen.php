@@ -2395,7 +2395,7 @@ if ($method === 'GET') {
                 $rowLl['_fecha_llegada'] = substr((string)(($rowLl['fecha_programada'] ?? '') !== '' ? $rowLl['fecha_programada'] : ($rowLl['fecha'] ?? '')), 0, 10);
             }
             unset($rowLl);
-            LlegadasPaciente::adjuntar($conn, $rows, '_fecha_llegada');
+            LlegadasPaciente::adjuntar($conn, $rows, '_fecha_llegada', 'fecha');
         }
         echo json_encode([
             'success' => true,

@@ -178,7 +178,7 @@ final class LlegadasPaciente {
     }
 
     /** Agrega llegada_en/llegada_origen/llegada_estimada a cada fila (en sitio). */
-    public static function adjuntar(mysqli $conn, array &$filas, string $campoFecha = 'fecha'): void {
+    public static function adjuntar(mysqli $conn, array &$filas, string $campoFecha = 'fecha', ?string $campoDesde = null): void {
         $mapa = self::mapaPorFilas($conn, $filas, $campoFecha);
         foreach ($filas as &$f) {
             $k = (int)($f['paciente_id'] ?? 0) . '|' . substr((string)($f[$campoFecha] ?? ''), 0, 10);
@@ -186,7 +186,14 @@ final class LlegadasPaciente {
             $f['llegada_en'] = $l['llegada_en'] ?? null;
             $f['llegada_origen'] = $l['origen'] ?? null;
             $f['llegada_estimada'] = $l ? (int)$l['estimada'] : 0;
-            $f['espera_min'] = self::esperaMinutos($f['llegada_en']);
+            // La espera de un servicio cuenta desde que se pidio/cotizo si eso fue despues de llegar (ej. llego a las 9, a las 10
+            // le cotizan una ecografia: espera 0 min por la ecografia, no 60).
+            $desde = $f['llegada_en'];
+            if ($campoDesde !== null && $f['llegada_en'] !== null && !empty($f[$campoDesde]) && strtotime((string)$f[$campoDesde]) > strtotime((string)$f['llegada_en'])) {
+                $desde = (string)$f[$campoDesde];
+                $f['espera_desde_pedido'] = 1;
+            }
+            $f['espera_min'] = self::esperaMinutos($desde);
         }
         unset($f);
     }

@@ -797,7 +797,7 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
                         <td className="px-4 py-3 text-sm font-medium text-gray-900">#{orden.id}</td>
                         <td className="px-4 py-3 text-sm text-gray-900">
                           <div className="font-medium">{orden.paciente_nombre} {orden.paciente_apellido}</div>
-                          <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} estimada={Number(orden.llegada_estimada) === 1} className="mt-1" />
+                          <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} estimada={Number(orden.llegada_estimada) === 1} desdePedido={Number(orden.espera_desde_pedido) === 1} className="mt-1" />
                           {!orden.llegada_en && Number(orden.paciente_id || 0) > 0 && String(orden.fecha_programada_operativa || orden.fecha || '').slice(0, 10) === new Date().toLocaleDateString('en-CA') && (
                             <button
                               type="button"

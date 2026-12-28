@@ -4907,6 +4907,25 @@ prueba('muestra tomada: se marca una sola vez, se puede deshacer y mide los minu
     iguales(null, MuestraLaboratorio::minutosEntre('2031-01-15 10:00:00', '2031-01-15 09:00:00'), 'tiempo negativo no cuenta');
 }, true);
 
+prueba('llegadas: la espera de un servicio cuenta desde que se pidio si fue despues de llegar', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
+    $pid = 987654323;
+    $mysqli->query("DELETE FROM agenda_llegadas WHERE paciente_id = $pid");
+    try {
+        LlegadasPaciente::registrar($mysqli, $pid, '2031-01-15', 1, 'boton', '2031-01-15 09:00:00');
+        $filas = [
+            ['paciente_id' => $pid, 'fecha' => '2031-01-15', 'pedido' => '2031-01-15 10:00:00'],
+            ['paciente_id' => $pid, 'fecha' => '2031-01-15', 'pedido' => '2031-01-15 08:00:00'],
+        ];
+        LlegadasPaciente::adjuntar($mysqli, $filas, 'fecha', 'pedido');
+        iguales(1, $filas[0]['espera_desde_pedido'] ?? 0, 'pedido posterior a la llegada');
+        verdadero(!isset($filas[1]['espera_desde_pedido']), 'pedido anterior a la llegada: cuenta desde la llegada');
+    } finally {
+        $mysqli->query("DELETE FROM agenda_llegadas WHERE paciente_id = $pid");
+    }
+}, true);
+
 prueba('llegadas: minutos de espera y color', function () {
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
     iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));

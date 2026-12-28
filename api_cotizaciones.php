@@ -9562,7 +9562,7 @@ switch ($method) {
                 $cotLl['_fecha_llegada'] = substr((string)($cotLl['fecha'] ?? ''), 0, 10);
             }
             unset($cotLl);
-            LlegadasPaciente::adjuntar($conn, $cotizaciones, '_fecha_llegada');
+            LlegadasPaciente::adjuntar($conn, $cotizaciones, '_fecha_llegada', 'fecha');
         }
 
         respond([

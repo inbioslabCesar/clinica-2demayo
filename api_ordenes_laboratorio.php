@@ -3301,7 +3301,7 @@ switch ($method) {
                     $ordLl['_fecha_llegada'] = substr((string)($ordLl['fecha_programada_operativa'] ?? $ordLl['fecha'] ?? ''), 0, 10);
                 }
                 unset($ordLl);
-                LlegadasPaciente::adjuntar($conn, $ordenesSalida, '_fecha_llegada');
+                LlegadasPaciente::adjuntar($conn, $ordenesSalida, '_fecha_llegada', 'fecha');
                 require_once __DIR__ . '/modules/MuestraLaboratorio.php';
                 MuestraLaboratorio::adjuntar($conn, $ordenesSalida);
             }
