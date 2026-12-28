@@ -1297,7 +1297,7 @@ function App() {
                         rolesPermitidos={["administrador", "recepcionista"]}
                         permisosRequeridos={["ver_recordatorios_citas"]}
                       >
-                        <RecordatoriosCitasPage />
+                        <RecordatoriosCitasPage usuario={usuario} />
                       </ProtectedRoute>
                     }
                   />
