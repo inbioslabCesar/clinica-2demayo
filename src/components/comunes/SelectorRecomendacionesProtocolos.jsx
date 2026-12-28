@@ -3,6 +3,7 @@ import Swal from "sweetalert2";
 import { authFetch } from "../../utils/apiClient";
 import { ALCANCES } from "../../utils/protocolosReceta";
 import { anexarTalCual, textoProtocoloTalCual } from "../../utils/aplicarProtocoloRecomendaciones";
+import { quitarMarcas } from "../../utils/formatoRecomendaciones";
 
 const ESTILO_TAL_CUAL = "tal_cual";
 
@@ -556,8 +557,8 @@ export default function SelectorRecomendacionesProtocolos({ recomendaciones, set
                       </span>
                     )}
                   </p>
-                  <p className="text-[11px] text-slate-600 truncate" title={String(p?.contenido || "")}>
-                    {String(p?.contenido || "").slice(0, 120) || "Sin contenido"}
+                  <p className="text-[11px] text-slate-600 truncate" title={quitarMarcas(String(p?.contenido || ""))}>
+                    {quitarMarcas(String(p?.contenido || "")).slice(0, 120) || "Sin contenido"}
                     {String(p?.contenido || "").length > 120 ? "..." : ""}
                   </p>
                   {(p.creado_por_nombre || p.actualizado_por_nombre) && (

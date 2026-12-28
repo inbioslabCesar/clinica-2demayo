@@ -1,3 +1,4 @@
+import RecomendacionesFormateadas from "./RecomendacionesFormateadas";
 import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { formatColegiatura, formatProfesionalName } from "../../utils/profesionalDisplay";
 import { BASE_URL } from "../../config/config.js";
@@ -621,7 +622,7 @@ const ImpresionHistoriaClinica = ({
           <h3 className="font-semibold text-amber-800 mb-1 border-b border-amber-300 text-xs">
             ✅ RECOMENDACIONES
           </h3>
-          <p className="text-xs leading-relaxed p-1 bg-white rounded border whitespace-pre-wrap break-all">{hc.recomendaciones}</p>
+          <div className="text-xs leading-relaxed p-1 bg-white rounded border"><RecomendacionesFormateadas texto={hc.recomendaciones} /></div>
         </div>
       )}
 

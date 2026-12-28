@@ -1,4 +1,5 @@
 ﻿
+import RecomendacionesFormateadas from "../components/print/RecomendacionesFormateadas";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -3589,8 +3590,8 @@ function HistoriaClinicaPage() {
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-800 mb-2">Recomendaciones</h3>
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 whitespace-pre-wrap">
-                    {String(hc?.recomendaciones || "").trim() || "Sin recomendaciones registradas."}
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                    {String(hc?.recomendaciones || "").trim() ? <RecomendacionesFormateadas texto={hc.recomendaciones} /> : "Sin recomendaciones registradas."}
                   </div>
                 </div>
               </div>

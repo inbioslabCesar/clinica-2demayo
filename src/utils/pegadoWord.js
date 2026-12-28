@@ -51,16 +51,105 @@ function mapearMarcador(marcador, htmlMarcador) {
   return m;
 }
 
-function textoDelParrafo(interior) {
-  const sinMarcas = interior
+
+const ETIQUETAS_VACIAS = new Set(["br", "img", "hr", "meta", "link", "input", "wbr"]);
+
+function formatoDeTag(nombre, estilo, padre) {
+  const f = { ...padre };
+  if (nombre === "b" || nombre === "strong") f.b = true;
+  if (nombre === "i" || nombre === "em") f.i = true;
+  if (nombre === "u" || nombre === "ins") f.u = true;
+  const peso = propiedad(estilo, "font-weight");
+  if (peso) f.b = /^(bold|bolder|[6-9]00)$/i.test(peso);
+  const cursiva = propiedad(estilo, "font-style");
+  if (cursiva) f.i = /italic|oblique/i.test(cursiva);
+  const deco = propiedad(estilo, "text-decoration") || propiedad(estilo, "text-decoration-line");
+  if (deco) f.u = /underline/i.test(deco);
+  const tam = propiedad(estilo, "font-size");
+  if (tam) {
+    const pt = aPuntos(tam);
+    if (pt > 0) f.size = pt;
+  }
+  return f;
+}
+
+/**
+ * Recorre el HTML de un párrafo y devuelve tramos con su formato (negrita, cursiva, subrayado, tamaño en pt).
+ * El texto se normaliza igual que antes (espacios colapsados, <br> = salto de línea "\uE000").
+ */
+function tramosDelParrafo(interior, estiloParrafo) {
+  const limpio = interior
     .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<o:p>[\s\S]*?<\/o:p>/gi, "")
-    .replace(/<br\s*\/?>/gi, "\uE000")
-    .replace(/<[^>]+>/g, "");
-  return decodificar(sinMarcas)
-    .replace(/[ \t\r\n\u00A0]+/g, " ")
+    .replace(/<o:p>[\s\S]*?<\/o:p>/gi, "");
+  const raiz = formatoDeTag("p", estiloParrafo, { b: false, i: false, u: false, size: 0 });
+  const pila = [raiz];
+  const tramos = [];
+  const re = /<\/?([a-zA-Z][a-zA-Z0-9:]*)\b([^>]*)>|([^<]+)/g;
+  let m;
+  while ((m = re.exec(limpio)) !== null) {
+    if (m[3] !== undefined) {
+      const f = pila[pila.length - 1];
+      const texto = decodificar(m[3]).replace(/[ \t\r\n\u00A0]+/g, " ");
+      if (texto !== "") tramos.push({ texto, b: f.b, i: f.i, u: f.u, size: f.size });
+      continue;
+    }
+    const nombre = m[1].toLowerCase();
+    const cierre = m[0].startsWith("</");
+    if (cierre) {
+      for (let k = pila.length - 1; k >= 1; k -= 1) {
+        if (pila[k].tag === nombre) { pila.length = k; break; }
+      }
+      continue;
+    }
+    if (nombre === "br") { tramos.push({ texto: "\uE000", b: false, i: false, u: false, size: 0 }); continue; }
+    if (ETIQUETAS_VACIAS.has(nombre) || /\/\s*$/.test(m[2])) continue;
+    const mEst = m[2].match(/style\s*=\s*(?:'([^']*)'|"([^"]*)")/i);
+    const est = mEst ? (mEst[1] ?? mEst[2] ?? "") : "";
+    pila.push({ ...formatoDeTag(nombre, est, pila[pila.length - 1]), tag: nombre });
+  }
+  return tramos;
+}
+
+/** Tramos -> texto con marcas **negrita**, __cursiva__, ++subrayado++ (los espacios de borde quedan fuera de las marcas). */
+function serializarTramos(tramos) {
+  let salida = "";
+  let actual = null;
+  const cerrar = () => {
+    if (!actual) return;
+    const { texto, b, i, u } = actual;
+    const lead = texto.match(/^\s*/)[0];
+    const trail = texto.slice(lead.length).match(/\s*$/)[0];
+    const nucleo = texto.slice(lead.length, texto.length - trail.length);
+    let t = nucleo;
+    if (nucleo !== "" && nucleo !== "\uE000") {
+      if (u) t = `++${t}++`;
+      if (i) t = `__${t}__`;
+      if (b) t = `**${t}**`;
+    }
+    salida += lead + t + trail;
+    actual = null;
+  };
+  tramos.forEach((t) => {
+    if (actual && actual.b === t.b && actual.i === t.i && actual.u === t.u) actual.texto += t.texto;
+    else { cerrar(); actual = { texto: t.texto, b: t.b, i: t.i, u: t.u }; }
+  });
+  cerrar();
+  return salida
     .replace(/ ?\uE000 ?/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
     .trim();
+}
+
+/** Tamaño dominante del párrafo (por cantidad de caracteres) en pt, o 0 si no se indicó. */
+function tamanoDominante(tramos) {
+  const pesos = new Map();
+  tramos.forEach((t) => {
+    const n = t.texto.replace(/[\s\uE000]/g, "").length;
+    if (n > 0 && t.size > 0) pesos.set(t.size, (pesos.get(t.size) || 0) + n);
+  });
+  let mejor = 0; let max = 0;
+  pesos.forEach((n, size) => { if (n > max) { max = n; mejor = size; } });
+  return mejor;
 }
 
 const limitar = (n, min, max) => Math.max(min, Math.min(max, n));
@@ -95,11 +184,14 @@ export function convertirHtmlWordATexto(html) {
       interior = interior.replace(soporte[0], "");
     }
 
-    const texto = textoDelParrafo(interior);
+    const tramos = tramosDelParrafo(interior, estilo);
+    const texto = serializarTramos(tramos);
+    const tamano = tamanoDominante(tramos);
+    const etiquetaH = (m[1] || "").toLowerCase();
     const esItem = marcador !== "";
     const colgante = esItem ? (sangriaPrimera < 0 ? -sangriaPrimera : UNIDAD_PT) : 0;
     const posicion = esItem ? margenIzq - colgante : margenIzq;
-    parrafos.push({ marcador, texto, posicion, colgante });
+    parrafos.push({ marcador, texto, posicion, colgante, tamano, etiquetaH });
   }
   if (parrafos.length === 0) return null;
 
@@ -107,10 +199,28 @@ export function convertirHtmlWordATexto(html) {
   if (conContenido.length === 0) return null;
   const base = Math.min(...conContenido.map((p) => p.posicion));
 
+  // Tamaño de texto normal = el más frecuente del fragmento; los párrafos notablemente más grandes pasan a subtítulo o título.
+  const pesosTamano = new Map();
+  conContenido.forEach((p) => { if (p.tamano > 0) pesosTamano.set(p.tamano, (pesosTamano.get(p.tamano) || 0) + p.texto.length); });
+  let tamanoBase = 0; let pesoMax = 0;
+  pesosTamano.forEach((n, size) => { if (n > pesoMax) { pesoMax = n; tamanoBase = size; } });
+  const nivelTamano = (p) => {
+    if (p.marcador || !p.texto) return "";
+    const h = p.etiquetaH;
+    if (tamanoBase > 0 && p.tamano > 0) {
+      if (p.tamano >= tamanoBase * 1.4) return "# ";
+      if (p.tamano >= tamanoBase * 1.12) return "## ";
+      return "";
+    }
+    if (h === "h1") return "# ";
+    if (h === "h2" || h === "h3") return "## ";
+    return "";
+  };
+
   const lineas = parrafos.map((p) => {
     if (!p.marcador && !p.texto) return "";
     const nivel = limitar(Math.round((p.posicion - base) / UNIDAD_PT), 0, NIVEL_MAXIMO);
-    if (!p.marcador) return "\t".repeat(nivel) + p.texto;
+    if (!p.marcador) return "\t".repeat(nivel) + nivelTamano(p) + p.texto;
     const hueco = limitar(Math.round(p.colgante / UNIDAD_PT), 1, HUECO_MAXIMO);
     const [primera, ...resto] = p.texto.split("\n");
     const continuacion = resto.map((l) => "\t".repeat(limitar(nivel + hueco, 0, NIVEL_MAXIMO)) + l);

@@ -66,3 +66,29 @@ test("insertarEnSeleccion reemplaza la selección y deja el cursor al final de l
   assert.deepEqual(insertarEnSeleccion("abc", 3, 3, "Z"), { texto: "abcZ", cursor: 4 });
   assert.deepEqual(insertarEnSeleccion("", undefined, undefined, "hola"), { texto: "hola", cursor: 4 });
 });
+
+// HTML tipo Word con un título grande en negrita, un subtítulo, texto normal con negrita/cursiva y una viñeta con negrita.
+const HTML_WORD_FORMATO = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><body>
+<!--StartFragment-->
+<p class=MsoNormal><b><span style='font-size:18.0pt'>Cuidados después del procedimiento</span></b><o:p></o:p></p>
+<p class=MsoNormal><b><span style='font-size:13.0pt'>Alimentación</span></b><o:p></o:p></p>
+<p class=MsoNormal><span style='font-size:11.0pt'>Tomar <b>abundante agua</b> y evitar <i>alimentos irritantes</i> durante <u>tres días</u>.</span><o:p></o:p></p>
+<p class=MsoNormal><span style='font-size:11.0pt'>Texto normal sin formato.</span><o:p></o:p></p>
+<p class=MsoListParagraph style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>·<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span></span><![endif]><span style='font-size:11.0pt'>Reposo <b>absoluto</b></span><o:p></o:p></p>
+<!--EndFragment-->
+</body></html>`;
+
+test("Word con formato: títulos por tamaño, negrita, cursiva y subrayado se conservan como marcas", () => {
+  const lineas = convertirHtmlWordATexto(HTML_WORD_FORMATO).split("\n");
+  assert.equal(lineas[0], "# **Cuidados después del procedimiento**");
+  assert.equal(lineas[1], "## **Alimentación**");
+  assert.equal(lineas[2], "Tomar **abundante agua** y evitar __alimentos irritantes__ durante ++tres días++.");
+  assert.equal(lineas[3], "Texto normal sin formato.");
+  assert.ok(lineas[4].endsWith("Reposo **absoluto**"), lineas[4]);
+  assert.ok(!lineas[4].startsWith("#"), "los ítems con viñeta no llevan tamaño");
+});
+
+test("Word sin formato especial sigue pegándose igual (sin marcas)", () => {
+  const texto = convertirHtmlWordATexto(HTML_WORD);
+  assert.ok(!/\*\*|__|\+\+|^#/m.test(texto));
+});
