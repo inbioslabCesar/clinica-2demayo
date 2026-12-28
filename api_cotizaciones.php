@@ -2325,7 +2325,10 @@ function agenda_servicios_guardar_detalle($conn, $cotizacionId, $detalleId, $pac
 
     $servicioId = isset($detalle['servicio_id']) ? (int)$detalle['servicio_id'] : null;
     $medicoId = isset($detalle['medico_id']) ? (int)$detalle['medico_id'] : null;
-    if ($medicoId <= 0 && $servicioId > 0) {
+    // Solo estos servicios usan el id de tarifa como servicio_id: laboratorio (examen), farmacia y paquetes/perfiles
+    // usan otro catálogo y NO tienen médico; consultar tarifas con su id asignaba el médico de una tarifa cualquiera.
+    $tiposConTarifaMedico = ['consulta', 'ecografia', 'rayosx', 'tomografia', 'procedimiento', 'operacion', 'hospitalizacion', 'imagenologia'];
+    if ($medicoId <= 0 && $servicioId > 0 && in_array(correlativo_operativo_normalizar_servicio_tipo($servicioTipo), $tiposConTarifaMedico, true)) {
         $stmtMedTar = $conn->prepare('SELECT medico_id FROM tarifas WHERE id = ? LIMIT 1');
         if ($stmtMedTar) {
             $stmtMedTar->bind_param('i', $servicioId);
