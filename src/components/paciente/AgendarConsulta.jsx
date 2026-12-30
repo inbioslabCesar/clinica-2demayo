@@ -1852,7 +1852,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
   }
 
   return (
-    <div className={`w-full flex flex-col py-4 px-2 md:px-0 bg-gradient-to-br from-gray-50 to-blue-50 min-h-[80vh] transition-all ${cartCount > 0 ? "xl:pr-[24rem]" : ""}`}>
+    <div className={`w-full flex flex-col py-4 px-2 md:px-0 bg-gradient-to-br from-gray-50 to-blue-50 min-h-[80vh] transition-all`}>
       {!(new URLSearchParams(window.location.search).get('cobro_id') || new URLSearchParams(window.location.search).get('cotizacion_id')) && (
         <BotonVolver
           ariaLabel="Volver al selector de servicios"
@@ -1867,7 +1867,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
           Volver
         </BotonVolver>
       )}
-      <div className="w-full max-w-[1500px] mx-auto grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_420px] gap-5 xl:gap-6 items-start">
+      <div className={`w-full max-w-[1500px] mx-auto grid grid-cols-1 ${cartCount > 0 ? "2xl:grid-cols-[minmax(0,1fr)_420px]" : "xl:grid-cols-[minmax(0,1fr)_420px]"} gap-5 xl:gap-6 items-start`}>
         {/* Tarjeta disponibilidad */}
         <div className="w-full min-w-0">
           <div className="bg-white rounded-2xl shadow-xl border border-blue-200 p-4 md:p-5 lg:p-6 w-full transition-all">

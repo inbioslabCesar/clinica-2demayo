@@ -1145,14 +1145,14 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
           type="button"
           onClick={() => registrarCotizacionCarrito(false)}
           disabled={saving}
-          className={`w-full py-2 rounded font-semibold ${saving ? "bg-gray-300 text-gray-600 cursor-not-allowed" : "bg-indigo-600 text-white hover:bg-indigo-700"}`}
+          className={`w-full py-2 rounded font-semibold border ${saving ? "bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed" : "bg-white text-slate-800 border-slate-300 hover:bg-slate-50"}`}
         >
           {isEditingCotizacion ? "Actualizar cotización" : "Registrar cotización"}
         </button>
         <button
           type="button"
           onClick={() => navigate("/cotizaciones")}
-          className="w-full py-2 rounded bg-indigo-600 text-white font-semibold hover:bg-indigo-700"
+          className="w-full py-1.5 rounded text-sm font-semibold text-slate-600 hover:bg-slate-100"
         >
           Ir a Atenciones
         </button>
@@ -1174,7 +1174,7 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
     <>
       {desktopOpen ? (
         <aside className="hidden xl:block fixed right-4 top-24 z-40 w-80 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden">
-          <div className="px-4 py-3 bg-gradient-to-r from-indigo-600 to-blue-600 text-white flex items-center justify-between">
+          <div className="px-4 py-3 text-white flex items-center justify-between" style={{ backgroundColor: "var(--color-primary)" }}>
             <div>
               <div className="font-semibold">Carrito de Cotizacion</div>
               <div className="text-xs text-white/90">{cart.patientName || `Paciente #${cart.patientId || ""}`}</div>
@@ -1236,7 +1236,7 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
               <span className="h-1.5 w-12 rounded-full bg-gray-300" aria-hidden="true" />
             </div>
 
-            <div className="px-4 py-2 bg-gradient-to-r from-indigo-600 to-blue-600 text-white flex items-center justify-between">
+            <div className="px-4 py-2 text-white flex items-center justify-between" style={{ backgroundColor: "var(--color-primary)" }}>
               <div>
                 <div className="font-semibold">Carrito de Cotizacion</div>
                 <div className="text-xs text-white/90">{cart.patientName || `Paciente #${cart.patientId || ""}`}</div>

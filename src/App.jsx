@@ -129,7 +129,7 @@ const EstadoCuentaContratoPage = lazy(() =>
 );
 const FarmaciaVentasPage = lazy(() => import("./pages/FarmaciaVentasPage.jsx"));
 const SeleccionarServicioPage = lazy(() =>
-  import("./pages/SeleccionarServicioPage.jsx")
+  import("./pages/SeleccionarServicioRouter.jsx")
 );
 const DescuentosPage = lazy(() => import("./pages/DescuentosPage.jsx"));
 const AuditoriaEliminacionesPage = lazy(() => import("./pages/AuditoriaEliminacionesPage.jsx"));
