@@ -1,3 +1,4 @@
+import { avisoCorto } from "../utils/avisos";
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import { authFetch } from "../utils/apiClient";
 import { useState, useEffect, useMemo } from "react";
@@ -1073,7 +1074,7 @@ export default function CotizarLaboratorioPage() {
     if (!isEditingCotizacion) {
       limpiarSeleccion();
     }
-    Swal.fire('Listo', `Se agregaron ${cantidadAgregada} examen(es) al carrito.`, 'success');
+    avisoCorto(Swal, `Se agregaron ${cantidadAgregada} examen(es) al carrito`);
   };
 
   const obtenerDetallesCotizacion = async (targetCotizacionId) => {

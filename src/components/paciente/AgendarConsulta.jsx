@@ -1,3 +1,4 @@
+import { avisoCorto } from "../../utils/avisos";
 import { EVENTO_ABRIR_CARRITO, chocaConOtroPaciente, preguntarCarritoOtroPaciente } from "../../utils/carritoPaciente";
 import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { authFetch } from "../../utils/apiClient";
@@ -1586,6 +1587,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
         return;
       }
 
+      let adicionalAutorizado = false;
       const agendaCheck = await validarAgendaAntesDeCotizar({
         authFetch,
         baseUrl: BASE_URL,
@@ -1597,11 +1599,14 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
             fecha: fechaProgramada,
             hora: horaProgramada,
             cotizacionIdExcluir: cotizacionIdNum > 0 ? Number(cotizacionIdNum) : 0,
+            // Espontánea y reservada sin turno ya son el camino fuera de agenda: no preguntar "adicional".
+            omitirAlertaFueraHorario: tipoConsulta === "espontanea" || esReservaSinTurno,
           },
         ],
-        onApplySuggestion: (_entry, nuevaHora, nuevaFecha) => {
+        onApplySuggestion: (_entry, nuevaHora, nuevaFecha, meta = {}) => {
           fechaProgramada = String(nuevaFecha || fechaProgramada || "").slice(0, 10);
           horaProgramada = String(nuevaHora || horaProgramada || "").slice(0, 5);
+          adicionalAutorizado = Boolean(meta?.isAdicional);
           setFecha(fechaProgramada);
           setHora(horaProgramada);
         },
@@ -1620,10 +1625,12 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
           {
             serviceType: "consulta",
             serviceId: Number(tarifa.id || 0),
-            description: `${descripcionServicio} - ${medicoNombre || "Sin médico"} (${fechaProgramada} ${horaProgramada})`,
+            description: `${descripcionServicio} - ${medicoNombre || "Sin médico"} (${fechaProgramada} ${horaProgramada})${adicionalAutorizado ? " · Adicional autorizado" : ""}`,
             quantity: 1,
             unitPrice: Number(precio),
             source: "consulta",
+            adicionalAutorizado,
+            observacionProgramacion: adicionalAutorizado ? "Adicional autorizado por recepción" : "",
             medicoId: Number(medicoId || 0),
             fechaProgramada,
             horaProgramada,
@@ -1637,14 +1644,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
       });
       if (!carritoActualizado) return;
 
-      await MySwal.fire({
-        icon: "success",
-        title: "Agregado al carrito",
-        text: cotizacionIdNum > 0
-          ? "Consulta agregada al carrito para actualizar la cotización."
-          : "Consulta agregada al carrito correctamente.",
-        confirmButtonText: "Aceptar",
-      });
+      avisoCorto(MySwal, cotizacionIdNum > 0 ? "Consulta agregada al carrito (actualiza la cotización)" : "Consulta agregada al carrito");
     } catch (error) {
       setMsg(error?.message || "No se pudo agregar la consulta al carrito");
     } finally {

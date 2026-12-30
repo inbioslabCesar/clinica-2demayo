@@ -1,3 +1,4 @@
+import { avisoCorto } from "../utils/avisos";
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import { authFetch } from "../utils/apiClient";
 import React, { useEffect, useMemo, useState } from "react";
@@ -711,7 +712,7 @@ export default function CotizarProcedimientosPage() {
       setSeleccionados([]);
       setMensaje('');
     }
-    Swal.fire('Listo', `Se agregaron ${detalles.length} procedimiento(s) al carrito.`, 'success');
+    avisoCorto(Swal, `Se agregaron ${detalles.length} procedimiento(s) al carrito`);
   };
 
   const obtenerDetallesCotizacion = async (targetCotizacionId) => {

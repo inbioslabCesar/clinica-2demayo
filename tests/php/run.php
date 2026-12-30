@@ -5116,6 +5116,34 @@ prueba('consulta fuera de horario regular: sin autorizacion se rechaza, con adic
     }
 }, true);
 
+prueba('ajustes de cobro: normaliza, siempre deja un metodo visible y solo el admin guarda (API)', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/ConfiguracionCobro.php';
+    iguales(['ticket_modo' => 'principal', 'metodo_defecto' => 'efectivo', 'metodos_visibles' => ConfiguracionCobro::METODOS], ConfiguracionCobro::normalizar([]), 'defectos');
+    $c = ConfiguracionCobro::normalizar(['ticket_modo' => 'SIEMPRE', 'metodo_defecto' => 'ultimo', 'metodos_visibles' => 'yape, efectivo,inventado,yape']);
+    iguales('siempre', $c['ticket_modo']);
+    iguales('ultimo', $c['metodo_defecto']);
+    iguales(['efectivo', 'yape'], $c['metodos_visibles'], 'orden fijo, sin repetidos ni desconocidos');
+    iguales(ConfiguracionCobro::METODOS, ConfiguracionCobro::normalizar(['metodos_visibles' => []])['metodos_visibles'], 'si no queda ninguno, vuelven todos');
+    iguales('ninguno', ConfiguracionCobro::normalizar(['metodo_defecto' => 'efectivo', 'metodos_visibles' => ['yape']])['metodo_defecto'], 'efectivo por defecto sin efectivo visible -> ninguno');
+    iguales('principal', ConfiguracionCobro::normalizar(['ticket_modo' => 'loquesea'])['ticket_modo']);
+    ConfiguracionCobro::asegurarEsquema($mysqli);
+    $antes = $mysqli->query('SELECT ticket_modo, metodo_defecto, metodos_visibles FROM configuracion_cobro WHERE id = 1')->fetch_assoc();
+    try {
+        $r = ejecutarApi('api_config_cobro.php', 'POST', json_encode(['ticket_modo' => 'nunca', 'metodo_defecto' => 'ninguno', 'metodos_visibles' => ['efectivo', 'plin']]));
+        verdadero(($r['success'] ?? false) === true, json_encode($r));
+        iguales('nunca', $r['config']['ticket_modo']);
+        $g = ejecutarApi('api_config_cobro.php', 'GET', '');
+        iguales(['efectivo', 'plin'], $g['config']['metodos_visibles']);
+    } finally {
+        if ($antes) {
+            $mysqli->query("UPDATE configuracion_cobro SET ticket_modo = '" . $antes['ticket_modo'] . "', metodo_defecto = '" . $antes['metodo_defecto'] . "', metodos_visibles = '" . $antes['metodos_visibles'] . "' WHERE id = 1");
+        } else {
+            $mysqli->query('DELETE FROM configuracion_cobro WHERE id = 1');
+        }
+    }
+}, true);
+
 prueba('llegadas: minutos de espera y color', function () {
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
     iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));

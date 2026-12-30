@@ -1,3 +1,4 @@
+import { avisoCorto } from "../utils/avisos";
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { FaPlus, FaTimes } from "react-icons/fa";
@@ -733,7 +734,7 @@ export default function FarmaciaCotizadorPage({ usuario }) {
       setSeleccionados([]);
       setMensaje('');
     }
-    Swal.fire('Listo', `Se agregaron ${cantidadAgregada} medicamento(s) al carrito.`, 'success');
+    avisoCorto(Swal, `Se agregaron ${cantidadAgregada} medicamento(s) al carrito`);
   };
 
   const filtrarMedicamentos = medicamentosVisibles;

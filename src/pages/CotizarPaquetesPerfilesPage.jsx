@@ -1,3 +1,4 @@
+import { avisoCorto } from "../utils/avisos";
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import { authFetch } from "../utils/apiClient";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -800,7 +801,7 @@ export default function CotizarPaquetesPerfilesPage() {
     });
     if (!carritoActualizado) return;
 
-    Swal.fire("Listo", `Se agregaron ${detailItemsAjustados.length} paquete(s)/perfil(es) al carrito.`, "success");
+    avisoCorto(Swal, `Se agregaron ${detailItemsAjustados.length} paquete(s)/perfil(es) al carrito`);
   };
 
   const registrarCotizacion = ({ irACobro = false } = {}) => {
