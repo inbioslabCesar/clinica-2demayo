@@ -1,4 +1,6 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import Swal from "sweetalert2";
+import { CARRITO_VACIO, EVENTO_ABRIR_CARRITO, carritoDesdeGuardado, chocaConOtroPaciente, preguntarCarritoOtroPaciente } from "../utils/carritoPaciente";
 
 const STORAGE_KEY = "quote_cart_v1";
 const QUOTE_CART_CONTEXT_KEY = "__clinica_quote_cart_context_singleton__";
@@ -95,30 +97,27 @@ function normalizeCartItem(raw) {
   return normalized;
 }
 
+function leerCarritoGuardado() {
+  return carritoDesdeGuardado(safeParse(sessionStorage.getItem(STORAGE_KEY)), Date.now(), (item) => buildItemKey(item || {}));
+}
+
 export function QuoteCartProvider({ children }) {
-  const [cart, setCart] = useState(() => {
-    const parsed = safeParse(sessionStorage.getItem(STORAGE_KEY));
-    if (parsed && typeof parsed === "object" && Array.isArray(parsed.items)) {
-      const items = parsed.items.map((item) => ({
-        ...item,
-        key: buildItemKey(item || {}),
-      }));
-      return {
-        patientId: parsed.patientId === 0 ? 0 : (parsed.patientId || null),
-        patientName: parsed.patientName || "",
-        patientDni: parsed.patientDni || "",
-        items,
-      };
-    }
-    return { patientId: null, patientName: "", patientDni: "", items: [] };
-  });
+  const cartRef = useRef(null);
+  if (cartRef.current === null) cartRef.current = leerCarritoGuardado();
+  const [cart, setCartState] = useState(cartRef.current);
+  // Todas las operaciones parten del último carrito (no de un render anterior), así se puede limpiar y agregar en seguida.
+  const setCart = useCallback((actualizar) => {
+    const siguiente = typeof actualizar === "function" ? actualizar(cartRef.current) : actualizar;
+    cartRef.current = siguiente;
+    setCartState(siguiente);
+  }, []);
 
   useEffect(() => {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(cart));
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ ...cart, savedAt: Date.now() }));
   }, [cart]);
 
   const clearCart = useCallback(() => {
-    setCart({ patientId: null, patientName: "", patientDni: "", items: [] });
+    setCart({ ...CARRITO_VACIO });
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("quote-cart-cleared"));
     }
@@ -137,28 +136,30 @@ export function QuoteCartProvider({ children }) {
     }));
   }, []);
 
-  const addItems = useCallback((payload) => {
-    const {
-      patientId,
-      patientName,
-      patientDni,
-      items,
-    } = payload || {};
+  // Agrega servicios al carrito y devuelve true si quedaron agregados. Si el carrito ya tiene servicios de OTRO paciente, pregunta
+  // qué hacer (limpiar y continuar / ver el carrito) en lugar de ignorar el pedido en silencio.
+  const addItems = useCallback(async (payload) => {
+    const { patientId, patientName, patientDni, items } = payload || {};
 
     const numericPatientId = Number(patientId);
-    const normalizedPatientId = Number.isFinite(numericPatientId) && numericPatientId >= 0
-      ? numericPatientId
-      : null;
+    const normalizedPatientId = Number.isFinite(numericPatientId) && numericPatientId >= 0 ? numericPatientId : null;
     const normalizedPatientName = String(patientName || "").trim();
     const normalizedPatientDni = String(patientDni || "").trim();
 
-    if (normalizedPatientId === null || !Array.isArray(items) || items.length === 0) return;
+    if (normalizedPatientId === null || !Array.isArray(items) || items.length === 0) return false;
+
+    if (chocaConOtroPaciente(cartRef.current, normalizedPatientId)) {
+      const decision = await preguntarCarritoOtroPaciente(Swal, cartRef.current);
+      if (decision === "ver") {
+        window.dispatchEvent(new CustomEvent(EVENTO_ABRIR_CARRITO));
+        return false;
+      }
+      if (decision !== "limpiar") return false;
+      setCart({ ...CARRITO_VACIO });
+      window.dispatchEvent(new CustomEvent("quote-cart-cleared"));
+    }
 
     setCart((prev) => {
-      if (prev.patientId !== null && Number(prev.patientId) !== normalizedPatientId) {
-        return prev;
-      }
-
       const map = new Map();
       for (const it of prev.items) {
         map.set(it.key, { ...it });
@@ -193,7 +194,8 @@ export function QuoteCartProvider({ children }) {
         items: Array.from(map.values()),
       };
     });
-  }, []);
+    return true;
+  }, [setCart]);
 
   const replaceCart = useCallback((payload) => {
     const {
@@ -222,10 +224,11 @@ export function QuoteCartProvider({ children }) {
   }, []);
 
   const removeItem = useCallback((key) => {
-    setCart((prev) => ({
-      ...prev,
-      items: prev.items.filter((it) => it.key !== key),
-    }));
+    setCart((prev) => {
+      const items = prev.items.filter((it) => it.key !== key);
+      // Sin servicios el carrito no pertenece a nadie (evita el "carrito fantasma" con paciente y sin servicios).
+      return items.length === 0 ? { ...CARRITO_VACIO } : { ...prev, items };
+    });
   }, []);
 
   const updateQuantity = useCallback((key, quantity) => {

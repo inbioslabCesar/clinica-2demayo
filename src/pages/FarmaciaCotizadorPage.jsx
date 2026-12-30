@@ -670,7 +670,7 @@ export default function FarmaciaCotizadorPage({ usuario }) {
     return Object.values(map).filter((row) => Number(row?.cantidad || 0) > 0 && Number(row?.servicio_id || 0) > 0);
   };
 
-  const agregarAlCarrito = () => {
+  const agregarAlCarrito = async () => {
     if (seleccionados.length === 0) {
       Swal.fire('Atención', 'Selecciona al menos un medicamento para agregar al carrito.', 'info');
       return;
@@ -713,7 +713,7 @@ export default function FarmaciaCotizadorPage({ usuario }) {
 
     const cantidadAgregada = detalles.length;
 
-    addItems({
+    const carritoActualizado = await addItems({
       patientId: Number(pacienteId || pacienteDatos?.id || 0),
       patientName: pacienteDatos?.nombre || `${manualNombres} ${manualApellidos}`.trim() || 'Particular',
       items: detalles.map((d) => ({
@@ -726,6 +726,7 @@ export default function FarmaciaCotizadorPage({ usuario }) {
         source: 'farmacia',
       })),
     });
+    if (!carritoActualizado) return;
 
     // En creación nueva limpiamos selección para evitar duplicados; en edición conservamos contexto actual.
     if (!isCotizacionEditMode) {

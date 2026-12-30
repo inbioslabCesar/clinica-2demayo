@@ -1,3 +1,4 @@
+import { EVENTO_ABRIR_CARRITO, preguntarCarritoOtroPaciente } from "../../utils/carritoPaciente";
 import { useEffect, useMemo, useState, useRef } from "react";
 import Swal from "sweetalert2";
 import { authFetch } from "../../utils/apiClient";
@@ -172,7 +173,7 @@ function pickDefaultFreeHour({ horasLibres, cartItems, fechaYmd }) {
 }
 
 export default function CotizadorExpressPanel() {
-  const { addItems, setPatient, cart } = useQuoteCart();
+  const { addItems, setPatient, cart, clearCart } = useQuoteCart();
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState([]);
   const [profesionales, setProfesionales] = useState([]);
@@ -890,8 +891,13 @@ export default function CotizadorExpressPanel() {
     }
 
     if (cartHasItems && cartPatientId > 0 && patientId > 0 && cartPatientId !== patientId) {
-      Swal.fire("Carrito en uso", "El carrito ya tiene otro paciente/contexto. Vacía el carrito o conserva el mismo paciente.", "info");
-      return;
+      const decision = await preguntarCarritoOtroPaciente(Swal, cart);
+      if (decision === "ver") {
+        window.dispatchEvent(new CustomEvent(EVENTO_ABRIR_CARRITO));
+        return;
+      }
+      if (decision !== "limpiar") return;
+      clearCart();
     }
 
     if (patientId > 0) {
@@ -972,7 +978,7 @@ export default function CotizadorExpressPanel() {
       }
     }
 
-    addItems({
+    const carritoActualizado = await addItems({
       patientId,
       patientName,
       patientDni,
@@ -1006,6 +1012,7 @@ export default function CotizadorExpressPanel() {
         },
       ],
     });
+    if (!carritoActualizado) return;
 
     if (hasMedico && esConsulta) {
       Swal.fire("Consulta programada", `Se agregó ${row.description} para ${fechaProgramadaFinal} ${horaProgramadaFinal}.`, "success");

@@ -2,6 +2,7 @@ import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuoteCart } from "../../context/QuoteCartContext";
+import { EVENTO_ABRIR_CARRITO } from "../../utils/carritoPaciente";
 import Swal from "sweetalert2";
 import { authFetch } from "../../utils/apiClient";
 import { aplicarExclusionConsultaDelCarrito, validarAgendaAntesDeCotizar } from "../../utils/agendaGuardCotizacion";
@@ -173,6 +174,17 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
     window.addEventListener("resize", handleResize);
     handleResize();
     return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  // "Ver el carrito" desde el aviso de carrito de otro paciente: abre el panel (escritorio) o la hoja inferior (pantallas chicas).
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const abrir = () => {
+      setDesktopOpen(true);
+      setMobileOpen(true);
+    };
+    window.addEventListener(EVENTO_ABRIR_CARRITO, abrir);
+    return () => window.removeEventListener(EVENTO_ABRIR_CARRITO, abrir);
   }, []);
 
   useEffect(() => {
