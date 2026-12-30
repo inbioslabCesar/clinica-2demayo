@@ -35,3 +35,19 @@ test("entradas incompletas o carrito vacío no autorizan nada", () => {
   assert.equal(slotAdicionalYaAutorizado({ medicoId: 7, fecha: "2031-01-15", hora: "10:30" }, []), false);
   assert.equal(slotAdicionalYaAutorizado({ medicoId: 7, fecha: "2031-01-15", hora: "10:30" }, null), false);
 });
+
+import { consultaDelMomentoEnCarrito } from "../../src/utils/agendaGuardCotizacion.js";
+
+const consultaEspontanea = { serviceType: "consulta", consultaTipoConsulta: "espontanea", medicoId: 7, fechaProgramada: "2031-01-15", horaProgramada: "16:14" };
+
+test("atención del momento: consulta espontánea del mismo médico y fecha cubre a los demás servicios", () => {
+  assert.equal(consultaDelMomentoEnCarrito({ medicoId: 7, fecha: "2031-01-15", hora: "16:15" }, [consultaEspontanea]), true);
+  assert.equal(consultaDelMomentoEnCarrito({ medicoId: 7, fecha: "2031-01-15", hora: "16:15" }, [{ ...consultaEspontanea, consultaTipoConsulta: "reservada_sin_turno" }]), true);
+});
+
+test("atención del momento: otro médico, otra fecha o una consulta programada no la cubren", () => {
+  assert.equal(consultaDelMomentoEnCarrito({ medicoId: 8, fecha: "2031-01-15", hora: "16:15" }, [consultaEspontanea]), false);
+  assert.equal(consultaDelMomentoEnCarrito({ medicoId: 7, fecha: "2031-01-16", hora: "16:15" }, [consultaEspontanea]), false);
+  assert.equal(consultaDelMomentoEnCarrito({ medicoId: 7, fecha: "2031-01-15", hora: "16:15" }, [{ ...consultaEspontanea, consultaTipoConsulta: "programada" }]), false);
+  assert.equal(consultaDelMomentoEnCarrito({ medicoId: 7, fecha: "2031-01-15", hora: "16:15" }, []), false);
+});
