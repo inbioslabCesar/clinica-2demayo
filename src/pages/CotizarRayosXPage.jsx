@@ -1,3 +1,5 @@
+import AtajosHora from "../components/comunes/AtajosHora";
+import { avisoCorto } from "../utils/avisos";
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import { authFetch } from "../utils/apiClient";
 import React, { useEffect, useMemo, useState } from "react";
@@ -826,7 +828,7 @@ export default function CotizarRayosXPage() {
       setSeleccionados([]);
       setMensaje('');
     }
-    Swal.fire('Listo', `Se agregaron ${detalles.length} estudio(s) al carrito.`, 'success');
+    avisoCorto(Swal, `Se agregaron ${detalles.length} estudio(s) al carrito`);
   };
 
   const obtenerDetallesCotizacion = async (targetCotizacionId) => {
@@ -1157,6 +1159,7 @@ export default function CotizarRayosXPage() {
                             />
                           )}
                         </label>
+                        <AtajosHora className="sm:col-span-2" fecha={programacion.fecha} hora={programacion.hora} onElegir={(h) => actualizarHoraProgramadaEstudio(tid, h)} />
                       </div>
                       {isModeMixed && medicoId > 0 && (
                         <div className="flex justify-end">

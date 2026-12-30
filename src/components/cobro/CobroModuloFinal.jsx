@@ -1,3 +1,6 @@
+import useConfigCobro from "../../hooks/useConfigCobro";
+import { METODO_LABEL, guardarUltimoMetodo, imprimirHtmlEnIframe, leerUltimoMetodo, resolverMetodoInicial } from "../../utils/configCobro";
+import { avisoCorto } from "../../utils/avisos";
 import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { useState, useEffect, useMemo, useRef } from 'react';
 import CobroDescuento from './CobroDescuento';
@@ -78,6 +81,16 @@ function CobroModulo({
   // const [tarifas, setTarifas] = useState([]); // Eliminado: no se usa
   const [tipoCobertura, setTipoCobertura] = useState('particular');
   const [tipoPago, setTipoPago] = useState('efectivo');
+  const { config: configCobro, listo: configCobroLista } = useConfigCobro();
+  const [masOpciones, setMasOpciones] = useState(false);
+  const metodoInicialAplicadoRef = useRef(false);
+  // Método de pago marcado al abrir el cobro según el ajuste de la clínica (efectivo / último usado / ninguno).
+  useEffect(() => {
+    if (!configCobroLista || metodoInicialAplicadoRef.current) return;
+    metodoInicialAplicadoRef.current = true;
+    const usuarioSesion = JSON.parse(sessionStorage.getItem('usuario') || '{}');
+    setTipoPago(resolverMetodoInicial(configCobro, leerUltimoMetodo(usuarioSesion?.id)));
+  }, [configCobroLista, configCobro]);
   const [observaciones] = useState('');
   const [loading, setLoading] = useState(false);
   // Candado síncrono anti doble clic: el estado `loading` no se refleja hasta el siguiente render.
@@ -524,6 +537,10 @@ if (tipoDescuento === 'porcentaje') {
       Swal.fire('Error', 'No hay servicios para cobrar', 'error');
       return;
     }
+    if (!tipoPago) {
+      Swal.fire('Método de pago', 'Elige cómo paga el paciente (Efectivo, Yape, Plin, Tarjeta o Transferencia).', 'info');
+      return;
+    }
     // Validar datos mínimos del paciente/particular
     if (!paciente || !nombrePacienteCompleto) {
       Swal.fire('Error', 'Falta identificar al paciente o particular para el cobro.', 'error');
@@ -797,6 +814,7 @@ if (tipoDescuento === 'porcentaje') {
       }
 
       if (result.success) {
+        guardarUltimoMetodo(JSON.parse(sessionStorage.getItem('usuario') || '{}')?.id, tipoPago);
         let comprobanteOk = true;
         try {
           // Mostrar comprobante
@@ -1250,21 +1268,34 @@ if (tipoDescuento === 'porcentaje') {
 
     const comprobante = `${ticketCss}${comprobanteBody}`;
 
+    const documentoImpresion = `<!doctype html><html><head><meta charset="utf-8"><title>Comprobante</title>${ticketCss}</head><body>${comprobanteBody}</body></html>`;
+    const modoTicket = configCobro?.ticket_modo || 'principal';
+
+    // Comprobante según el ajuste de la clínica: siempre (se imprime solo) / preguntar / principal (Imprimir destacado) / nunca.
+    if (modoTicket === 'siempre') {
+      imprimirHtmlEnIframe(documentoImpresion);
+      avisoCorto(Swal, 'Cobro procesado · imprimiendo comprobante');
+      return;
+    }
+    if (modoTicket === 'nunca') {
+      avisoCorto(Swal, 'Cobro procesado');
+      return;
+    }
+    const esPrincipal = modoTicket === 'principal';
     await Swal.fire({
       title: 'Cobro Procesado ✅',
       html: comprobante,
       icon: 'success',
       confirmButtonText: 'Imprimir Comprobante',
       showCancelButton: true,
-      cancelButtonText: 'Solo Continuar'
+      cancelButtonText: esPrincipal ? 'Solo Continuar' : 'Listo',
+      // "preguntar": los dos botones se ven iguales; "principal": Imprimir destacado y activado con Enter.
+      confirmButtonColor: esPrincipal ? undefined : '#4b5563',
+      cancelButtonColor: '#4b5563',
+      focusConfirm: esPrincipal,
     }).then((result) => {
       if (result.isConfirmed) {
-        // Abrir ventana de impresión
-        const ventanaImpresion = window.open('', '_blank');
-        const documentoImpresion = `<!doctype html><html><head><meta charset="utf-8"><title>Comprobante</title>${ticketCss}</head><body>${comprobanteBody}</body></html>`;
-        ventanaImpresion.document.write(documentoImpresion);
-        ventanaImpresion.document.close();
-        ventanaImpresion.print();
+        imprimirHtmlEnIframe(documentoImpresion);
       }
     });
   };
@@ -1283,6 +1314,13 @@ if (tipoDescuento === 'porcentaje') {
 
   const totalCobro = calcularTotal();
 
+  // Si ya hay descuento, cobertura distinta de particular o reparto manual, las opciones se muestran abiertas.
+  const hayOpcionesActivas = descuento > 0 || tipoCobertura !== 'particular' || usarRepartoManual;
+  if (hayOpcionesActivas && !masOpciones) {
+    // se abre en el siguiente ciclo para no actualizar estado durante el render
+    Promise.resolve().then(() => setMasOpciones(true));
+  }
+
   return (
     <div className="bg-white p-5 md:p-7 lg:p-8 rounded-2xl shadow-2xl border border-blue-200 w-full max-w-[1200px] mx-auto mt-6 lg:mt-8">
       <h3 className="text-2xl font-bold mb-6 text-blue-800 flex items-center gap-2">
@@ -1296,6 +1334,7 @@ if (tipoDescuento === 'porcentaje') {
             <div className="text-lg lg:text-xl font-bold">{nombrePacienteCompleto || '-'}</div>
             <div className="text-base text-gray-600">DNI: {dniPaciente || '-'} | H.C.: {historiaClinicaPaciente || '-'}</div>
           </div>
+          {masOpciones && (
           <div>
             <label className="block font-semibold mb-2">Tipo de Cobertura:</label>
             <select 
@@ -1308,6 +1347,7 @@ if (tipoDescuento === 'porcentaje') {
               <option value="convenio">Convenio</option>
             </select>
           </div>
+          )}
           {descuento > 0 && (
             <div>
               <label className="block font-semibold mb-2">Motivo del descuento <span className="text-red-500">*</span>:</label>
@@ -1537,6 +1577,13 @@ if (tipoDescuento === 'porcentaje') {
               )}
             </div>
           </div>
+          <div className="rounded-xl border border-dashed border-gray-300 px-4 py-2">
+            <button type="button" onClick={() => setMasOpciones((v) => !v)} className="flex w-full items-center justify-between text-left text-sm font-semibold text-gray-700">
+              <span>⚙ Más opciones <span className="font-normal text-gray-500">(cobertura: {tipoCobertura}{descuento > 0 ? ` · descuento S/ ${Number(descuento).toFixed(2)}` : ' · sin descuento'})</span></span>
+              <span aria-hidden="true">{masOpciones ? '▲' : '▼'}</span>
+            </button>
+          </div>
+          {masOpciones && (
           <div className="bg-gray-50 p-5 rounded-2xl border border-gray-200 shadow-sm">
             <CobroDescuento
               tipoDescuento={tipoDescuento}
@@ -1549,19 +1596,27 @@ if (tipoDescuento === 'porcentaje') {
               errorDescuento={errorDescuento}
             />
           </div>
+          )}
           <div>
-            <label className="block font-semibold mb-2">Método de Pago:</label>
-            <select 
-              value={tipoPago} 
-              onChange={(e) => setTipoPago(e.target.value)}
-              className="w-full border rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-300 text-base"
-            >
-              <option value="efectivo">Efectivo</option>
-              <option value="tarjeta">Tarjeta</option>
-              <option value="transferencia">Transferencia</option>
-              <option value="yape">Yape</option>
-              <option value="plin">Plin</option>
-            </select>
+            <label className="block font-semibold mb-2">Método de pago:</label>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Método de pago">
+              {(configCobro?.metodos_visibles || []).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setTipoPago(m)}
+                  aria-pressed={tipoPago === m}
+                  className={`min-w-[7.5rem] flex-1 rounded-lg border-2 px-4 py-3 text-base font-semibold transition-all ${
+                    tipoPago === m
+                      ? 'border-blue-600 bg-blue-600 text-white shadow'
+                      : 'border-gray-300 bg-white text-gray-700 hover:border-blue-400 hover:bg-blue-50'
+                  }`}
+                >
+                  {METODO_LABEL[m] || m}
+                </button>
+              ))}
+            </div>
+            {!tipoPago && <p className="mt-1 text-xs text-amber-700">Elige cómo paga el paciente para poder cobrar.</p>}
           </div>
           <div className="flex flex-col md:flex-row gap-4 mt-4">
             <button 

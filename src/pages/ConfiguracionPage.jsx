@@ -5,6 +5,7 @@ import AvatarColorConfig from '../components/admin/AvatarColorConfig.jsx';
 import { authFetch } from '../utils/apiClient';
 import useModulos from '../hooks/useModulos';
 import { normalizarOrdenNombre } from '../utils/nombrePaciente';
+import ConfiguracionCobroCard from '../components/configuracion/ConfiguracionCobroCard.jsx';
 
 const LOGO_SIZE_OPTIONS = [
   { value: '', label: 'Predeterminado' },
@@ -641,6 +642,8 @@ function ConfiguracionPage() {
           <p className="text-gray-600">Cargando configuración...</p>
         </div>
       ) : (
+        <>
+        <ConfiguracionCobroCard />
         <div className="bg-white rounded-lg shadow-lg p-6">
           <h2 className="text-xl font-semibold mb-4 text-gray-800">Información de la Clínica</h2>
           
@@ -1214,6 +1217,7 @@ function ConfiguracionPage() {
             </div>
           </div>
         </div>
+        </>
       )}
 
       {/* Sección de Avatar y Colores */}

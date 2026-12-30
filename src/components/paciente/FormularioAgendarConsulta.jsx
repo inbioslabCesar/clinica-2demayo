@@ -1,3 +1,4 @@
+import AtajosHora from "../comunes/AtajosHora";
 import React from "react";
 import MedicoTarifaSelector from "./MedicoTarifaSelector";
 import { resolverTarifaSeleccionada } from "../../utils/especialidadTarifa";
@@ -162,6 +163,17 @@ function FormularioAgendarConsulta({
             <label className="font-semibold mb-1" htmlFor="hora-select">
               Horario disponible
             </label>
+            {horariosDisponibles.length > 0 && medicoId && fecha && !episodioFijo ? (
+              <AtajosHora
+                fecha=""
+                hora={hora}
+                horasLibres={horariosDisponibles.map((h) => String(h.hora || "").slice(0, 5))}
+                onElegir={(hh) => {
+                  const original = horariosDisponibles.find((h) => String(h.hora || "").slice(0, 5) === hh);
+                  setHora(original ? original.hora : hh);
+                }}
+              />
+            ) : null}
             <select
               id="hora-select"
               value={hora}
@@ -201,6 +213,7 @@ function FormularioAgendarConsulta({
                   Hora:
                   <input type="time" value={String(hora || "").slice(0, 5)} onChange={(e) => setHora(e.target.value)} className="rounded border px-2 py-1" />
                 </label>
+                <AtajosHora className="mt-2" fecha={fecha} hora={hora} onElegir={(h) => setHora(h)} />
               </div>
             ) : null}
           </>
@@ -216,6 +229,13 @@ function FormularioAgendarConsulta({
               onChange={(e) => (typeof onHoraManualChange === "function" ? onHoraManualChange(e.target.value) : setHora(e.target.value))}
               className="border rounded px-3 py-2 md:px-4 md:py-3 text-base md:text-lg"
               required
+            />
+            <AtajosHora
+              className="mt-2"
+              fecha={fecha}
+              hora={hora}
+              horasLibres={Array.isArray(horasLibres) ? horasLibres : []}
+              onElegir={(h) => (typeof onHoraManualChange === "function" ? onHoraManualChange(h) : setHora(h))}
             />
             {medicoId && fecha && (
               <div className="mt-2 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 space-y-1">

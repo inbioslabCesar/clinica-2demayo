@@ -728,7 +728,8 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
 
       const resumenServicios = Array.from(new Set(detalles.map((d) => String(d.servicio_tipo || "otros"))));
       const resumenProgramacionHtml = buildResumenProgramacionHtml(cart.items);
-      const confirm = await Swal.fire({
+      // "Registrar y cobrar" va directo al cobro (el carrito ya muestra lo que se cobra); solo se confirma el registro sin cobro.
+      const confirm = irACobro ? { isConfirmed: true } : await Swal.fire({
         title: irACobro
           ? "Registrar y cobrar cotización"
           : (isEditingCotizacion ? "Actualizar cotización" : "Registrar nueva cotización"),

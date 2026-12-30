@@ -1,3 +1,4 @@
+import { avisoCorto } from "../utils/avisos";
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -892,7 +893,7 @@ export default function CobrarCotizacionPage() {
         }
       }
 
-      await Swal.fire("Cobro aplicado", "La cotización fue actualizada con el pago realizado.", "success");
+      avisoCorto(Swal, "Cobro aplicado: la cotización quedó actualizada");
       navigate("/cotizaciones");
     } catch (err) {
       await Swal.fire("Cobro registrado con observación", err?.message || "No se pudo actualizar la cotización automáticamente.", "warning");

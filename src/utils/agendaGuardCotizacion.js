@@ -64,6 +64,49 @@ function buildOccupiedAgendaRowsFromCartItems(items) {
   return buildAgendaGuardEntriesFromDetalles(items);
 }
 
+/**
+ * ¿Ya se autorizó como ADICIONAL este mismo horario (médico + fecha + hora) en algún servicio del carrito?
+ * Se pregunta una sola vez por horario: el resto de servicios de esa atención hereda la autorización.
+ */
+export function slotAdicionalYaAutorizado(entry, cartItems) {
+  const medicoId = Number(entry?.medicoId || 0);
+  const fecha = normalizeDateYmd(entry?.fecha || "");
+  const hora = normalizeHourHm(entry?.hora || "");
+  if (medicoId <= 0 || !fecha || !hora) return false;
+  return (Array.isArray(cartItems) ? cartItems : []).some((item) => {
+    const medicoItem = Number(item?.medicoId || item?.medico_id || item?.consultaMedicoId || 0);
+    const fechaItem = normalizeDateYmd(item?.fechaProgramada || item?.fecha_programada || item?.consultaFecha || "");
+    const horaItem = normalizeHourHm(item?.horaProgramada || item?.hora_programada || item?.consultaHora || "");
+    if (medicoItem !== medicoId || fechaItem !== fecha || horaItem !== hora) return false;
+    const marcas = `${item?.description || ""} ${item?.observacionProgramacion || item?.observacion_programacion || ""}`;
+    return Boolean(item?.adicionalAutorizado || item?.adicional_autorizado) || /adicional autorizado/i.test(marcas);
+  });
+}
+
+/**
+ * "Atención del momento": el carrito ya tiene una consulta ESPONTÁNEA o RESERVADA SIN TURNO del mismo médico y fecha.
+ * Esa atención ya es fuera de agenda por definición; los demás servicios de ese médico ese día no vuelven a preguntar "adicional".
+ */
+export function consultaDelMomentoEnCarrito(entry, cartItems) {
+  const medicoId = Number(entry?.medicoId || 0);
+  const fecha = normalizeDateYmd(entry?.fecha || "");
+  if (medicoId <= 0 || !fecha) return false;
+  return (Array.isArray(cartItems) ? cartItems : []).some((item) => {
+    if (normalizeServiceType(item?.serviceType || item?.servicio_tipo || "") !== "consulta") return false;
+    const tipo = String(item?.consultaTipoConsulta || item?.tipo_consulta || "").trim().toLowerCase();
+    if (tipo !== "espontanea" && tipo !== "reservada_sin_turno") return false;
+    const medicoItem = Number(item?.medicoId || item?.medico_id || item?.consultaMedicoId || 0);
+    const fechaItem = normalizeDateYmd(item?.fechaProgramada || item?.fecha_programada || item?.consultaFecha || "");
+    return medicoItem === medicoId && fechaItem === fecha;
+  });
+}
+
+function getCartItemsFromSessionStorage() {
+  if (typeof window === "undefined" || !window?.sessionStorage) return [];
+  const parsed = safeParseJson(window.sessionStorage.getItem(QUOTE_CART_STORAGE_KEY));
+  return Array.isArray(parsed?.items) ? parsed.items : [];
+}
+
 function getCartEntriesFromSessionStorage() {
   if (typeof window === "undefined" || !window?.sessionStorage) return [];
   const raw = window.sessionStorage.getItem(QUOTE_CART_STORAGE_KEY);
@@ -414,10 +457,13 @@ function collectFromDetail(detalle, acc, parentFecha = "", parentHora = "", pare
   const hora = normalizeHourHm(detalle?.hora_programada || detalle?.horaProgramada || detalle?.hora || parentHora || "");
   const consultaId = Number(detalle?.consulta_id || detalle?.consultaId || parentConsultaId || 0);
   const cotizacionId = Number(detalle?.cotizacion_id || detalle?.cotizacionId || 0);
+  const tipoConsultaDetalle = String(detalle?.consultaTipoConsulta || detalle?.consulta_tipo_consulta || detalle?.tipo_consulta || "").trim().toLowerCase();
   const omitirAlertaFueraHorario = Boolean(
     Number(detalle?.omitir_alerta_fuera_horario || detalle?.omit_outside_regular_warning || 0) > 0
     || detalle?.omitirAlertaFueraHorario === true
     || detalle?.omitOutsideRegularWarning === true
+    // Consulta espontánea o reservada sin turno: ya es el camino fuera de agenda.
+    || (tipo === "consulta" && (tipoConsultaDetalle === "espontanea" || tipoConsultaDetalle === "reservada_sin_turno"))
   );
   const permitirCruceHorarioBase = Boolean(
     Number(detalle?.permitir_cruce_horario_base || detalle?.allow_base_slot_overlap || 0) > 0
@@ -913,6 +959,33 @@ export async function validarAgendaAntesDeCotizar({
         break;
       }
       if (isOutsideRegular && entry?.omitirAlertaFueraHorario) {
+        break;
+      }
+      // Atención del momento (consulta espontánea / reservada sin turno del mismo médico y fecha, en las entradas o en el carrito):
+      // ya es fuera de agenda por definición, no se pregunta "adicional" para los demás servicios.
+      const consultaDelMomentoEnEntradas = rows.some((e) => (
+        e !== entry && e?.tipo === "consulta" && e?.omitirAlertaFueraHorario
+        && Number(e?.medicoId || 0) === Number(entry?.medicoId || 0)
+        && normalizeDateYmd(e?.fecha || "") === normalizeDateYmd(entry?.fecha || "")
+      ));
+      if (isOutsideRegular && entry?.tipo !== "consulta"
+        && (consultaDelMomentoEnEntradas || (useCartSessionFilter && consultaDelMomentoEnCarrito(entry, getCartItemsFromSessionStorage())))) {
+        if (typeof onApplySuggestion === "function") {
+          await onApplySuggestion(entry, entry.hora, advisory?.requestedDate || entry.fecha, {
+            isAdicional: true,
+            reason: "atencion_del_momento",
+          });
+        }
+        break;
+      }
+      // Fuera de horario regular ya autorizado para este mismo horario en el carrito: no se vuelve a preguntar.
+      if (isOutsideRegular && useCartSessionFilter && slotAdicionalYaAutorizado(entry, getCartItemsFromSessionStorage())) {
+        if (typeof onApplySuggestion === "function") {
+          await onApplySuggestion(entry, entry.hora, advisory?.requestedDate || entry.fecha, {
+            isAdicional: true,
+            reason: "adicional_ya_autorizado_en_carrito",
+          });
+        }
         break;
       }
       const outsideKey = isOutsideRegular ? buildOutsideRegularDecisionKey(entry, advisory) : "";
