@@ -6,6 +6,7 @@ import { authFetch } from '../utils/apiClient';
 import useModulos from '../hooks/useModulos';
 import { normalizarOrdenNombre } from '../utils/nombrePaciente';
 import ConfiguracionCobroCard from '../components/configuracion/ConfiguracionCobroCard.jsx';
+import ConfiguracionFlujoCard from '../components/configuracion/ConfiguracionFlujoCard.jsx';
 
 const LOGO_SIZE_OPTIONS = [
   { value: '', label: 'Predeterminado' },
@@ -209,7 +210,8 @@ function ConfiguracionPage() {
       incoming.paciente_sexo_default = normalizePacienteSexoDefault(incoming.paciente_sexo_default || 'M');
       incoming.agenda_inteligente_cotizacion_v1 = normalizeBooleanTinyInt(incoming.agenda_inteligente_cotizacion_v1);
       incoming.duracion_slot_min = normalizeSlotMinutes(incoming.duracion_slot_min);
-      incoming.agenda_programacion_modo = normalizeAgendaProgramacionModo(incoming.agenda_programacion_modo);
+      // Con el modo "orden de llegada" el servidor entrega 'free' para las pantallas de cotización; aquí se edita el valor real.
+      incoming.agenda_programacion_modo = normalizeAgendaProgramacionModo(incoming.agenda_programacion_modo_real ?? incoming.agenda_programacion_modo);
       setConfiguracion(prev => ({ ...prev, ...incoming }));
       // mostrar preview si hay logo
       if (result.payload?.data?.logo_url) setLogoPreview(result.payload.data.logo_url);
@@ -643,6 +645,7 @@ function ConfiguracionPage() {
         </div>
       ) : (
         <>
+        <ConfiguracionFlujoCard />
         <ConfiguracionCobroCard />
         <div className="bg-white rounded-lg shadow-lg p-6">
           <h2 className="text-xl font-semibold mb-4 text-gray-800">Información de la Clínica</h2>

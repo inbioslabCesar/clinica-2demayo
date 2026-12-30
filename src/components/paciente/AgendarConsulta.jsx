@@ -24,6 +24,7 @@ import Swal from "sweetalert2";
 import withReactContent from "sweetalert2-react-content";
 import { getLimaDate, getLimaTime, normalizeHourHm } from "../../utils/dateTime";
 import { primeraHoraLibreDesde } from "../../utils/horaRapida";
+import { getCachedOrdenLlegada } from "../../config/config";
 
 function waitMs(ms) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -467,7 +468,8 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     if (!puedeAutomatizar) return;
     const hoy = getLimaDate();
     const dia = String(fecha).slice(0, 10);
-    const sinTurnos = (Array.isArray(horariosDisponibles) ? horariosDisponibles.length : 0) === 0;
+    // Por orden de llegada no hay turnos: hoy es espontánea y los días posteriores reservada sin turno, tenga o no horario el médico.
+    const sinTurnos = getCachedOrdenLlegada() || (Array.isArray(horariosDisponibles) ? horariosDisponibles.length : 0) === 0;
     let objetivo = "programada";
     if (sinTurnos && dia === hoy) objetivo = "espontanea";
     else if (sinTurnos && dia > hoy) objetivo = "reservada_sin_turno";
@@ -542,13 +544,13 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
     const key = `${medicoIdRespaldo}|${String(fecha).slice(0, 10)}`;
     if (!(medicoIdRespaldo > 0) || horariosKey !== key) return;
     const ahoraHm = String(getLimaTime() || "").slice(0, 5);
-    if (/^\d{2}:\d{2}$/.test(ahoraHm)) setHora(primeraHoraLibreDesde(ahoraHm, horasOcupadasNormalizadas));
+    if (/^\d{2}:\d{2}$/.test(ahoraHm)) setHora(primeraHoraLibreDesde(ahoraHm, getCachedOrdenLlegada() ? [] : horasOcupadasNormalizadas));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tipoConsulta, isEditingConsulta, hayEpisodioFijo, cargandoHorarios, hora, fecha, medicoIdRespaldo, horariosKey]);
 
   const setHoraConGuardia = (value) => {
     const horaNorm = normalizeHourHm(value);
-    if (tipoConsulta !== "programada" && horaNorm && horasOcupadasNormalizadas.includes(horaNorm)) {
+    if (!getCachedOrdenLlegada() && tipoConsulta !== "programada" && horaNorm && horasOcupadasNormalizadas.includes(horaNorm)) {
       MySwal.fire({
         icon: "warning",
         title: "Horario ocupado",

@@ -1,4 +1,4 @@
-import { getCachedAgendaSlotMinutes } from "../config/config";
+import { getCachedAgendaSlotMinutes, getCachedOrdenLlegada } from "../config/config";
 import { normalizeDateYmd, normalizeHourHm } from "./dateTime";
 
 const AGENDABLE_SERVICE_TYPES = new Set([
@@ -914,6 +914,11 @@ export async function validarAgendaAntesDeCotizar({
 
   const rows = Array.isArray(entries) ? entries : [];
   if (rows.length === 0) {
+    return { ok: true };
+  }
+
+  // Modo "Por orden de llegada": no hay horario regular, cupos ni choques de hora que advertir.
+  if (getCachedOrdenLlegada()) {
     return { ok: true };
   }
 

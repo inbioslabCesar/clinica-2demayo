@@ -306,6 +306,8 @@ function consultas_reservar_horario($conn, array $p, bool $manejarTransaccion = 
     $tipo_consulta = $p['tipo_consulta'];
     $origen_creacion = $p['origen_creacion'];
     $omitir_validacion_disponibilidad = !empty($p['omitir_validacion_disponibilidad']);
+    // Modo "Por orden de llegada": no hay choques de hora (la hora lleva segundos y el orden se desempata por id).
+    $omitir_conflictos_hora = !empty($p['omitir_conflictos_hora']);
     $estadoInicial = isset($p['estado']) && $p['estado'] !== '' ? (string)$p['estado'] : null;
 
     $fallar = static function (array $payload) use ($conn, $manejarTransaccion): array {
@@ -381,43 +383,45 @@ function consultas_reservar_horario($conn, array $p, bool $manejarTransaccion = 
         }
     }
 
-    // 4. Verificar conflicto exacto de hora (mismo médico, misma fecha, misma hora)
-    $stmtConf = $conn->prepare(
-        'SELECT id, estado FROM consultas
-         WHERE medico_id = ? AND fecha = ? AND hora = ?
-         AND LOWER(TRIM(COALESCE(estado, ""))) NOT IN ("cancelada", "completada")'
-    );
-    $stmtConf->bind_param('iss', $medico_id, $fecha, $hora);
-    $stmtConf->execute();
-    $conflicto = $stmtConf->get_result()->fetch_assoc();
-    $stmtConf->close();
+    if (!$omitir_conflictos_hora) {
+        // 4. Verificar conflicto exacto de hora (mismo médico, misma fecha, misma hora)
+        $stmtConf = $conn->prepare(
+            'SELECT id, estado FROM consultas
+             WHERE medico_id = ? AND fecha = ? AND hora = ?
+             AND LOWER(TRIM(COALESCE(estado, ""))) NOT IN ("cancelada", "completada")'
+        );
+        $stmtConf->bind_param('iss', $medico_id, $fecha, $hora);
+        $stmtConf->execute();
+        $conflicto = $stmtConf->get_result()->fetch_assoc();
+        $stmtConf->close();
 
-    if ($conflicto) {
-        return $fallar([
-            'success' => false,
-            'error' => 'El médico ya tiene una consulta pendiente en ese horario',
-            'detalle' => "Consulta ID {$conflicto['id']} con estado '{$conflicto['estado']}'",
-        ]);
-    }
+        if ($conflicto) {
+            return $fallar([
+                'success' => false,
+                'error' => 'El médico ya tiene una consulta pendiente en ese horario',
+                'detalle' => "Consulta ID {$conflicto['id']} con estado '{$conflicto['estado']}'",
+            ]);
+        }
 
-    $conflictoAgenda = consultas_buscar_conflicto_agenda_horario($conn, (int)$medico_id, (string)$fecha, (string)$hora);
-    if ($conflictoAgenda) {
-        $agendaId = (int)($conflictoAgenda['id'] ?? 0);
-        $agendaEstado = (string)($conflictoAgenda['estado_evento'] ?? 'pendiente');
-        return $fallar([
-            'success' => false,
-            'error' => 'El médico ya tiene un servicio programado en ese horario',
-            'detalle' => "Agenda ID {$agendaId} con estado '{$agendaEstado}'",
-        ]);
-    }
+        $conflictoAgenda = consultas_buscar_conflicto_agenda_horario($conn, (int)$medico_id, (string)$fecha, (string)$hora);
+        if ($conflictoAgenda) {
+            $agendaId = (int)($conflictoAgenda['id'] ?? 0);
+            $agendaEstado = (string)($conflictoAgenda['estado_evento'] ?? 'pendiente');
+            return $fallar([
+                'success' => false,
+                'error' => 'El médico ya tiene un servicio programado en ese horario',
+                'detalle' => "Agenda ID {$agendaId} con estado '{$agendaEstado}'",
+            ]);
+        }
 
-    $conflictoReev = rev_conflicto_reevaluacion($conn, (int)$medico_id, (string)$fecha, (string)$hora);
-    if ($conflictoReev) {
-        return $fallar([
-            'success' => false,
-            'error' => rev_mensaje_conflicto($conflictoReev),
-            'detalle' => 'Reevaluación #' . (int)$conflictoReev['id'],
-        ]);
+        $conflictoReev = rev_conflicto_reevaluacion($conn, (int)$medico_id, (string)$fecha, (string)$hora);
+        if ($conflictoReev) {
+            return $fallar([
+                'success' => false,
+                'error' => rev_mensaje_conflicto($conflictoReev),
+                'detalle' => 'Reevaluación #' . (int)$conflictoReev['id'],
+            ]);
+        }
     }
 
     // 5. Insertar la consulta dentro de la transacción
