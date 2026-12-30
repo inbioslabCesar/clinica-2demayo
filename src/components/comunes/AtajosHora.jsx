@@ -2,9 +2,9 @@ import { getLimaDate, getLimaTime } from "../../utils/dateTime";
 import { atajosDeHora } from "../../utils/horaRapida";
 
 /** Botones de hora con un clic (Ahora, +15 min, +30 min, +1 h) y, si se pasan, las horas libres del médico. */
-export default function AtajosHora({ fecha, hora, onElegir, horasLibres = [], className = "" }) {
+export default function AtajosHora({ fecha, hora, onElegir, horasLibres = [], horasOcupadas = [], className = "" }) {
   const esHoy = String(fecha || "").slice(0, 10) === getLimaDate();
-  const atajos = atajosDeHora(esHoy, String(getLimaTime() || "").slice(0, 5));
+  const atajos = atajosDeHora(esHoy, String(getLimaTime() || "").slice(0, 5), horasOcupadas);
   const actual = String(hora || "").slice(0, 5);
   const libres = Array.from(new Set((horasLibres || []).map((h) => String(h || "").slice(0, 5)).filter(Boolean)));
   if (atajos.length === 0 && libres.length === 0) return null;

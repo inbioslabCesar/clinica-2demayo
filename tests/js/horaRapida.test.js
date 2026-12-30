@@ -14,3 +14,17 @@ test("los atajos solo existen para hoy y con una hora actual válida", () => {
   assert.deepEqual(atajosDeHora(true, "no"), []);
   assert.deepEqual(atajosDeHora(true, "14:46").map((a) => [a.etiqueta, a.hora]), [["Ahora", "14:46"], ["+15 min", "15:01"], ["+30 min", "15:16"], ["+1 h", "15:46"]]);
 });
+
+import { primeraHoraLibreDesde } from "../../src/utils/horaRapida.js";
+
+test("primera hora libre: salta las ocupadas, incluso varias seguidas", () => {
+  assert.equal(primeraHoraLibreDesde("17:08", ["17:05", "17:06", "17:07", "17:08"]), "17:09");
+  assert.equal(primeraHoraLibreDesde("17:08", ["17:08", "17:09", "17:10"]), "17:11");
+  assert.equal(primeraHoraLibreDesde("17:08", []), "17:08");
+  assert.equal(primeraHoraLibreDesde("17:08:30", ["17:08"]), "17:09", "ignora segundos");
+});
+
+test('"Ahora" y los atajos nunca caen en una hora ocupada', () => {
+  const a = atajosDeHora(true, "17:08", ["17:08", "17:23"]);
+  assert.deepEqual(a.map((x) => x.hora), ["17:09", "17:24", "17:38", "18:08"]);
+});

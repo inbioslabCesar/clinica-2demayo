@@ -22,7 +22,8 @@ import {
 } from "react-icons/fa";
 import Swal from "sweetalert2";
 import withReactContent from "sweetalert2-react-content";
-import { getLimaDate, normalizeHourHm } from "../../utils/dateTime";
+import { getLimaDate, getLimaTime, normalizeHourHm } from "../../utils/dateTime";
+import { primeraHoraLibreDesde } from "../../utils/horaRapida";
 
 function waitMs(ms) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -532,6 +533,18 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
       controller.abort();
     };
   }, [medicoIdRespaldo, fecha, refreshDisponibilidadKey, isEditingConsulta, consultaIdNum, cotizacionIdNum]);
+
+  // Consulta espontánea: la hora ya viene puesta (ahora, o el siguiente minuto libre si ese está ocupado); no hace falta tocarla.
+  useEffect(() => {
+    if (tipoConsulta !== "espontanea" || isEditingConsulta || hayEpisodioFijo || cargandoHorarios) return;
+    if (String(hora || "").trim() !== "") return;
+    if (String(fecha || "").slice(0, 10) !== getLimaDate()) return;
+    const key = `${medicoIdRespaldo}|${String(fecha).slice(0, 10)}`;
+    if (!(medicoIdRespaldo > 0) || horariosKey !== key) return;
+    const ahoraHm = String(getLimaTime() || "").slice(0, 5);
+    if (/^\d{2}:\d{2}$/.test(ahoraHm)) setHora(primeraHoraLibreDesde(ahoraHm, horasOcupadasNormalizadas));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tipoConsulta, isEditingConsulta, hayEpisodioFijo, cargandoHorarios, hora, fecha, medicoIdRespaldo, horariosKey]);
 
   const setHoraConGuardia = (value) => {
     const horaNorm = normalizeHourHm(value);
