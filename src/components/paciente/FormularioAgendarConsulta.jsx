@@ -235,6 +235,7 @@ function FormularioAgendarConsulta({
               fecha={fecha}
               hora={hora}
               horasLibres={Array.isArray(horasLibres) ? horasLibres : []}
+              horasOcupadas={Array.isArray(horasOcupadas) ? horasOcupadas : []}
               onElegir={(h) => (typeof onHoraManualChange === "function" ? onHoraManualChange(h) : setHora(h))}
             />
             {medicoId && fecha && (
