@@ -82,6 +82,14 @@ final class LlegadasPaciente {
             UNIQUE KEY uq_llegada_clave (clave),
             KEY idx_llegada_paciente_fecha (paciente_id, fecha)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        if ($ok) {
+            // consulta_id: permite unir la llegada con la consulta por numero (orden de llegada en el panel del medico) sin comparar textos.
+            $col = @$conn->query("SHOW COLUMNS FROM llegadas_cita LIKE 'consulta_id'");
+            if ($col && $col->num_rows === 0) {
+                @$conn->query('ALTER TABLE llegadas_cita ADD COLUMN consulta_id BIGINT UNSIGNED NULL DEFAULT NULL, ADD KEY idx_llegada_consulta (consulta_id)');
+                @$conn->query("UPDATE llegadas_cita SET consulta_id = CAST(SUBSTRING(clave, 10) AS UNSIGNED) WHERE consulta_id IS NULL AND clave LIKE 'consulta:%'");
+            }
+        }
         return $ok;
     }
 
@@ -100,13 +108,14 @@ final class LlegadasPaciente {
             return $actual;
         }
         $uid = $usuarioId > 0 ? $usuarioId : null;
-        $st = $conn->prepare("INSERT INTO llegadas_cita (clave, paciente_id, fecha, llegada_en, registrado_por) VALUES (?, ?, ?, ?, ?)
+        $consultaId = preg_match('/^consulta:(\d+)$/', $clave, $mc) ? (int)$mc[1] : null;
+        $st = $conn->prepare("INSERT INTO llegadas_cita (clave, paciente_id, fecha, llegada_en, registrado_por, consulta_id) VALUES (?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE paciente_id = VALUES(paciente_id), fecha = VALUES(fecha), llegada_en = VALUES(llegada_en),
-                registrado_por = VALUES(registrado_por), anulada_en = NULL, anulada_por = NULL, anulada_motivo = NULL");
+                registrado_por = VALUES(registrado_por), consulta_id = VALUES(consulta_id), anulada_en = NULL, anulada_por = NULL, anulada_motivo = NULL");
         if (!$st) {
             return null;
         }
-        $st->bind_param('sissi', $clave, $pacienteId, $fecha, $cuando, $uid);
+        $st->bind_param('sissii', $clave, $pacienteId, $fecha, $cuando, $uid, $consultaId);
         $ok = $st->execute();
         $st->close();
         if (!$ok) {

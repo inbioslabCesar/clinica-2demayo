@@ -3,3 +3,4 @@ export const BASE_URL = "/";
 export const getCachedAgendaSlotMinutes = () => 20;
 export const getCachedAgendaProgramacionModo = () => "mixed";
 export const fetchConfigSingleton = async () => ({});
+export const getCachedOrdenLlegada = () => false;

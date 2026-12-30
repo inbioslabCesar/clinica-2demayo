@@ -36,6 +36,7 @@ let _configResolvedAt = 0;
 const CONFIG_SINGLETON_TTL_MS = 5 * 60 * 1000;
 const AGENDA_SLOT_STORAGE_KEY = 'clinica_agenda_slot_min';
 const AGENDA_MODE_STORAGE_KEY = 'clinica_agenda_programacion_modo';
+const ORDEN_LLEGADA_STORAGE_KEY = 'clinica_orden_llegada';
 
 function normalizeAgendaSlotMinutes(raw) {
     const n = Number(raw || 30);
@@ -72,6 +73,35 @@ function cacheAgendaProgramacionModo(raw) {
           window.__CLINICA_AGENDA_PROGRAMACION_MODO = mode;
       }
       return mode;
+}
+
+function cacheOrdenLlegada(raw) {
+    const activo = Number(raw) === 1 || raw === true;
+    try {
+        sessionStorage.setItem(ORDEN_LLEGADA_STORAGE_KEY, activo ? '1' : '0');
+    } catch {
+        // noop
+    }
+    if (typeof window !== 'undefined') {
+        window.__CLINICA_ORDEN_LLEGADA = activo;
+    }
+    return activo;
+}
+
+/** true si la clínica atiende "Por orden de llegada" (sin turnos de horario). Se llena al cargar la configuración. */
+export function getCachedOrdenLlegada() {
+    if (typeof window !== 'undefined' && typeof window.__CLINICA_ORDEN_LLEGADA === 'boolean') {
+        return window.__CLINICA_ORDEN_LLEGADA;
+    }
+    try {
+        return sessionStorage.getItem(ORDEN_LLEGADA_STORAGE_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
+
+export function setOrdenLlegadaCache(valor) {
+    return cacheOrdenLlegada(valor);
 }
 
 export function getCachedAgendaSlotMinutes() {
@@ -121,6 +151,7 @@ export function fetchConfigSingleton() {
         .then(data => {
             cacheAgendaSlotMinutes(data?.data?.duracion_slot_min);
             cacheAgendaProgramacionModo(data?.data?.agenda_programacion_modo);
+            cacheOrdenLlegada(data?.data?.orden_llegada);
             guardarOrdenNombrePaciente(data?.data?.orden_nombre_paciente);
             _configResolvedAt = Date.now();
             return data;

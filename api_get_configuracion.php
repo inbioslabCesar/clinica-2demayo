@@ -2,6 +2,7 @@
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/modules/NombrePacienteModule.php';
+require_once __DIR__ . '/modules/ConfiguracionFlujo.php';
 api_liberar_sesion_lectura();
 
 function cfg_normalize_paciente_sexo_default($value): string {
@@ -168,6 +169,15 @@ try {
         $configuracion['logo_shape_sistema'] = (string)($configuracion['logo_shape_sistema'] ?? 'auto');
     }
     
+    // Modo "Por orden de llegada": para las pantallas de cotización la agenda es "libre" (sin horarios del médico);
+    // el ajuste real de la clínica (agenda_programacion_modo) no se pierde: se edita desde api_configuracion.php.
+    $ordenLlegada = isset($mysqli) && $mysqli instanceof mysqli && ConfiguracionFlujo::ordenLlegadaActivo($mysqli);
+    $configuracion['orden_llegada'] = $ordenLlegada ? 1 : 0;
+    if ($ordenLlegada && !$liteMode) {
+        $configuracion['agenda_programacion_modo_real'] = $configuracion['agenda_programacion_modo'] ?? 'mixed';
+        $configuracion['agenda_programacion_modo'] = 'free';
+    }
+
     echo json_encode([
         'success' => true,
         'data' => $configuracion

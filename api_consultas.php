@@ -10,6 +10,7 @@ require_once __DIR__ . '/modules/ReevaluacionModule.php';
 require_once __DIR__ . '/modules/ConsultasAgendaCore.php';
 require_once __DIR__ . '/modules/SeguimientoClinico.php';
 require_once __DIR__ . '/modules/LlegadasPaciente.php';
+require_once __DIR__ . '/modules/ConfiguracionFlujo.php';
 api_liberar_sesion_lectura();
 
 function consultas_require_schema($conn) {
@@ -2993,6 +2994,18 @@ switch ($method) {
             ? " AND LOWER(TRIM(COALESCE(cd.estado_item, 'activo'))) <> 'eliminado'"
             : '';
 
+        // Modo "Por orden de llegada": primero quienes ya llegaron (o son espontáneas) por su hora de llegada/registro;
+        // después las reservadas que aún no llegan, por su hora reservada. Desempate: orden de registro.
+        $joinLlegadaOrden = '';
+        $orderPorLlegada = ' ORDER BY consultas.fecha ASC, consultas.hora ASC';
+        if (ConfiguracionFlujo::ordenLlegadaActivo($conn)) {
+            require_once __DIR__ . '/modules/LlegadasPaciente.php';
+            LlegadasPaciente::asegurarEsquema($conn);
+            $joinLlegadaOrden = ' LEFT JOIN llegadas_cita lc_ord ON lc_ord.consulta_id = consultas.id AND lc_ord.anulada_en IS NULL';
+            $orderPorLlegada = ' ORDER BY consultas.fecha ASC,'
+                . ' CASE WHEN lc_ord.id IS NOT NULL OR LOWER(TRIM(COALESCE(consultas.tipo_consulta, ""))) = "espontanea" THEN 0 ELSE 1 END ASC,'
+                . ' COALESCE(TIME(lc_ord.llegada_en), consultas.hora) ASC, consultas.hora ASC, consultas.id ASC';
+        }
         $fromData = ' FROM consultas'
             . ' LEFT JOIN pacientes ON consultas.paciente_id = pacientes.id'
             . ' LEFT JOIN medicos ON consultas.medico_id = medicos.id'
@@ -3068,10 +3081,11 @@ switch ($method) {
             . ' COALESCE(svc_ref.servicios_extras_count, 0) AS servicios_extras_count,'
             . ' ' . $selectCotEsCostoCeroExpr
             . $fromData
+            . $joinLlegadaOrden
             . $whereSql
             . ($modoReevaluaciones
                 ? ' ORDER BY (SELECT MIN(rvo.fecha_sugerida) FROM hc_reevaluaciones rvo WHERE rvo.consulta_origen_id = consultas.id AND rvo.abierta = 1) ASC, consultas.hora ASC'
-                : ' ORDER BY consultas.fecha ASC, consultas.hora ASC');
+                : $orderPorLlegada);
 
         if ($usar_paginacion) {
             $offset = ($page - 1) * $per_page;
@@ -3426,6 +3440,15 @@ switch ($method) {
         $rolReserva = strtolower(trim((string)($_SESSION['usuario']['rol'] ?? '')));
         $es_adicional_autorizado = !empty($data['adicional_autorizado']) && in_array($rolReserva, ['administrador', 'recepcionista'], true);
         $omitir_validacion_disponibilidad = $es_espontanea || $es_reservada_sin_turno || $es_adicional_autorizado;
+        // Modo "Por orden de llegada" (se activa en Configuración): sin cupos, horario regular ni choques de hora.
+        // La consulta espontánea de hoy guarda la hora real con segundos para que el orden de registro sea exacto.
+        $ordenLlegadaActivo = ConfiguracionFlujo::ordenLlegadaActivo($conn);
+        if ($ordenLlegadaActivo) {
+            $omitir_validacion_disponibilidad = true;
+            if ($es_espontanea && substr((string)$fecha, 0, 10) === date('Y-m-d')) {
+                $hora = ConfiguracionFlujo::horaDeRegistro(substr((string)$hora, 0, 5), date('H:i:s'));
+            }
+        }
         try {
             $resultado = consultas_reservar_horario($conn, [
                 'paciente_id' => $paciente_id,
@@ -3435,6 +3458,7 @@ switch ($method) {
                 'tipo_consulta' => $tipo_consulta,
                 'origen_creacion' => $origen_creacion,
                 'omitir_validacion_disponibilidad' => $omitir_validacion_disponibilidad,
+                'omitir_conflictos_hora' => $ordenLlegadaActivo,
                 'especialidad' => $especialidadConsulta,
             ], true);
             echo json_encode($resultado);

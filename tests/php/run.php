@@ -5144,6 +5144,66 @@ prueba('ajustes de cobro: normaliza, siempre deja un metodo visible y solo el ad
     }
 }, true);
 
+prueba('orden de llegada: la hora de registro lleva segundos solo si es el minuto actual', function () {
+    require_once __DIR__ . '/../../modules/ConfiguracionFlujo.php';
+    iguales('16:14:37', ConfiguracionFlujo::horaDeRegistro('16:14', '16:14:37'), 'minuto actual -> hora real con segundos');
+    iguales('16:14:37', ConfiguracionFlujo::horaDeRegistro('', '16:14:37'), 'sin hora -> ahora');
+    iguales('18:30:00', ConfiguracionFlujo::horaDeRegistro('18:30', '16:14:37'), 'otra hora se respeta con :00');
+    iguales('18:30:00', ConfiguracionFlujo::horaDeRegistro('18:30:00', '16:14:37'));
+});
+
+prueba('orden de llegada: sin el modo choca la misma hora; con el modo no, y el turno sigue llegada > registro > por llegar (BD)', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/ConfiguracionFlujo.php';
+    require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
+    require_once __DIR__ . '/../../modules/CorrelativoOperativoModule.php';
+    ConfiguracionFlujo::asegurarEsquema($mysqli);
+    LlegadasPaciente::asegurarEsquema($mysqli);
+    $p = $mysqli->query('SELECT id FROM pacientes ORDER BY id DESC LIMIT 1')->fetch_assoc();
+    $m = $mysqli->query('SELECT id FROM medicos ORDER BY id ASC LIMIT 1')->fetch_assoc();
+    if (!$p || !$m) { return; }
+    $pid = (int)$p['id']; $mid = (int)$m['id'];
+    $antes = $mysqli->query('SELECT orden_llegada FROM configuracion_flujo WHERE id = 1')->fetch_assoc();
+    $fechaA = '2031-04-10'; $fechaB = '2031-04-11';
+    $limpiar = function () use ($mysqli, $mid, $fechaA, $fechaB) {
+        $mysqli->query("DELETE FROM llegadas_cita WHERE clave IN (SELECT CONCAT('consulta:', id) FROM consultas WHERE medico_id = $mid AND fecha IN ('$fechaA', '$fechaB'))");
+        $mysqli->query("DELETE FROM consultas WHERE medico_id = $mid AND fecha IN ('$fechaA', '$fechaB')");
+    };
+    $limpiar();
+    $cuerpo = fn() => json_encode(['paciente_id' => $pid, 'medico_id' => $mid, 'fecha' => '2031-04-10', 'hora' => '10:00', 'tipo_consulta' => 'programada', 'origen_creacion' => 'reservada_sin_turno']);
+    try {
+        ConfiguracionFlujo::guardar($mysqli, false, 1);
+        $a1 = ejecutarApi('api_consultas.php', 'POST', $cuerpo());
+        verdadero(($a1['success'] ?? false) === true, 'primera: ' . json_encode($a1));
+        $a2 = ejecutarApi('api_consultas.php', 'POST', $cuerpo());
+        iguales(false, $a2['success'] ?? null, 'sin el modo, la misma hora choca: ' . json_encode($a2));
+
+        ConfiguracionFlujo::guardar($mysqli, true, 1);
+        $a3 = ejecutarApi('api_consultas.php', 'POST', $cuerpo());
+        verdadero(($a3['success'] ?? false) === true, 'con el modo, la misma hora se acepta: ' . json_encode($a3));
+        $n = (int)$mysqli->query("SELECT COUNT(*) c FROM consultas WHERE medico_id = $mid AND fecha = '$fechaA' AND hora = '10:00:00'")->fetch_assoc()['c'];
+        iguales(2, $n, 'dos consultas a la misma hora');
+
+        // Orden del turno: c2 llego (08:50), c3 espontanea (09:30), c1 reservada que aun no llega (09:00)
+        $ins = function (string $hora, string $tipo) use ($mysqli, $pid, $mid, $fechaB): int {
+            $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado, tipo_consulta) VALUES ($pid, $mid, '$fechaB', '$hora', 'pendiente', '$tipo')");
+            return (int)$mysqli->insert_id;
+        };
+        $c1 = $ins('09:00:00', 'programada');
+        $c2 = $ins('10:00:00', 'programada');
+        $c3 = $ins('09:30:00', 'espontanea');
+        LlegadasPaciente::registrar($mysqli, LlegadasPaciente::claveConsulta($c2), $pid, $fechaB, 1, $fechaB . ' 08:50:00');
+        $r = correlativo_operativo_rank_maps($mysqli, [['medico_id' => $mid, 'fecha' => $fechaB]])['consulta'];
+        iguales([1, 2, 3], [$r[$c2], $r[$c3], $r[$c1]], 'con el modo: llego, espontanea, por llegar');
+        ConfiguracionFlujo::guardar($mysqli, false, 1);
+        $r2 = correlativo_operativo_rank_maps($mysqli, [['medico_id' => $mid, 'fecha' => $fechaB]])['consulta'];
+        iguales([1, 2, 3], [$r2[$c1], $r2[$c3], $r2[$c2]], 'sin el modo: por hora como siempre');
+    } finally {
+        $limpiar();
+        if ($antes) { ConfiguracionFlujo::guardar($mysqli, (int)$antes['orden_llegada'] === 1, 1); } else { $mysqli->query('DELETE FROM configuracion_flujo WHERE id = 1'); }
+    }
+}, true);
+
 prueba('llegadas: minutos de espera y color', function () {
     require_once __DIR__ . '/../../modules/LlegadasPaciente.php';
     iguales(18, LlegadasPaciente::esperaMinutos('2031-01-15 09:00:00', '2031-01-15 09:18:30'));

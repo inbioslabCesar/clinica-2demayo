@@ -88,9 +88,25 @@ if (!function_exists('correlativo_operativo_rank_maps')) {
             $types .= 'is';
         }
 
+        // Modo "Por orden de llegada": el turno sigue el mismo orden que el panel del médico (llegada/registro primero,
+        // reservadas que aún no llegan después). Sin ese modo, grupo 0 y hora de orden = hora (comportamiento de siempre).
+        $ordenLlegada = false;
+        if (is_file(__DIR__ . '/ConfiguracionFlujo.php')) {
+            require_once __DIR__ . '/ConfiguracionFlujo.php';
+            $ordenLlegada = ConfiguracionFlujo::ordenLlegadaActivo($conn);
+        }
+        if ($ordenLlegada) {
+            require_once __DIR__ . '/LlegadasPaciente.php';
+            LlegadasPaciente::asegurarEsquema($conn);
+        }
+
         $eventQueries = [];
-        $eventQueries[] = 'SELECT c.id AS evento_id, c.medico_id, c.fecha AS fecha_evento, COALESCE(c.hora, "00:00:00") AS hora_evento, "consulta" AS tipo_evento'
+        $eventQueries[] = 'SELECT c.id AS evento_id, c.medico_id, c.fecha AS fecha_evento, COALESCE(c.hora, "00:00:00") AS hora_evento, "consulta" AS tipo_evento, '
+            . ($ordenLlegada
+                ? '(CASE WHEN lc.id IS NOT NULL OR LOWER(TRIM(COALESCE(c.tipo_consulta, ""))) = "espontanea" THEN 0 ELSE 1 END) AS grupo_evento, COALESCE(TIME(lc.llegada_en), c.hora, "00:00:00") AS hora_orden'
+                : '0 AS grupo_evento, COALESCE(c.hora, "00:00:00") AS hora_orden')
             . ' FROM consultas c'
+            . ($ordenLlegada ? ' LEFT JOIN llegadas_cita lc ON lc.consulta_id = c.id AND lc.anulada_en IS NULL' : '')
             . ' WHERE ' . implode(' OR ', $whereConsultas)
             . ' AND LOWER(TRIM(COALESCE(c.estado, ""))) <> "cancelada"';
 
@@ -112,7 +128,7 @@ if (!function_exists('correlativo_operativo_rank_maps')) {
                 $types .= 'is';
             }
 
-            $eventQueries[] = 'SELECT a.id AS evento_id, a.medico_id, a.fecha_programada AS fecha_evento, COALESCE(a.hora_programada, "00:00:00") AS hora_evento, "agenda" AS tipo_evento'
+            $eventQueries[] = 'SELECT a.id AS evento_id, a.medico_id, a.fecha_programada AS fecha_evento, COALESCE(a.hora_programada, "00:00:00") AS hora_evento, "agenda" AS tipo_evento, 0 AS grupo_evento, COALESCE(a.hora_programada, "00:00:00") AS hora_orden'
                 . ' FROM agenda_servicios_cotizacion a'
                 . ' LEFT JOIN cotizaciones ct ON ct.id = a.cotizacion_id'
                 . ' WHERE ' . implode(' OR ', $whereAgenda)
@@ -127,7 +143,7 @@ if (!function_exists('correlativo_operativo_rank_maps')) {
         }
 
         $sql = implode(' UNION ALL ', $eventQueries)
-            . ' ORDER BY medico_id ASC, fecha_evento ASC, hora_evento ASC, CASE WHEN tipo_evento = "agenda" THEN 0 ELSE 1 END ASC, evento_id ASC';
+            . ' ORDER BY medico_id ASC, fecha_evento ASC, grupo_evento ASC, hora_orden ASC, hora_evento ASC, CASE WHEN tipo_evento = "agenda" THEN 0 ELSE 1 END ASC, evento_id ASC';
 
         $stmt = $conn->prepare($sql);
         if (!$stmt) {
