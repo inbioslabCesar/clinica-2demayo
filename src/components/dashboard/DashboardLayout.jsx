@@ -548,10 +548,10 @@ function DashboardLayout({ usuario, onLogout, children }) {
   useEffect(() => {
     // Mantener carrito en rutas operativas de cotización de recepción.
     if (cartEnabledRoute) return;
-    if (Array.isArray(cart?.items) && cart.items.length > 0) {
+    if ((Array.isArray(cart?.items) && cart.items.length > 0) || (cart?.patientId !== null && cart?.patientId !== undefined)) {
       clearCart();
     }
-  }, [cartEnabledRoute, cart?.items, clearCart]);
+  }, [cartEnabledRoute, cart?.items, cart?.patientId, clearCart]);
 
   return (
     <div className="min-h-screen flex flex-col bg-blue-50 overflow-x-hidden">

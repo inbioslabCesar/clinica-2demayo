@@ -947,11 +947,12 @@ export default function CotizarEcografiaPage() {
         items: [...cartActualizado, ...nuevosItemsEcografia],
       });
     } else {
-      addItems({
+      const carritoActualizado = await addItems({
         patientId,
         patientName,
         items: nuevosItemsEcografia,
       });
+      if (!carritoActualizado) return;
     }
 
     if (!isEditingCotizacion) {

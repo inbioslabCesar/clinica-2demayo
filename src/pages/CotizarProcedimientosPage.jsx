@@ -690,7 +690,7 @@ export default function CotizarProcedimientosPage() {
       return;
     }
 
-    addItems({
+    const carritoActualizado = await addItems({
       patientId: Number(pacienteId),
       patientName: paciente ? nombreCompletoPaciente(paciente) : `Paciente #${pacienteId}`,
       items: detalles.map((d) => ({
@@ -705,6 +705,7 @@ export default function CotizarProcedimientosPage() {
         horaProgramada: String(d.hora_programada || ""),
       })),
     });
+    if (!carritoActualizado) return;
 
     if (!isEditingCotizacion) {
       setSeleccionados([]);

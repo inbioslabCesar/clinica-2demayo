@@ -1046,7 +1046,7 @@ export default function CotizarLaboratorioPage() {
       return;
     }
 
-    addItems({
+    const carritoActualizado = await addItems({
       patientId: Number(pacienteId),
       patientName: paciente
         ? nombreCompletoPaciente(paciente)
@@ -1067,6 +1067,7 @@ export default function CotizarLaboratorioPage() {
         laboratorioReferencia: d.laboratorio_referencia || '',
       })),
     });
+    if (!carritoActualizado) return;
 
     // En creación nueva limpiamos selección para evitar duplicados; en edición conservamos contexto actual.
     if (!isEditingCotizacion) {

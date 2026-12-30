@@ -814,11 +814,12 @@ export default function CotizarRayosXPage() {
         items: [...cartActualizado, ...nuevosItemsRayosX],
       });
     } else {
-      addItems({
+      const carritoActualizado = await addItems({
         patientId,
         patientName,
         items: nuevosItemsRayosX,
       });
+      if (!carritoActualizado) return;
     }
 
     if (!isEditingCotizacion) {

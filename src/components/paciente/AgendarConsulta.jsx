@@ -1,3 +1,4 @@
+import { EVENTO_ABRIR_CARRITO, chocaConOtroPaciente, preguntarCarritoOtroPaciente } from "../../utils/carritoPaciente";
 import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { authFetch } from "../../utils/apiClient";
 import { construirTarifasConsulta } from "../../utils/tarifasConsulta";
@@ -138,7 +139,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
   const actionLockRef = useRef(false);
   const adendaPrefillAplicadoRef = useRef(false);
   const vieneDeReprogramacionRecordatorios = (origenFlujo === "recordatorios" && accionFlujo === "reprogramar");
-  const { cart, addItems, count: cartCount } = useQuoteCart();
+  const { cart, addItems, clearCart, count: cartCount } = useQuoteCart();
   const MySwal = withReactContent(Swal);
   const hayEpisodioFijo = Boolean(isAdendaMode && adendaReferencia?.desdeServicios);
   const episodioFijo = hayEpisodioFijo
@@ -1516,17 +1517,22 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
       return;
     }
 
-    const pacienteCartId = Number(cart?.patientId || 0);
+    // Un carrito sin servicios no bloquea. Con servicios de otro paciente se pregunta qué hacer (limpiar o ver el carrito).
     const pacienteActualId = Number(pacienteId || 0);
-    if (pacienteCartId > 0 && pacienteCartId !== pacienteActualId) {
-      await MySwal.fire({
-        icon: "warning",
-        title: "Carrito con otro paciente",
-        text: "El carrito actual pertenece a otro paciente. Finaliza o limpia el carrito para continuar.",
-        confirmButtonText: "Entendido",
-      });
-      finalizarAccion();
-      return;
+    let carritoItemsActuales = cart?.items;
+    if (chocaConOtroPaciente(cart, pacienteActualId)) {
+      const decision = await preguntarCarritoOtroPaciente(MySwal, cart);
+      if (decision === "ver") {
+        window.dispatchEvent(new CustomEvent(EVENTO_ABRIR_CARRITO));
+        finalizarAccion();
+        return;
+      }
+      if (decision !== "limpiar") {
+        finalizarAccion();
+        return;
+      }
+      clearCart();
+      carritoItemsActuales = [];
     }
 
     try {
@@ -1543,7 +1549,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
 
       const descripcionServicio = tarifa.descripcion || "Consulta médica";
 
-      const existeEnCarrito = Array.isArray(cart?.items) && cart.items.some((it) => (
+      const existeEnCarrito = Array.isArray(carritoItemsActuales) && carritoItemsActuales.some((it) => (
         String(it?.serviceType || "").toLowerCase() === "consulta" &&
         Number(it?.serviceId || 0) === Number(tarifa.id || 0) &&
         Number(it?.unitPrice || 0) === Number(precio || 0)
@@ -1562,7 +1568,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
       let fechaProgramada = String(fecha || "").slice(0, 10);
       let horaProgramada = String(hora || "").slice(0, 5);
       const cruceEnCarrito = detectarCruceConCarrito({
-        cartItems: cart?.items,
+        cartItems: carritoItemsActuales,
         nuevosDetalles: [{
           servicio_tipo: "consulta",
           medico_id: Number(medicoId || 0),
@@ -1605,7 +1611,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
         return;
       }
 
-      addItems({
+      const carritoActualizado = await addItems({
         patientId: pacienteActualId,
         patientName: pacienteInfo
           ? nombreCompletoPaciente(pacienteInfo)
@@ -1629,6 +1635,7 @@ function AgendarConsulta({ pacienteId, pacienteTemporal = null, consultaId = nul
           },
         ],
       });
+      if (!carritoActualizado) return;
 
       await MySwal.fire({
         icon: "success",

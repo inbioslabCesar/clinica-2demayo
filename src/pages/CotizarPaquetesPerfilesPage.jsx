@@ -791,13 +791,14 @@ export default function CotizarPaquetesPerfilesPage() {
       getDefaultTime()
     );
 
-    addItems({
+    const carritoActualizado = await addItems({
       patientId: Number(pacienteId),
       patientName: paciente
         ? nombreCompletoPaciente(paciente)
         : `Paciente #${pacienteId}`,
       items: detailItemsAjustados,
     });
+    if (!carritoActualizado) return;
 
     Swal.fire("Listo", `Se agregaron ${detailItemsAjustados.length} paquete(s)/perfil(es) al carrito.`, "success");
   };
