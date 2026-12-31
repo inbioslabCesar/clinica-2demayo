@@ -1,4 +1,3 @@
-import { avisoCorto } from "../utils/avisos";
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -893,8 +892,17 @@ export default function CobrarCotizacionPage() {
         }
       }
 
-      avisoCorto(Swal, "Cobro aplicado: la cotización quedó actualizada");
-      navigate("/cotizaciones");
+      // Con Enter se pasa al siguiente paciente; el otro botón (o Esc) deja al usuario en Atenciones como siempre.
+      const siguiente = await Swal.fire({
+        icon: "success",
+        title: "Cobro aplicado",
+        text: "La atención quedó actualizada.",
+        showDenyButton: true,
+        confirmButtonText: "Siguiente paciente",
+        denyButtonText: "Ver en Atenciones",
+        focusConfirm: true,
+      });
+      navigate(siguiente.isConfirmed ? "/pacientes" : "/cotizaciones");
     } catch (err) {
       await Swal.fire("Cobro registrado con observación", err?.message || "No se pudo actualizar la cotización automáticamente.", "warning");
       navigate("/cotizaciones");
