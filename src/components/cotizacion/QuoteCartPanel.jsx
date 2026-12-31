@@ -1,5 +1,6 @@
 import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { useEffect, useMemo, useState } from "react";
+import { tipoPermiteCantidad } from "../../utils/cantidadCarrito";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuoteCart } from "../../context/QuoteCartContext";
 import { EVENTO_ABRIR_CARRITO } from "../../utils/carritoPaciente";
@@ -1064,21 +1065,35 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
               </button>
             </div>
             <div className="mt-2 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => updateQuantity(it.key, Number(it.quantity || 1) - 1)}
-                  className="w-6 h-6 rounded border border-gray-300 text-gray-700"
-                >
-                  -
-                </button>
-                <span className="text-sm w-6 text-center">{Number(it.quantity || 1)}</span>
-                <button
-                  onClick={() => updateQuantity(it.key, Number(it.quantity || 1) + 1)}
-                  className="w-6 h-6 rounded border border-gray-300 text-gray-700"
-                >
-                  +
-                </button>
-              </div>
+              {tipoPermiteCantidad(it.serviceType) ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => updateQuantity(it.key, Number(it.quantity || 1) - 1)}
+                    className="w-6 h-6 rounded border border-gray-300 text-gray-700"
+                  >
+                    -
+                  </button>
+                  <span className="text-sm w-6 text-center">{Number(it.quantity || 1)}</span>
+                  <button
+                    onClick={() => updateQuantity(it.key, Number(it.quantity || 1) + 1)}
+                    className="w-6 h-6 rounded border border-gray-300 text-gray-700"
+                  >
+                    +
+                  </button>
+                </div>
+              ) : Number(it.quantity || 1) > 1 ? (
+                // Cantidad vieja mayor a 1 en un servicio de cantidad fija: solo se puede corregir hacia 1.
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => updateQuantity(it.key, Number(it.quantity || 1) - 1)}
+                    className="w-6 h-6 rounded border border-gray-300 text-gray-700"
+                    title="Bajar la cantidad"
+                  >
+                    -
+                  </button>
+                  <span className="text-sm text-amber-700">×{Number(it.quantity || 1)}</span>
+                </div>
+              ) : <span />}
               <div className="text-sm font-semibold text-green-700">
                 S/ {(Number(it.unitPrice || 0) * Number(it.quantity || 0)).toFixed(2)}
               </div>

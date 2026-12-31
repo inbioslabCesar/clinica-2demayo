@@ -22,6 +22,7 @@ import { getLimaDate, getLimaTime, normalizeAgendaProgramacionModo, normalizeHou
 import { buildPackageComponents, normalizarPaquetesSecuenciales } from "../utils/paquetesCotizacion";
 import { paqueteConMedico } from "../utils/paqueteMedico";
 import { precioLineaCarritoFarmacia } from "../utils/farmaciaCarrito";
+import { tipoPermiteCantidad } from "../utils/cantidadCarrito";
 import { precioVentaUnidad, unidadesDe, unidadesPorCajaDe } from "../utils/farmaciaVenta";
 import { primeraHoraLibreDesde } from "../utils/horaRapida";
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
@@ -411,7 +412,13 @@ export default function MesaAtencionPage() {
 
     const fechaBase = String(fecha || getLimaDate()).slice(0, 10);
     const horaBase = horaElegidaOAhora();
-    const detallesIniciales = lista.map((fila) => {
+    // Los servicios de cantidad fija (ecografía, rayos X) no se repiten: si ya están en el carrito se omiten.
+    const yaEnCarrito = (f) => !tipoPermiteCantidad(f.tipo) && (itemsCarrito || []).some((it) => (
+      String(it?.serviceType || "").toLowerCase() === f.tipo && Number(it?.serviceId || 0) === Number(f.tarifa.id)
+    ));
+    const nuevas = lista.filter((f) => !yaEnCarrito(f));
+    if (nuevas.length === 0) { avisoCorto(Swal, "Ya está en el carrito", { icono: "info" }); return false; }
+    const detallesIniciales = nuevas.map((fila) => {
       const tarifa = fila.tarifa;
       const tipo = fila.tipo;
       const precio = precioDe(tipo, tarifa);

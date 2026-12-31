@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
+import { cantidadAlRepetir, cantidadPermitida } from "../utils/cantidadCarrito";
 import { CARRITO_VACIO, EVENTO_ABRIR_CARRITO, carritoDesdeGuardado, chocaConOtroPaciente, preguntarCarritoOtroPaciente } from "../utils/carritoPaciente";
 
 const STORAGE_KEY = "quote_cart_v1";
@@ -172,7 +173,8 @@ export function QuoteCartProvider({ children }) {
 
         if (map.has(normalized.key)) {
           const old = map.get(normalized.key);
-          old.quantity = Number(old.quantity || 0) + normalized.quantity;
+          // Servicios de cantidad fija (consulta, ecografía, laboratorio…): agregarlos de nuevo no sube la cantidad.
+          old.quantity = cantidadAlRepetir(old.serviceType, old.quantity, normalized.quantity);
           old.description = old.description || normalized.description;
           old.medicoId = old.medicoId || normalized.medicoId || null;
           old.medicoNombre = old.medicoNombre || normalized.medicoNombre || "";
@@ -237,7 +239,7 @@ export function QuoteCartProvider({ children }) {
     const qty = Math.max(1, Number(quantity || 1));
     setCart((prev) => ({
       ...prev,
-      items: prev.items.map((it) => (it.key === key ? { ...it, quantity: qty } : it)),
+      items: prev.items.map((it) => (it.key === key ? { ...it, quantity: cantidadPermitida(it.serviceType, it.quantity, qty) } : it)),
     }));
   }, []);
 
