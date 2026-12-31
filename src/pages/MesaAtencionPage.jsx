@@ -5,7 +5,7 @@ import AsistenteAtencion from "../components/asistente/AsistenteAtencion";
 import AtajosHora from "../components/comunes/AtajosHora";
 import SelectorMedicoTarifaGeneral from "../components/cotizacion/SelectorMedicoTarifaGeneral";
 import useMedicoPorTarifaGeneral from "../hooks/useMedicoPorTarifaGeneral";
-import { BASE_URL, fetchConfigSingleton, getCachedOrdenLlegada } from "../config/config";
+import { BASE_URL, fetchConfigSingleton, getCachedAgendaProgramacionModo, getCachedOrdenLlegada } from "../config/config";
 import { useQuoteCart } from "../context/QuoteCartContext";
 import { authFetch } from "../utils/apiClient";
 import { avisoCorto } from "../utils/avisos";
@@ -18,7 +18,9 @@ import {
   validarAgendaAntesDeCotizar,
 } from "../utils/agendaGuardCotizacion";
 import { EVENTO_ABRIR_CARRITO, chocaConOtroPaciente, preguntarCarritoOtroPaciente } from "../utils/carritoPaciente";
-import { getLimaDate, getLimaTime, normalizeHourHm } from "../utils/dateTime";
+import { getLimaDate, getLimaTime, normalizeAgendaProgramacionModo, normalizeHourHm } from "../utils/dateTime";
+import { buildPackageComponents, normalizarPaquetesSecuenciales } from "../utils/paquetesCotizacion";
+import { paqueteConMedico } from "../utils/paqueteMedico";
 import { primeraHoraLibreDesde } from "../utils/horaRapida";
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import { construirTarifasConsulta } from "../utils/tarifasConsulta";
@@ -593,6 +595,115 @@ export default function MesaAtencionPage() {
     return Boolean(ok);
   };
 
+  // Paquetes y perfiles (el servidor limita a 100: se busca por texto).
+  const cargarPaquetes = async (texto) => {
+    const params = new URLSearchParams({ accion: "activos", include_items: "1", limit: "100" });
+    if (String(texto || "").trim()) params.set("q", String(texto).trim());
+    const r = await authFetch(`${BASE_URL}api_paquetes_perfiles.php?${params.toString()}`, { credentials: "include", cache: "no-store" });
+    const d = await r.json();
+    if (!d?.success) throw new Error(d?.error || "No se pudo cargar paquetes y perfiles");
+    return Array.isArray(d.rows) ? d.rows : [];
+  };
+
+  // Mismas reglas que el cotizador de paquetes: médico del paquete, componentes en bloque (mismo día y hora), cruces y agenda.
+  const agregarPaquete = async (rowBase, medicoId = 0) => {
+    const row = paqueteConMedico(rowBase, medicoId);
+    if (row.requiere_medico_paquete && !(row.medico_paquete_id > 0)) {
+      avisoCorto(Swal, "Falta elegir el médico del paquete", { icono: "warning" });
+      return false;
+    }
+    const carritoPaciente = await resolverCarritoPaciente();
+    if (!carritoPaciente.ok) return false;
+    const itemsCarrito = carritoPaciente.items;
+    const yaEsta = (itemsCarrito || []).some((it) => (
+      Number(it?.serviceId || 0) === Number(row.id) && ["paquete", "perfil"].includes(String(it?.serviceType || "").toLowerCase())
+    ));
+    if (yaEsta) { avisoCorto(Swal, "Ese paquete ya está en el carrito", { icono: "info" }); return false; }
+
+    const fechaBase = String(fecha || getLimaDate()).slice(0, 10);
+    const horaBase = horaElegidaOAhora();
+    const tipoItem = String(row.tipo || "paquete").toLowerCase() === "perfil" ? "perfil" : "paquete";
+    const itemBase = {
+      serviceType: tipoItem,
+      serviceId: Number(row.id),
+      description: String(row.nombre || "Paquete/Perfil"),
+      quantity: 1,
+      unitPrice: Number(row.precio_global_venta || 0),
+      source: "paquete",
+      packageId: Number(row.id),
+      packageCode: String(row.codigo || ""),
+      packageType: String(row.tipo || "paquete"),
+      componentes: buildPackageComponents(row, 0),
+      cotizacionId: null,
+      fechaProgramada: fechaBase,
+      horaProgramada: horaBase,
+    };
+    const detailItems = normalizarPaquetesSecuenciales([itemBase], itemsCarrito, fechaBase, horaBase);
+    const detallesPaquete = detailItems.map((it) => ({
+      servicio_tipo: it.serviceType,
+      servicio_id: it.serviceId,
+      descripcion: it.description,
+      cantidad: Number(it.quantity || 1),
+      precio_unitario: Number(it.unitPrice || 0),
+      subtotal: Number(it.unitPrice || 0),
+      paquete_id: it.packageId,
+      paquete_codigo: it.packageCode,
+      paquete_tipo: it.packageType,
+      componentes: Array.isArray(it.componentes) ? it.componentes : [],
+      fecha_programada: String(it.fechaProgramada || ""),
+      hora_programada: String(it.horaProgramada || ""),
+    }));
+
+    const cruce = detectarCruceConCarrito({ cartItems: itemsCarrito, nuevosDetalles: detallesPaquete });
+    if (cruce) {
+      await Swal.fire("Cruce en carrito", `Ya hay un servicio en el carrito para el mismo médico y horario (${cruce.nuevo.fecha} ${cruce.nuevo.hora}). Cambia la hora y vuelve a agregar.`, "warning");
+      return false;
+    }
+
+    if (normalizeAgendaProgramacionModo(getCachedAgendaProgramacionModo()) !== "free" && !getCachedOrdenLlegada()) {
+      const check = await validarAgendaAntesDeCotizar({
+        authFetch,
+        baseUrl: BASE_URL,
+        Swal,
+        entries: aplicarExclusionConsultaDelCarrito(buildAgendaGuardEntriesFromDetalles(detallesPaquete), itemsCarrito),
+        onApplySuggestion: (entry, nuevaHora, nuevaFecha) => {
+          const horaNueva = String(nuevaHora || "").slice(0, 5);
+          const fechaNueva = String(nuevaFecha || entry?.fecha || "").slice(0, 10);
+          detallesPaquete.forEach((detalle) => {
+            if (String(detalle?.fecha_programada || "").slice(0, 10) === entry.fecha && String(detalle?.hora_programada || "").slice(0, 5) === entry.hora) {
+              detalle.fecha_programada = fechaNueva || detalle.fecha_programada;
+              detalle.hora_programada = horaNueva;
+            }
+            (Array.isArray(detalle?.componentes) ? detalle.componentes : []).forEach((comp) => {
+              const fechaComp = String(comp?.fecha_programada || detalle?.fecha_programada || "").slice(0, 10);
+              const horaComp = String(comp?.hora_programada || detalle?.hora_programada || "").slice(0, 5);
+              if (Number(comp?.medico_id || 0) === Number(entry.medicoId) && fechaComp === entry.fecha && horaComp === entry.hora) {
+                comp.fecha_programada = fechaNueva || fechaComp;
+                comp.hora_programada = horaNueva;
+              }
+            });
+          });
+        },
+      });
+      if (!check?.ok) return false;
+    }
+
+    const ajustados = normalizarPaquetesSecuenciales(
+      detailItems.map((it, i) => ({
+        ...it,
+        fechaProgramada: String(detallesPaquete[i]?.fecha_programada || it.fechaProgramada || ""),
+        horaProgramada: String(detallesPaquete[i]?.hora_programada || it.horaProgramada || ""),
+        componentes: Array.isArray(detallesPaquete[i]?.componentes) ? detallesPaquete[i].componentes : it.componentes,
+      })),
+      itemsCarrito,
+      fechaBase,
+      horaBase
+    );
+    const ok = await addItems({ patientId: pacienteId, patientName: nombrePaciente, patientDni: paciente?.dni || pacienteTemporal?.dni || "", items: ajustados });
+    if (ok) avisoCorto(Swal, `${tipoItem === "perfil" ? "Perfil" : "Paquete"} agregado`);
+    return Boolean(ok);
+  };
+
   const agregar = async (fila) => {
     if (bloqueoRef.current) return;
     bloqueoRef.current = true;
@@ -825,6 +936,9 @@ export default function MesaAtencionPage() {
           precioExamen={(ex) => (String(coberturas[`laboratorio:${Number(ex.id)}`]?.origen_cobro || "") === "contrato" ? 0 : Number(ex.precio_publico || 0))}
           examenCubierto={(ex) => String(coberturas[`laboratorio:${Number(ex.id)}`]?.origen_cobro || "") === "contrato"}
           onAgregarLaboratorio={(lista) => agregarDesdeAsistente(() => agregarLaboratorio(lista))}
+          medicosLista={medicos}
+          cargarPaquetes={cargarPaquetes}
+          onAgregarPaquete={(row, medicoId) => agregarDesdeAsistente(() => agregarPaquete(row, medicoId))}
           onAbrirServicioClasico={(ruta) => { setAsistenteAbierto(false); abrirServicioClasico(ruta); }}
           onVerCarrito={() => { setAsistenteAbierto(false); window.dispatchEvent(new CustomEvent(EVENTO_ABRIR_CARRITO)); }}
           onCerrar={() => setAsistenteAbierto(false)}

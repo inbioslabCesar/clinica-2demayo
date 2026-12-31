@@ -5,6 +5,8 @@ import { authFetch } from "../../utils/apiClient";
 import { decidirTipoConsulta, horasVigentes, opcionesDia, ordenarMedicos, pasosConsulta, sumarDias, validarDerivacion } from "../../utils/asistenteAtencion";
 import { getLimaDate, getLimaTime, normalizeHourHm } from "../../utils/dateTime";
 import { primeraHoraLibreDesde } from "../../utils/horaRapida";
+import { getPackageServiceBadges } from "../../utils/paquetesCotizacion";
+import { paqueteUsaMedicoPaquete } from "../../utils/paqueteMedico";
 
 // Asistente de atención: el sistema pregunta una sola cosa a la vez, con botones grandes.
 // No registra nada por su cuenta: cada "Agregar" usa las mismas funciones y validaciones de la Mesa (agenda, cruces, carrito).
@@ -19,10 +21,10 @@ const SERVICIOS = [
   { id: "rayosx", etiqueta: "Rayos X", icono: "🩻" },
   { id: "procedimiento", etiqueta: "Procedimiento", icono: "🛠️" },
   { id: "laboratorio", etiqueta: "Laboratorio", icono: "🧪" },
+  { id: "paquetes", etiqueta: "Paquetes / Perfiles", icono: "📦" },
 ];
 const OTROS = [
   { id: "farmacia", etiqueta: "Farmacia", icono: "💊", ruta: "cotizar-farmacia" },
-  { id: "paquetes", etiqueta: "Paquetes / Perfiles", icono: "📦", ruta: "cotizar-paquetes-perfiles" },
   { id: "operacion", etiqueta: "Operaciones", icono: "🩼", ruta: "cotizar-operacion" },
 ];
 const HORAS_SIN_TURNO = ["08:00", "09:00", "10:00", "12:00", "15:00", "17:00"];
@@ -72,6 +74,9 @@ export default function AsistenteAtencion({
   precioExamen = () => 0,
   examenCubierto = () => false,
   onAgregarLaboratorio,
+  medicosLista = [],
+  cargarPaquetes,
+  onAgregarPaquete,
   onAbrirServicioClasico,
   onVerCarrito,
   onCerrar,
@@ -100,6 +105,11 @@ export default function AsistenteAtencion({
   const [seleccionLab, setSeleccionLab] = useState({}); // { [examenId]: { derivado, laboratorio, tipo, valor } }
   const [busquedaLab, setBusquedaLab] = useState("");
   const [categoriaLab, setCategoriaLab] = useState("");
+  const [paquetes, setPaquetes] = useState([]);
+  const [cargandoPaq, setCargandoPaq] = useState(false);
+  const [errorPaq, setErrorPaq] = useState("");
+  const [busquedaPaq, setBusquedaPaq] = useState("");
+  const [paqueteElegido, setPaqueteElegido] = useState(null);
   const opcionesRef = useRef([]);
   const buscadorLabRef = useRef(null);
   const horariosCacheRef = useRef(new Map());
@@ -227,7 +237,8 @@ export default function AsistenteAtencion({
 
   const atras = () => {
     if (paso === "que" || paso === "mas") { cerrar(); return; }
-    if (paso === "laboratorio") { irA("mas"); return; }
+    if (paso === "laboratorio" || paso === "paquete") { irA("mas"); return; }
+    if (paso === "medicoPaquete") { setPaso("paquete"); return; }
     if (paso === "medico" || paso === "servicio") { irA(paso === "servicio" ? "mas" : "que"); return; }
     if (paso === "tipo") { irA("medico"); return; }
     if (paso === "cuando") { irA(medicoActual && medicoActual.filas.length > 1 ? "tipo" : "medico"); return; }
@@ -249,6 +260,20 @@ export default function AsistenteAtencion({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  // Paquetes y perfiles: se buscan en el servidor mientras se escribe.
+  useEffect(() => {
+    if (paso !== "paquete" || typeof cargarPaquetes !== "function") return undefined;
+    let cancelado = false;
+    setCargandoPaq(true);
+    const id = window.setTimeout(() => {
+      cargarPaquetes(busquedaPaq)
+        .then((rows) => { if (!cancelado) { setPaquetes(rows); setErrorPaq(""); } })
+        .catch((e) => { if (!cancelado) { setPaquetes([]); setErrorPaq(e?.message || "No se pudo cargar"); } })
+        .finally(() => { if (!cancelado) setCargandoPaq(false); });
+    }, 250);
+    return () => { cancelado = true; window.clearTimeout(id); };
+  }, [paso, busquedaPaq, cargarPaquetes]);
 
   // ---- Acciones -----------------------------------------------------------------------------------------------------------
   const elegirMedico = (m) => {
@@ -317,8 +342,27 @@ export default function AsistenteAtencion({
     } finally { setOcupado(false); }
   };
 
+  const elegirPaquete = async (row) => {
+    if (ocupado) return;
+    if (paqueteUsaMedicoPaquete(row)) { setPaqueteElegido(row); setPaso("medicoPaquete"); return; }
+    await agregarPaqueteConMedico(row, 0);
+  };
+  const agregarPaqueteConMedico = async (row, medicoId) => {
+    setOcupado(true);
+    try {
+      const ok = await onAgregarPaquete(row, medicoId);
+      if (ok) {
+        setMensaje(`${row.nombre} agregado`);
+        setPaqueteElegido(null);
+        setBusquedaPaq("");
+        setPaso("mas");
+      }
+    } finally { setOcupado(false); }
+  };
+
   const abrirServicio = (s) => {
     if (s.id === "laboratorio") { setPaso("laboratorio"); return; }
+    if (s.id === "paquetes") { setPaso("paquete"); return; }
     setTipoServicio(s.id);
     setBusquedaServicio("");
     setPaso("servicio");
@@ -753,6 +797,54 @@ export default function AsistenteAtencion({
           onClick={agregarExamenes}
           deshabilitada={idsSel.length === 0 || ocupado}
         />
+      </div>
+    );
+  }
+
+  if (paso === "paquete") {
+    titulo = "📦 Paquetes y perfiles";
+    subtitulo = "Toca el paquete o perfil para agregarlo.";
+    paquetes.slice(0, 9).forEach((row) => acciones.push(() => elegirPaquete(row)));
+    contenido = (
+      <div className="space-y-3">
+        <input type="search" value={busquedaPaq} onChange={(e) => setBusquedaPaq(e.target.value)} placeholder="Buscar paquete o perfil…" className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base" autoFocus />
+        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "44vh" }}>
+          {cargandoPaq && paquetes.length === 0 && [0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-2xl bg-slate-100" />)}
+          {errorPaq && <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{errorPaq}</div>}
+          {!cargandoPaq && !errorPaq && paquetes.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay paquetes ni perfiles que coincidan.</div>}
+          {paquetes.map((row, i) => (
+            <Opcion
+              key={row.id}
+              numero={i < 9 ? String(i + 1) : ""}
+              titulo={row.nombre}
+              detalle={`${String(row.tipo || "paquete").toLowerCase() === "perfil" ? "Perfil" : "Paquete"} · ${getPackageServiceBadges(row).join(", ") || "Sin componentes"}${paqueteUsaMedicoPaquete(row) ? " · pide médico" : ""}`}
+              derecha={soles(row.precio_global_venta)}
+              onClick={() => elegirPaquete(row)}
+              deshabilitada={ocupado}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (paso === "medicoPaquete" && paqueteElegido) {
+    titulo = "¿Qué médico atiende este paquete?";
+    subtitulo = paqueteElegido.nombre;
+    const lista = (medicosLista || []).filter((m) => String(m.tipo_profesional || "medico").toLowerCase() !== "otro");
+    lista.slice(0, 9).forEach((m) => acciones.push(() => agregarPaqueteConMedico(paqueteElegido, Number(m.id))));
+    contenido = (
+      <div className="grid gap-2 sm:grid-cols-2">
+        {lista.map((m, i) => (
+          <Opcion
+            key={m.id}
+            numero={i < 9 ? String(i + 1) : ""}
+            titulo={`${m.nombres || m.nombre || ""} ${m.apellidos || m.apellido || ""}`.trim()}
+            detalle={m.especialidad || ""}
+            onClick={() => agregarPaqueteConMedico(paqueteElegido, Number(m.id))}
+            deshabilitada={ocupado}
+          />
+        ))}
       </div>
     );
   }
