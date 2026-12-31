@@ -1650,7 +1650,7 @@ function App() {
                         rolesPermitidos={["administrador", "recepcionista"]}
                         permisosRequeridos={["ver_cotizaciones"]}
                       >
-                        <CobrarCotizacionPage />
+                        <CobrarCotizacionPage usuario={usuario} />
                       </ProtectedRoute>
                     }
                   />

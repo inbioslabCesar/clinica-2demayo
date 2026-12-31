@@ -1,6 +1,7 @@
 import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { useEffect, useMemo, useState } from "react";
 import { tipoPermiteCantidad } from "../../utils/cantidadCarrito";
+import AtajosHora from "../comunes/AtajosHora";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuoteCart } from "../../context/QuoteCartContext";
 import { EVENTO_ABRIR_CARRITO } from "../../utils/carritoPaciente";
@@ -117,7 +118,8 @@ const XL_BREAKPOINT = 1280;
 export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { cart, total, count, removeItem, updateQuantity, clearCart, setPatient } = useQuoteCart();
+  const { cart, total, count, removeItem, updateQuantity, updateItemsSchedule, clearCart, setPatient } = useQuoteCart();
+  const [editandoHora, setEditandoHora] = useState(null); // { key, fecha, hora }
   const [desktopOpen, setDesktopOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isDesktopViewport, setIsDesktopViewport] = useState(
@@ -1042,7 +1044,41 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
                   const slot = getProgramacionItem(it);
                   const label = formatProgramacionItem(slot.fecha, slot.hora);
                   if (!label) return null;
-                  return <div className="text-[11px] text-indigo-700 mt-0.5">{label}</div>;
+                  const editable = esServicioProgramableParaAgenda(it.serviceType);
+                  const abierto = editandoHora?.key === it.key;
+                  return (
+                    <div className="mt-0.5">
+                      <div className="text-[11px] text-indigo-700">
+                        {label}
+                        {editable && !abierto && (
+                          <button type="button" onClick={() => setEditandoHora({ key: it.key, fecha: slot.fecha, hora: slot.hora })} className="ml-2 font-semibold text-indigo-600 underline hover:text-indigo-800">Cambiar hora</button>
+                        )}
+                      </div>
+                      {abierto && (
+                        <div className="mt-1 space-y-1.5 rounded-md border border-indigo-200 bg-indigo-50 p-2">
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <input type="date" value={editandoHora.fecha} onChange={(e) => setEditandoHora((p) => ({ ...p, fecha: e.target.value }))} className="rounded border border-indigo-200 px-1.5 py-1 text-xs" />
+                            <input type="time" value={editandoHora.hora} onChange={(e) => setEditandoHora((p) => ({ ...p, hora: e.target.value }))} className="rounded border border-indigo-200 px-1.5 py-1 text-xs" />
+                          </div>
+                          <AtajosHora fecha={editandoHora.fecha} hora={editandoHora.hora} onElegir={(h) => setEditandoHora((p) => ({ ...p, hora: h }))} />
+                          <div className="flex flex-wrap gap-1.5">
+                            <button type="button" onClick={() => { updateItemsSchedule([it.key], editandoHora.fecha, editandoHora.hora); setEditandoHora(null); }} className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700">Solo este</button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const claves = cart.items.filter((x) => esServicioProgramableParaAgenda(x.serviceType) && getProgramacionItem(x).hora).map((x) => x.key);
+                                updateItemsSchedule(claves, editandoHora.fecha, editandoHora.hora);
+                                setEditandoHora(null);
+                              }}
+                              className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                            >A todos los servicios</button>
+                            <button type="button" onClick={() => setEditandoHora(null)} className="rounded px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-white">Cancelar</button>
+                          </div>
+                          <div className="text-[10px] text-slate-500">La agenda del médico se valida al registrar.</div>
+                        </div>
+                      )}
+                    </div>
+                  );
                 })()}
                 {(() => {
                   const key = buildProgramacionSlotKey(it);

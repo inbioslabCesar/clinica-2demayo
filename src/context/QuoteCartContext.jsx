@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import { cantidadAlRepetir, cantidadPermitida } from "../utils/cantidadCarrito";
+import { aplicarHorarioAItem } from "../utils/horarioCarrito";
 import { CARRITO_VACIO, EVENTO_ABRIR_CARRITO, carritoDesdeGuardado, chocaConOtroPaciente, preguntarCarritoOtroPaciente } from "../utils/carritoPaciente";
 
 const STORAGE_KEY = "quote_cart_v1";
@@ -243,6 +244,15 @@ export function QuoteCartProvider({ children }) {
     }));
   }, []);
 
+  // Cambia fecha y hora de uno o varios servicios del carrito (por su clave).
+  const updateItemsSchedule = useCallback((keys, fecha, hora) => {
+    const claves = new Set(Array.isArray(keys) ? keys : [keys]);
+    setCart((prev) => ({
+      ...prev,
+      items: prev.items.map((it) => (claves.has(it.key) ? aplicarHorarioAItem(it, fecha, hora) : it)),
+    }));
+  }, [setCart]);
+
   const total = useMemo(() => {
     return cart.items.reduce((acc, it) => acc + Number(it.unitPrice || 0) * Number(it.quantity || 0), 0);
   }, [cart.items]);
@@ -259,7 +269,8 @@ export function QuoteCartProvider({ children }) {
     replaceCart,
     removeItem,
     updateQuantity,
-  }), [cart, total, count, clearCart, setPatient, addItems, replaceCart, removeItem, updateQuantity]);
+    updateItemsSchedule,
+  }), [cart, total, count, clearCart, setPatient, addItems, replaceCart, removeItem, updateQuantity, updateItemsSchedule]);
 
   return <QuoteCartContext.Provider value={value}>{children}</QuoteCartContext.Provider>;
 }

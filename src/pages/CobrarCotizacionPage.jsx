@@ -1,4 +1,5 @@
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
+import { puedeAnularEliminar } from "../config/recepcionPermisos";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -185,7 +186,7 @@ function esDetallePaquete(detalle) {
     || paqueteNombre !== "";
 }
 
-export default function CobrarCotizacionPage() {
+export default function CobrarCotizacionPage({ usuario = null }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { cotizacionId } = useParams();
@@ -954,6 +955,63 @@ export default function CobrarCotizacionPage() {
     redirigirConAviso();
   }, [loading, cotizacion?.id, esEstadoBloqueado, estado, esCotizacionInformativa, navigate, cotizacionIds]);
 
+  // Al cancelar el cobro la atención ya está registrada (queda pendiente, y la de farmacia reserva stock).
+  // Si no tiene pagos y el usuario puede anular, se pregunta si quiere anularla; el servidor vuelve a validar el permiso.
+  const cancelarCobro = async () => {
+    const sinPagos = Number(cotizacion?.total_pagado || 0) <= 0;
+    const unaSola = cotizacionIds.length <= 1;
+    const puedeOfrecer = sinPagos && unaSola && !usaLecturaComercialCambioPaquete && puedeAnularEliminar(usuario) && Number(cotizacion?.id) > 0;
+    if (!puedeOfrecer) {
+      navigate("/cotizaciones");
+      return;
+    }
+    const decision = await Swal.fire({
+      icon: "question",
+      title: "¿Qué hacemos con esta atención?",
+      html: `La atención <b>#${Number(cotizacion.id)}</b> ya está registrada y sin pagos.<br/>Si la dejas pendiente, queda en Atenciones (y reserva el stock de farmacia).`,
+      showDenyButton: true,
+      showCancelButton: true,
+      confirmButtonText: "Dejar pendiente",
+      denyButtonText: "Anular atención",
+      cancelButtonText: "Seguir cobrando",
+      focusConfirm: true,
+      allowOutsideClick: false,
+    });
+    if (decision.isDismissed) return; // sigue en el cobro
+    if (decision.isConfirmed) {
+      navigate("/cotizaciones");
+      return;
+    }
+    const { value: motivo } = await Swal.fire({
+      title: `Anular atención #${Number(cotizacion.id)}`,
+      input: "text",
+      inputLabel: "Motivo de anulación",
+      inputValue: "Cobro cancelado por recepción",
+      showCancelButton: true,
+      confirmButtonText: "Anular",
+      cancelButtonText: "Volver",
+      inputValidator: (value) => {
+        if (!value || !value.trim()) return "Motivo obligatorio";
+        if (value.trim().length < 4) return "Mínimo 4 caracteres";
+        return undefined;
+      },
+    });
+    if (!motivo) return;
+    try {
+      const res = await authFetch("api_cotizaciones.php", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accion: "anular", cotizacion_id: Number(cotizacion.id), motivo: motivo.trim() }),
+      });
+      const data = await res.json();
+      if (!data?.success) throw new Error(data?.error || "No se pudo anular");
+      await Swal.fire({ icon: "success", title: "Atención anulada", timer: 1500, showConfirmButton: false });
+      navigate("/cotizaciones");
+    } catch (err) {
+      await Swal.fire("No se pudo anular", err?.message || "Intenta desde Atenciones.", "error");
+    }
+  };
+
   if (loading) return <Spinner />;
 
   if (error) {
@@ -1304,7 +1362,7 @@ export default function CobrarCotizacionPage() {
         onSetCobrarMitad={() => setMontoAbonoInput((Math.max(0, Number(saldoPendiente || 0)) / 2).toFixed(2))}
         onCobroCompleto={manejarCobroCompleto}
         labelCancelar={usaLecturaComercialCambioPaquete ? "Cancelar (queda pendiente solo la diferencia)" : "Cancelar"}
-        onCancelar={() => navigate("/cotizaciones")}
+        onCancelar={cancelarCobro}
       />
     </div>
   );
