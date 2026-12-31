@@ -122,6 +122,7 @@ export default function AsistenteAtencion({
   const [rapido, setRapido] = useState(null); // camino de un clic
   const [ocupado, setOcupado] = useState(false);
   const [fechaManual, setFechaManual] = useState(false);
+  const [horaBorrador, setHoraBorrador] = useState(""); // hora escrita a mano: se usa al confirmar, no al primer dígito de los minutos
   const [seleccionLab, setSeleccionLab] = useState({}); // { [examenId]: { derivado, laboratorio, tipo, valor } }
   const [busquedaLab, setBusquedaLab] = useState("");
   const [categoriaLab, setCategoriaLab] = useState("");
@@ -241,6 +242,7 @@ export default function AsistenteAtencion({
     if (["que", "medico"].includes(desde)) { setMedicoId(0); setFila(null); }
     if (["que", "medico", "tipo"].includes(desde)) { setFecha(""); setFechaManual(false); }
     setHora("");
+    setHoraBorrador("");
     setTipoConsulta("");
     setMensaje("");
   };
@@ -720,9 +722,26 @@ export default function AsistenteAtencion({
               <button key={h} type="button" onClick={() => elegirSinTurno(h)} className="rounded-2xl border border-slate-300 bg-white py-3.5 text-lg font-semibold text-slate-800 hover:border-slate-400 hover:bg-slate-50">{h}</button>
             ))}
           </div>
-          <label className="flex items-center gap-2 text-sm text-slate-600">Otra hora:
-            <input type="time" onChange={(e) => e.target.value && elegirSinTurno(e.target.value)} className="rounded-lg border border-slate-300 px-2.5 py-1.5" />
-          </label>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+            <label className="flex items-center gap-2">Otra hora:
+              <input
+                type="time"
+                value={horaBorrador}
+                onChange={(e) => setHoraBorrador(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && /^\d{2}:\d{2}$/.test(horaBorrador)) { e.preventDefault(); elegirSinTurno(horaBorrador); } }}
+                className="rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => elegirSinTurno(horaBorrador)}
+              disabled={!/^\d{2}:\d{2}$/.test(horaBorrador)}
+              className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+              style={{ backgroundColor: "var(--color-primary)" }}
+            >
+              Usar esta hora
+            </button>
+          </div>
         </div>
       );
     } else {
