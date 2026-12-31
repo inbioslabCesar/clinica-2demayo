@@ -6,6 +6,8 @@ import { decidirTipoConsulta, horasVigentes, opcionesDia, ordenarMedicos, pasosC
 import { getLimaDate, getLimaTime, normalizeHourHm } from "../../utils/dateTime";
 import { primeraHoraLibreDesde } from "../../utils/horaRapida";
 import { getPackageServiceBadges } from "../../utils/paquetesCotizacion";
+import { precioLineaCarritoFarmacia } from "../../utils/farmaciaCarrito";
+import { cantidadMaxima, precioVentaUnidad, presentacionInicial, stockDe, unidadesPorCajaDe } from "../../utils/farmaciaVenta";
 import { paqueteUsaMedicoPaquete } from "../../utils/paqueteMedico";
 
 // Asistente de atención: el sistema pregunta una sola cosa a la vez, con botones grandes.
@@ -22,9 +24,9 @@ const SERVICIOS = [
   { id: "procedimiento", etiqueta: "Procedimiento", icono: "🛠️" },
   { id: "laboratorio", etiqueta: "Laboratorio", icono: "🧪" },
   { id: "paquetes", etiqueta: "Paquetes / Perfiles", icono: "📦" },
+  { id: "farmacia", etiqueta: "Farmacia", icono: "💊" },
 ];
 const OTROS = [
-  { id: "farmacia", etiqueta: "Farmacia", icono: "💊", ruta: "cotizar-farmacia" },
   { id: "operacion", etiqueta: "Operaciones", icono: "🩼", ruta: "cotizar-operacion" },
 ];
 const HORAS_SIN_TURNO = ["08:00", "09:00", "10:00", "12:00", "15:00", "17:00"];
@@ -77,6 +79,8 @@ export default function AsistenteAtencion({
   medicosLista = [],
   cargarPaquetes,
   onAgregarPaquete,
+  buscarMedicamentos,
+  onAgregarFarmacia,
   onAbrirServicioClasico,
   onVerCarrito,
   onCerrar,
@@ -111,9 +115,15 @@ export default function AsistenteAtencion({
   const [errorPaq, setErrorPaq] = useState("");
   const [busquedaPaq, setBusquedaPaq] = useState("");
   const [paqueteElegido, setPaqueteElegido] = useState(null);
+  const [medsFarm, setMedsFarm] = useState([]);
+  const [cargandoFarm, setCargandoFarm] = useState(false);
+  const [errorFarm, setErrorFarm] = useState("");
+  const [busquedaFarm, setBusquedaFarm] = useState("");
+  const [seleccionFarm, setSeleccionFarm] = useState({}); // { [id]: { med, presentacion, cantidad } }
   const opcionesRef = useRef([]);
   const buscadorLabRef = useRef(null);
   const buscadorServRef = useRef(null);
+  const buscadorFarmRef = useRef(null);
   const horariosCacheRef = useRef(new Map());
 
   // Ranking de médicos (ayuda: si falla, se ordena por nombre).
@@ -239,7 +249,7 @@ export default function AsistenteAtencion({
 
   const atras = () => {
     if (paso === "que" || paso === "mas") { cerrar(); return; }
-    if (paso === "laboratorio" || paso === "paquete") { irA("mas"); return; }
+    if (paso === "laboratorio" || paso === "paquete" || paso === "farmacia") { irA("mas"); return; }
     if (paso === "medicoPaquete") { setPaso("paquete"); return; }
     if (paso === "medico" || paso === "servicio") { irA(paso === "servicio" ? "mas" : "que"); return; }
     if (paso === "tipo") { irA("medico"); return; }
@@ -276,6 +286,20 @@ export default function AsistenteAtencion({
     }, 250);
     return () => { cancelado = true; window.clearTimeout(id); };
   }, [paso, busquedaPaq, cargarPaquetes]);
+
+  // Medicamentos: se buscan en el servidor mientras se escribe.
+  useEffect(() => {
+    if (paso !== "farmacia" || typeof buscarMedicamentos !== "function") return undefined;
+    let cancelado = false;
+    setCargandoFarm(true);
+    const id = window.setTimeout(() => {
+      buscarMedicamentos(busquedaFarm)
+        .then((lista) => { if (!cancelado) { setMedsFarm(lista); setErrorFarm(""); } })
+        .catch(() => { if (!cancelado) { setMedsFarm([]); setErrorFarm("No se pudo cargar los medicamentos."); } })
+        .finally(() => { if (!cancelado) setCargandoFarm(false); });
+    }, 250);
+    return () => { cancelado = true; window.clearTimeout(id); };
+  }, [paso, busquedaFarm, buscarMedicamentos]);
 
   // ---- Acciones -----------------------------------------------------------------------------------------------------------
   const elegirMedico = (m) => {
@@ -375,9 +399,52 @@ export default function AsistenteAtencion({
     } finally { setOcupado(false); }
   };
 
+  // Farmacia: se eligen varios medicamentos, cada uno por unidad o por caja, con tope de stock.
+  const elegirMedicamentoYSeguir = (med) => {
+    const presentacion = presentacionInicial(med);
+    if (!presentacion) return; // sin stock
+    setSeleccionFarm((prev) => (prev[med.id] ? prev : { ...prev, [med.id]: { med, presentacion, cantidad: 1 } }));
+    setBusquedaFarm("");
+    window.setTimeout(() => buscadorFarmRef.current?.focus(), 0);
+  };
+  const quitarMedicamento = (id) => setSeleccionFarm((prev) => {
+    const sig = { ...prev };
+    delete sig[id];
+    return sig;
+  });
+  const cambiarPresentacionFarm = (id, presentacion) => setSeleccionFarm((prev) => {
+    const actual = prev[id];
+    if (!actual) return prev;
+    const max = cantidadMaxima(actual.med, presentacion);
+    if (max <= 0) return prev;
+    return { ...prev, [id]: { ...actual, presentacion, cantidad: Math.max(1, Math.min(actual.cantidad, max)) } };
+  });
+  const cambiarCantidadFarm = (id, cantidad) => setSeleccionFarm((prev) => {
+    const actual = prev[id];
+    if (!actual) return prev;
+    const max = cantidadMaxima(actual.med, actual.presentacion);
+    const n = Math.max(1, Math.min(Math.floor(Number(cantidad) || 1), max));
+    return { ...prev, [id]: { ...actual, cantidad: n } };
+  });
+  const agregarMedicamentos = async () => {
+    const lista = Object.values(seleccionFarm);
+    if (lista.length === 0 || ocupado) return;
+    setOcupado(true);
+    try {
+      const ok = await onAgregarFarmacia(lista);
+      if (ok) {
+        setMensaje(`${lista.length} medicamento(s) agregado(s)`);
+        setSeleccionFarm({});
+        setBusquedaFarm("");
+        setPaso("mas");
+      }
+    } finally { setOcupado(false); }
+  };
+
   const abrirServicio = (s) => {
     if (s.id === "laboratorio") { setPaso("laboratorio"); return; }
     if (s.id === "paquetes") { setPaso("paquete"); return; }
+    if (s.id === "farmacia") { setPaso("farmacia"); return; }
     setTipoServicio(s.id);
     setBusquedaServicio("");
     setSeleccionServ({});
@@ -888,6 +955,89 @@ export default function AsistenteAtencion({
             deshabilitada={ocupado}
           />
         ))}
+      </div>
+    );
+  }
+
+  if (paso === "farmacia") {
+    titulo = "💊 Farmacia";
+    subtitulo = "Escribe y pulsa Enter para elegir el primero; elige unidad o caja y la cantidad.";
+    const lista = medsFarm;
+    lista.slice(0, 9).forEach((m) => acciones.push(() => elegirMedicamentoYSeguir(m)));
+    const elegidos = Object.values(seleccionFarm);
+    const totalSel = elegidos.reduce((acc, { med, presentacion, cantidad }) => acc + precioLineaCarritoFarmacia({ precioUnidad: precioVentaUnidad(med), presentacion, unidadesPorCaja: unidadesPorCajaDe(med) }) * cantidad, 0);
+    contenido = (
+      <div className="space-y-3">
+        <input
+          ref={buscadorFarmRef}
+          type="search"
+          value={busquedaFarm}
+          onChange={(e) => setBusquedaFarm(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && busquedaFarm.trim().length > 0) {
+              const primero = lista.find((m) => presentacionInicial(m));
+              if (primero) { e.preventDefault(); elegirMedicamentoYSeguir(primero); }
+            }
+          }}
+          placeholder="Buscar medicamento…"
+          className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
+          autoFocus
+        />
+        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "40vh" }}>
+          {cargandoFarm && lista.length === 0 && [0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-2xl bg-slate-100" />)}
+          {errorFarm && <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{errorFarm}</div>}
+          {!cargandoFarm && !errorFarm && lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay medicamentos que coincidan.</div>}
+          {lista.map((m, i) => {
+            const sel = seleccionFarm[m.id];
+            const { unidades, cajas } = stockDe(m);
+            const sinStock = !presentacionInicial(m);
+            const pu = precioVentaUnidad(m);
+            const pc = precioLineaCarritoFarmacia({ precioUnidad: pu, presentacion: "caja", unidadesPorCaja: unidadesPorCajaDe(m) });
+            return (
+              <div key={m.id} className={`rounded-2xl border ${sel ? "border-emerald-500 bg-emerald-50" : "border-slate-300 bg-white"} ${sinStock ? "opacity-60" : ""}`}>
+                <button
+                  type="button"
+                  disabled={sinStock && !sel}
+                  onClick={() => (sel ? quitarMedicamento(m.id) : elegirMedicamentoYSeguir(m))}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left disabled:cursor-not-allowed"
+                >
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-sm font-bold ${sel ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 bg-white text-transparent"}`} aria-hidden="true">✓</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-base font-semibold text-slate-900">{i < 9 && !sinStock ? <span className="mr-2 text-xs text-slate-400">{i + 1}</span> : null}{m.nombre}</span>
+                    <span className="block truncate text-xs text-slate-500">{sinStock ? "Sin stock" : `${cajas} caja(s) · ${unidades} unidad(es)`}</span>
+                  </span>
+                  <span className="shrink-0 text-right text-sm font-bold">
+                    {soles(pu)} <span className="font-normal text-slate-500">/ unidad</span>
+                    <span className="block text-xs font-normal text-slate-500">{soles(pc)} / caja</span>
+                  </span>
+                </button>
+                {sel && (
+                  <div className="flex flex-wrap items-center gap-3 border-t border-emerald-200 px-4 py-2.5">
+                    <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 text-sm font-semibold">
+                      {[["unidad", "Unidad"], ["caja", "Caja"]].map(([val, et]) => (
+                        <button key={val} type="button" disabled={cantidadMaxima(m, val) <= 0} onClick={() => cambiarPresentacionFarm(m.id, val)} className={`px-4 py-2 disabled:opacity-40 ${sel.presentacion === val ? "text-white" : "bg-white text-slate-600"}`} style={sel.presentacion === val ? { backgroundColor: "var(--color-primary)" } : undefined}>{et}</button>
+                      ))}
+                    </div>
+                    <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white">
+                      <button type="button" onClick={() => cambiarCantidadFarm(m.id, sel.cantidad - 1)} className="px-4 py-2 text-lg font-bold text-slate-600 hover:bg-slate-50" aria-label="Menos">−</button>
+                      <input type="number" min="1" max={cantidadMaxima(m, sel.presentacion)} value={sel.cantidad} onChange={(e) => cambiarCantidadFarm(m.id, e.target.value)} className="w-14 border-x border-slate-300 py-2 text-center text-base font-semibold" aria-label="Cantidad" />
+                      <button type="button" onClick={() => cambiarCantidadFarm(m.id, sel.cantidad + 1)} className="px-4 py-2 text-lg font-bold text-slate-600 hover:bg-slate-50" aria-label="Más">+</button>
+                    </div>
+                    <span className="text-xs text-slate-500">máx. {cantidadMaxima(m, sel.presentacion)}</span>
+                    <span className="ml-auto text-sm font-bold">{soles(precioLineaCarritoFarmacia({ precioUnidad: pu, presentacion: sel.presentacion, unidadesPorCaja: unidadesPorCajaDe(m) }) * sel.cantidad)}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <Opcion
+          destacada
+          titulo={elegidos.length === 0 ? "Elige al menos un medicamento" : ocupado ? "Agregando…" : `Agregar ${elegidos.length} al carrito`}
+          detalle={elegidos.length > 0 ? `Total ${soles(totalSel)}` : ""}
+          onClick={agregarMedicamentos}
+          deshabilitada={elegidos.length === 0 || ocupado}
+        />
       </div>
     );
   }

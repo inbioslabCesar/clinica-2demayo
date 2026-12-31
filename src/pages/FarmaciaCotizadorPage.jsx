@@ -1,5 +1,6 @@
 import { avisoCorto } from "../utils/avisos";
 import { precioLineaCarritoFarmacia, presentacionDeDescripcion } from "../utils/farmaciaCarrito";
+import { precioVentaUnidad } from "../utils/farmaciaVenta";
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { FaPlus, FaTimes } from "react-icons/fa";
@@ -538,26 +539,8 @@ export default function FarmaciaCotizadorPage({ usuario }) {
   }, [location.search]);
 
   // Calcular precio de venta
-  const parseDecimal = (value) => {
-    if (value === null || value === undefined || value === "") return 0;
-    if (typeof value === "number") return Number.isFinite(value) ? value : 0;
-    const normalized = String(value).replace(',', '.').trim();
-    const parsed = Number(normalized);
-    return Number.isFinite(parsed) ? parsed : 0;
-  };
-
-  const getPrecioVenta = (med) => {
-    if (!med) return 0;
-    const precioCompra = parseDecimal(med.precio_compra);
-    const margen = parseDecimal(med.margen_ganancia);
-
-    if (precioCompra > 0) {
-      return precioCompra + (precioCompra * margen) / 100;
-    }
-
-    const precioDirecto = parseDecimal(med.precio_venta ?? med.precio ?? 0);
-    return precioDirecto > 0 ? precioDirecto : 0;
-  };
+  // Reglas de precio compartidas con el asistente de atención (utils/farmaciaVenta.js).
+  const getPrecioVenta = precioVentaUnidad;
 
   const esDetalleFarmaciaEditable = (detalle) => {
     const tipo = String(detalle?.servicio_tipo || "").toLowerCase().trim();

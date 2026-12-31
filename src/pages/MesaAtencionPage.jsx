@@ -21,6 +21,8 @@ import { EVENTO_ABRIR_CARRITO, chocaConOtroPaciente, preguntarCarritoOtroPacient
 import { getLimaDate, getLimaTime, normalizeAgendaProgramacionModo, normalizeHourHm } from "../utils/dateTime";
 import { buildPackageComponents, normalizarPaquetesSecuenciales } from "../utils/paquetesCotizacion";
 import { paqueteConMedico } from "../utils/paqueteMedico";
+import { precioLineaCarritoFarmacia } from "../utils/farmaciaCarrito";
+import { precioVentaUnidad, unidadesDe, unidadesPorCajaDe } from "../utils/farmaciaVenta";
 import { primeraHoraLibreDesde } from "../utils/horaRapida";
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import { construirTarifasConsulta } from "../utils/tarifasConsulta";
@@ -722,6 +724,57 @@ export default function MesaAtencionPage() {
     return Boolean(ok);
   };
 
+  // Medicamentos: búsqueda en el servidor (la lista es grande) y venta por unidad o por caja respetando el stock.
+  const buscarMedicamentos = async (texto) => {
+    const q = String(texto || "").trim();
+    const params = new URLSearchParams({ limite: "60" });
+    if (q.length >= 2) params.set("busqueda", q);
+    else params.set("pagina", "1");
+    const r = await authFetch(`${BASE_URL}api_medicamentos.php?${params.toString()}`, { credentials: "include", cache: "no-store" });
+    const d = await r.json();
+    const lista = d?.medicamentos || d || [];
+    return Array.isArray(lista) ? lista : [];
+  };
+
+  const agregarFarmacia = async (lista) => {
+    if (!Array.isArray(lista) || lista.length === 0) return false;
+    const carritoPaciente = await resolverCarritoPaciente();
+    if (!carritoPaciente.ok) return false;
+    const itemsCarrito = carritoPaciente.items || [];
+
+    // El stock no puede quedar excedido por lo que ya hay en el carrito del mismo medicamento.
+    for (const { med, presentacion, cantidad } of lista) {
+      const yaEnCarrito = itemsCarrito
+        .filter((it) => String(it?.serviceType || "").toLowerCase() === "farmacia" && Number(it?.serviceId || 0) === Number(med.id))
+        .reduce((acc, it) => acc + unidadesDe(med, String(it?.presentation || "unidad"), Number(it?.quantity || 0)), 0);
+      const pedidas = unidadesDe(med, presentacion, cantidad);
+      if (yaEnCarrito + pedidas > Number(med.stock || 0)) {
+        await Swal.fire("Stock insuficiente", `${med.nombre}: hay ${Number(med.stock || 0)} unidad(es) y el carrito ya tiene ${yaEnCarrito}. No se puede agregar ${pedidas} más.`, "warning");
+        return false;
+      }
+    }
+
+    const ok = await addItems({
+      patientId: pacienteId,
+      patientName: nombrePaciente,
+      patientDni: paciente?.dni || pacienteTemporal?.dni || "",
+      items: lista.map(({ med, presentacion, cantidad }) => {
+        const nombre = med.nombre && med.nombre !== "0" ? med.nombre : "Medicamento sin nombre";
+        return {
+          serviceType: "farmacia",
+          serviceId: Number(med.id),
+          description: `${nombre} (${presentacion === "caja" ? "Caja" : "Unidad"})`,
+          quantity: Number(cantidad),
+          unitPrice: precioLineaCarritoFarmacia({ precioUnidad: precioVentaUnidad(med), presentacion, unidadesPorCaja: unidadesPorCajaDe(med) }),
+          presentation: presentacion,
+          source: "farmacia",
+        };
+      }),
+    });
+    if (ok) avisoCorto(Swal, `${lista.length} medicamento(s) agregado(s)`);
+    return Boolean(ok);
+  };
+
   const agregar = async (fila) => {
     if (bloqueoRef.current) return;
     bloqueoRef.current = true;
@@ -955,6 +1008,8 @@ export default function MesaAtencionPage() {
           examenCubierto={(ex) => String(coberturas[`laboratorio:${Number(ex.id)}`]?.origen_cobro || "") === "contrato"}
           onAgregarLaboratorio={(lista) => agregarDesdeAsistente(() => agregarLaboratorio(lista))}
           medicosLista={medicos}
+          buscarMedicamentos={buscarMedicamentos}
+          onAgregarFarmacia={(lista) => agregarDesdeAsistente(() => agregarFarmacia(lista))}
           cargarPaquetes={cargarPaquetes}
           onAgregarPaquete={(row, medicoId) => agregarDesdeAsistente(() => agregarPaquete(row, medicoId))}
           onAbrirServicioClasico={(ruta) => { setAsistenteAbierto(false); abrirServicioClasico(ruta); }}
