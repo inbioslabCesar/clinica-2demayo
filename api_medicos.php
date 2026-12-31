@@ -450,9 +450,24 @@ switch ($method) {
 
         MedicoEspecialidadesModule::eliminarDeMedico($conn, (int)$id);
 
+        // Foto del médico (si la columna existe): se borran sus archivos al eliminarlo.
+        $fotoAnterior = null;
+        $colFoto = $conn->query("SHOW COLUMNS FROM medicos LIKE 'foto'");
+        if ($colFoto && $colFoto->num_rows > 0) {
+            $stmtFoto = $conn->prepare('SELECT foto FROM medicos WHERE id=?');
+            $stmtFoto->bind_param('i', $id);
+            $stmtFoto->execute();
+            $fotoAnterior = $stmtFoto->get_result()->fetch_assoc()['foto'] ?? null;
+            $stmtFoto->close();
+        }
+
         $stmt = $conn->prepare('DELETE FROM medicos WHERE id=?');
         $stmt->bind_param('i', $id);
         $ok = $stmt->execute();
+        if ($ok && $fotoAnterior) {
+            require_once __DIR__ . '/modules/FotoPerfil.php';
+            FotoPerfil::eliminarArchivos($fotoAnterior, __DIR__);
+        }
         echo json_encode(['success' => $ok]);
         $stmt->close();
         exit;

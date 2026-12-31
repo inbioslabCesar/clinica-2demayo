@@ -1,4 +1,6 @@
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
+import AvatarMedico from "../components/medico/AvatarMedico";
+import useMedicosPorId from "../hooks/useMedicosPorId";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import Swal from "sweetalert2";
@@ -294,6 +296,7 @@ function resolverEstadoGrupoCotizacion(items) {
 
 export default function DetalleCotizacionPage({ usuario }) {
   const puedeAnular = puedeAnularEliminar(usuario);
+  const medicosPorId = useMedicosPorId();
   const navigate = useNavigate();
   const location = useLocation();
   const { cotizacionId } = useParams();
@@ -670,6 +673,7 @@ export default function DetalleCotizacionPage({ usuario }) {
         esExternoNoCobrable: Number(d?.es_externo || 0) === 1 || Number(d?.incluir_en_cobro ?? 1) === 0,
         esDerivado: Number(d?.derivado || 0) === 1,
         esAdicionalAutorizado: esDetalleAdicionalAutorizado(d),
+        medicoId: Number(d?.medico_id || 0),
         medicoVisible: String(d?.medico_nombre_completo || `${d?.medico_nombre || ""} ${d?.medico_apellido || ""}`).trim() || "-",
       };
     });
@@ -2434,7 +2438,14 @@ export default function DetalleCotizacionPage({ usuario }) {
                       )}
                     </div>
                   </td>
-                  <td className="px-3 py-2">{row.medicoVisible}</td>
+                  <td className="px-3 py-2">
+                    {row.medicoId > 0 && row.medicoVisible !== "-" ? (
+                      <span className="inline-flex items-center gap-2">
+                        <AvatarMedico medico={medicosPorId[row.medicoId]} nombre={row.medicoVisible} tamano={28} ampliable />
+                        <span>{row.medicoVisible}</span>
+                      </span>
+                    ) : row.medicoVisible}
+                  </td>
                   <td className="px-3 py-2 text-right">
                     <div className="flex flex-col items-end gap-1">
                       <span>{cantidadFila}</span>

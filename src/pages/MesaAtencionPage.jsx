@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import AsistenteAtencion from "../components/asistente/AsistenteAtencion";
+import AvatarMedico from "../components/medico/AvatarMedico";
 import AtajosHora from "../components/comunes/AtajosHora";
 import SelectorMedicoTarifaGeneral from "../components/cotizacion/SelectorMedicoTarifaGeneral";
 import useMedicoPorTarifaGeneral from "../hooks/useMedicoPorTarifaGeneral";
@@ -951,6 +952,9 @@ export default function MesaAtencionPage({ usuario = null }) {
             const ocupado = agregando === fila.clave;
             return (
               <div key={fila.clave} className="flex flex-wrap items-center gap-3 px-3 py-2.5 hover:bg-slate-50">
+                {Number(t.medico_id || 0) > 0 && (
+                  <AvatarMedico medico={medicos.find((x) => Number(x.id) === Number(t.medico_id))} nombre={medicoTxt} tamano={40} />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{ETIQUETA_TIPO[fila.tipo]}</span>

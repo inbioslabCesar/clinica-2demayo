@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { authFetch } from '../../utils/apiClient';
 import ReglasRepartoMedico from './ReglasRepartoMedico';
 import EspecialidadesMedico from './EspecialidadesMedico';
+import FotoMedicoCampo from './FotoMedicoCampo';
 import { itemsDesdeMedico, principalDe } from '../../utils/especialidadesMedico';
 
 const MedicoFormModal = ({ 
@@ -540,6 +541,22 @@ const MedicoFormModal = ({
                     Pago por hora: el médico no genera honorario por acto. Todo el ingreso de sus servicios es de la clínica y se le paga por sus horas.
                   </p>
                 )}
+              </div>
+
+              {/* Sección: Foto del médico (se muestra en los servicios que atiende) */}
+              <div className="space-y-3">
+                <h4 className="text-lg font-semibold text-gray-800">📷 Foto del profesional</h4>
+                <FotoMedicoCampo
+                  nombre={formData.nombre}
+                  apellido={formData.apellido}
+                  fotoActual={formData.foto || ''}
+                  archivo={formData.fotoArchivo || null}
+                  quitar={Boolean(formData.fotoQuitar)}
+                  onChange={({ archivo, quitar }) => {
+                    onChange({ target: { name: 'fotoArchivo', value: archivo } });
+                    onChange({ target: { name: 'fotoQuitar', value: quitar } });
+                  }}
+                />
               </div>
 
               {/* Sección: Firma Digital */}

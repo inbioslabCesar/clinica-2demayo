@@ -2,6 +2,9 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import Swal from 'sweetalert2';
 import { BASE_URL } from '../config/config';
+import { authFetch } from '../utils/apiClient';
+import { quitarFotoMedico, subirFotoMedico } from '../utils/fotoMedico';
+import { invalidarCacheMedicos } from './useMedicosPorId';
 import { datosParaGuardar, filaVacia, itemsDesdeMedico, textoBusquedaEspecialidades, validarEspecialidades } from '../utils/especialidadesMedico';
 
 const EMPTY_MEDICO_FORM = {
@@ -18,6 +21,9 @@ const EMPTY_MEDICO_FORM = {
   cmp: '',
   rne: '',
   firma: null,
+  foto: '',
+  fotoArchivo: null,
+  fotoQuitar: false,
   modalidad_pago: 'acto',
   monto_hora: '',
   frecuencia_pago: 'mensual',
@@ -130,13 +136,25 @@ const useMedicos = () => {
     };
   }, [fetchMedicos]);
 
+  // La foto se sube después de guardar el médico (hace falta su id). Si falla, el médico queda guardado y se avisa.
+  const aplicarFoto = async (medicoId, archivo, quitar) => {
+    if (!medicoId || (!archivo && !quitar)) return;
+    try {
+      if (archivo) await subirFotoMedico(authFetch, medicoId, archivo);
+      else await quitarFotoMedico(authFetch, medicoId);
+      invalidarCacheMedicos();
+    } catch (err) {
+      await Swal.fire('El médico se guardó, pero la foto no', err?.message || 'No se pudo guardar la foto. Intenta de nuevo editando al médico.', 'warning');
+    }
+  };
+
   const createMedico = async (medicoData) => {
     setSaving(true);
     setFormError('');
 
     try {
       // Normalizar montos a 2 decimales para evitar errores de precision
-      const data = { ...medicoData };
+      const { fotoArchivo, fotoQuitar, foto: _foto, ...data } = medicoData;
       if (data.monto_hora) {
         data.monto_hora = Math.round(parseFloat(data.monto_hora) * 100) / 100;
       }
@@ -184,6 +202,7 @@ const useMedicos = () => {
         return;
       }
       if (res.data.success) {
+        await aplicarFoto(res.data.id, fotoArchivo, false);
         await fetchMedicos();
         await fetchCatalogoEspecialidades();
         handleCloseModal();
@@ -210,7 +229,7 @@ const useMedicos = () => {
 
     try {
       // Normalizar montos a 2 decimales para evitar errores de precision
-      const data = { ...medicoData };
+      const { fotoArchivo, fotoQuitar, foto: _foto, ...data } = medicoData;
       if (data.monto_hora) {
         data.monto_hora = Math.round(parseFloat(data.monto_hora) * 100) / 100;
       }
@@ -227,6 +246,7 @@ const useMedicos = () => {
 
       const res = await axios.put(BASE_URL + 'api_medicos.php', data);
       if (res.data.success) {
+        await aplicarFoto(data.id, fotoArchivo, fotoQuitar);
         await fetchMedicos();
         await fetchCatalogoEspecialidades();
         handleEditClose();
@@ -364,6 +384,9 @@ const useMedicos = () => {
       cmp: medico.cmp || '',
       rne: medico.rne || '',
       firma: medico.firma || null,
+      foto: medico.foto || '',
+      fotoArchivo: null,
+      fotoQuitar: false,
       modalidad_pago: medico.modalidad_pago || 'acto',
       monto_hora: medico.monto_hora ?? '',
       frecuencia_pago: medico.frecuencia_pago || 'mensual',

@@ -1,4 +1,5 @@
 import { especialidadesParaMostrar } from '../../utils/especialidadesMedico';
+import AvatarMedico from "./AvatarMedico";
 import { formatProfesionalName } from "../../utils/profesionalDisplay";
 
 const MedicoTable = ({
@@ -163,9 +164,7 @@ const MedicoTable = ({
                   </td>
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-purple-600 rounded-full flex items-center justify-center text-white font-semibold">
-                        {medico.nombre.charAt(0).toUpperCase()}
-                      </div>
+                      <AvatarMedico medico={medico} tamano={40} ampliable />
                       <div>
                         <div className="font-semibold text-gray-900">{formatProfesionalName(medico)}</div>
                         <div className="text-sm text-gray-500">ID: {medico.id}</div>
@@ -250,9 +249,7 @@ const MedicoTable = ({
           <div key={medico.id} className="bg-white/70 backdrop-blur-sm border border-white/20 rounded-2xl p-6 shadow-lg">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 bg-gradient-to-r from-blue-500 to-purple-600 rounded-full flex items-center justify-center text-white font-bold text-lg">
-                  {medico.nombre.charAt(0).toUpperCase()}
-                </div>
+                <AvatarMedico medico={medico} tamano={48} ampliable />
                 <div>
                   <h3 className="font-bold text-gray-900">{formatProfesionalName(medico)}</h3>
                   <p className="text-gray-600 text-sm">ID: #{medico.id}</p>

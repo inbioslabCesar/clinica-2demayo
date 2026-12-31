@@ -2,6 +2,8 @@ import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { useEffect, useMemo, useState } from "react";
 import { tipoPermiteCantidad } from "../../utils/cantidadCarrito";
 import AtajosHora from "../comunes/AtajosHora";
+import AvatarMedico from "../medico/AvatarMedico";
+import useMedicosPorId from "../../hooks/useMedicosPorId";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuoteCart } from "../../context/QuoteCartContext";
 import { EVENTO_ABRIR_CARRITO } from "../../utils/carritoPaciente";
@@ -120,6 +122,7 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
   const location = useLocation();
   const { cart, total, count, removeItem, updateQuantity, updateItemsSchedule, clearCart, setPatient } = useQuoteCart();
   const [editandoHora, setEditandoHora] = useState(null); // { key, fecha, hora }
+  const medicosPorId = useMedicosPorId();
   const [desktopOpen, setDesktopOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isDesktopViewport, setIsDesktopViewport] = useState(
@@ -1038,7 +1041,14 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[11px] uppercase tracking-wide text-indigo-600 font-semibold">{it.source}</div>
-                <div className="text-sm font-medium text-gray-800 truncate">{it.description}</div>
+                <div className="flex items-center gap-2">
+                  {(() => {
+                    const mid = Number(it.medicoId || it.consultaMedicoId || 0);
+                    const m = mid > 0 ? medicosPorId[mid] : null;
+                    return m ? <AvatarMedico medico={m} tamano={26} /> : null;
+                  })()}
+                  <div className="min-w-0 truncate text-sm font-medium text-gray-800">{it.description}</div>
+                </div>
                 <div className="text-xs text-gray-500">S/ {Number(it.unitPrice || 0).toFixed(2)} c/u</div>
                 {(() => {
                   const slot = getProgramacionItem(it);
