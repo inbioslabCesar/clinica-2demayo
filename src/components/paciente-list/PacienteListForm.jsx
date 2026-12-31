@@ -9,6 +9,9 @@ import DatosBasicos from "./DatosBasicos.jsx";
 import DatosEdad from "./DatosEdad.jsx";
 import DatosAdicionales from "./DatosAdicionales.jsx";
 import DatosContacto from "./DatosContacto.jsx";
+import FotoPacienteCampo from "../paciente/FotoPacienteCampo.jsx";
+import { quitarFotoPaciente, subirFotoPaciente } from "../../utils/fotoPaciente";
+import { invalidarFotoPaciente } from "../../hooks/usePacienteFoto";
 
 function normalizeSexoValue(value) {
   const token = String(value || "").trim().toUpperCase();
@@ -140,6 +143,8 @@ function PacienteListForm({ initialData = {}, onRegistroExitoso, guardarPaciente
     }
   }, [form.edad, form.edad_unidad]);
   const [loading, setLoading] = useState(false);
+  // Foto del paciente: se sube al guardar (hace falta su id) y solo con la autorización marcada.
+  const [foto, setFoto] = useState({ archivo: null, autoriza: false, quitar: false });
 
   useEffect(() => {
     nombreApellidoTouchedRef.current = { nombre: false, apellido: false };
@@ -611,6 +616,23 @@ function PacienteListForm({ initialData = {}, onRegistroExitoso, guardarPaciente
       const guardar = typeof guardarPaciente === "function" ? guardarPaciente : guardarPacienteFallback;
       const result = await guardar(formToSend);
 
+      if (result.success && result.paciente?.id) {
+        const pid = Number(result.paciente.id);
+        try {
+          if (foto.archivo && foto.autoriza) {
+            await subirFotoPaciente(authFetch, pid, foto.archivo);
+            invalidarFotoPaciente(pid);
+          } else if (foto.archivo && !foto.autoriza) {
+            await Swal.fire("La foto no se guardó", "Falta marcar que el paciente autoriza la foto. El paciente sí quedó guardado; puedes agregarla editándolo.", "info");
+          } else if (foto.quitar) {
+            await quitarFotoPaciente(authFetch, pid);
+            invalidarFotoPaciente(pid);
+          }
+        } catch (errFoto) {
+          await Swal.fire("El paciente se guardó, pero la foto no", errFoto?.message || "No se pudo guardar la foto. Intenta de nuevo editando al paciente.", "warning");
+        }
+      }
+
       if (result.success && cotizarTrasGuardar && Number(result.paciente?.id || 0) > 0) {
         avisoCorto(Swal, form.id ? "Paciente actualizado" : "Paciente registrado");
         if (typeof onRegistroExitoso === "function") {
@@ -726,6 +748,7 @@ function PacienteListForm({ initialData = {}, onRegistroExitoso, guardarPaciente
           handleQuitarAcompanante={handleQuitarAcompanante}
         />
         <DatosContacto form={form} handleChange={handleChange} />
+        <FotoPacienteCampo pacienteId={Number(form.id || 0)} nombre={form.nombre} apellido={form.apellido} valor={foto} onChange={setFoto} />
         <div className="fixed left-0 right-0 bottom-0 z-10 bg-blue-50 p-4 border-t border-blue-200 w-full sm:static sm:w-auto sm:p-0 sm:border-0">
           <button
             type="submit"

@@ -1,4 +1,5 @@
 import LlegadaBadge from '../LlegadaBadge';
+import AvatarPaciente from "../paciente/AvatarPaciente";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { authFetch } from "../../utils/apiClient";
@@ -1648,11 +1649,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
                       >
                         <td className={`px-3 py-3 border-l-4 ${semaforoMeta.markerClass}`}>
                           <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full flex items-center justify-center">
-                              <span className="text-white font-semibold text-sm">
-                                {((consulta.paciente_nombre || '') + (consulta.paciente_apellido || '')).charAt(0) || 'P'}
-                              </span>
-                            </div>
+                            <AvatarPaciente pacienteId={consulta.paciente_id} nombre={consulta.paciente_nombre} apellido={consulta.paciente_apellido} tamano={40} ampliable />
                             <div>
                               <div className="font-semibold text-gray-900">
                                 {consulta.paciente_nombre ? `${consulta.paciente_nombre} ${consulta.paciente_apellido || ''}`.trim() : `Paciente #${consulta.paciente_id}`}

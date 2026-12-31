@@ -25,6 +25,7 @@ import { formatColegiatura, formatProfesionalName } from "../utils/profesionalDi
 import ReevaluacionHcCard from "../components/reevaluacion/ReevaluacionHcCard";
 import ContextoClinicoPaciente from "../components/hc/ContextoClinico/ContextoClinicoPaciente";
 import EspecialidadConsulta from "../components/hc/EspecialidadConsulta";
+import AvatarPaciente from "../components/paciente/AvatarPaciente";
 import { aplicarPrecarga, clavesTextoDePlantilla, debeAplicarPrecarga } from "../components/hc/ContextoClinico/contextoClinicoUtils";
 import { DEFAULT_REEVALUACION, buildReevaluacionForm, formatReevaluacionCuando } from "../utils/reevaluacion";
 
@@ -3225,6 +3226,10 @@ function HistoriaClinicaPage() {
               </svg>
             </div>
             <h2 className="text-lg font-semibold text-gray-800">👤 Información del Paciente</h2>
+            {/* Foto del paciente (solo si la autorizó): ayuda a confirmar que es la persona correcta antes de atender */}
+            <div className="ml-auto">
+              <AvatarPaciente pacienteId={Number(pacienteId || 0)} nombre={pacienteParaVista?.nombre} apellido={pacienteParaVista?.apellido} tamano={72} ampliable />
+            </div>
           </div>
           <div className="mb-3 text-sm text-gray-700">
             <span className="font-semibold">Fecha de consulta:</span> {fechaConsultaVisible}

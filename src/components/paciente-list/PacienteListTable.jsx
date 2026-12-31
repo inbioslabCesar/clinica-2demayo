@@ -1,4 +1,5 @@
 import React, { memo } from "react";
+import AvatarPaciente from "../paciente/AvatarPaciente";
 import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { evaluarRegistroPaciente, textoMotivosRegistroIncompleto } from "../../utils/pacienteRegistroEstado";
 
@@ -30,7 +31,7 @@ const PacienteListTable = memo(function PacienteListTable({ pacientes, onEditar,
             return (
             <tr key={p.id} className="hover:bg-blue-50">
               <td className="border px-2 py-1">{p.historia_clinica}</td>
-              <td className="border px-2 py-1">{nombreCompletoPaciente(p)}</td>
+              <td className="border px-2 py-1"><span className="inline-flex items-center gap-2"><AvatarPaciente pacienteId={p.id} nombre={p.nombre} apellido={p.apellido} tamano={28} ampliable /><span>{nombreCompletoPaciente(p)}</span></span></td>
               <td className="border px-2 py-1">{p.edad !== null ? p.edad : '-'} </td>
               <td className="border px-2 py-1">{p.dni}</td>
               <td className="border px-2 py-1">

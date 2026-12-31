@@ -5,6 +5,7 @@
 class FotoPerfil
 {
     public const CARPETA_MEDICOS = 'uploads/medicos';
+    public const CARPETA_PACIENTES = 'uploads/pacientes'; // privada: solo se sirve por api_paciente_foto.php
     public const MAX_BYTES = 8 * 1024 * 1024;
     public const MAX_PIXELES = 25000000;
     public const LADO_PRINCIPAL = 480;
@@ -28,7 +29,7 @@ class FotoPerfil
      * Procesa un archivo subido y devuelve la ruta relativa de la imagen principal.
      * @throws InvalidArgumentException si el archivo no es una imagen aceptable; RuntimeException si falla el guardado.
      */
-    public static function guardar(string $tmpPath, int $id, string $raiz, string $carpetaRel = self::CARPETA_MEDICOS): string
+    public static function guardar(string $tmpPath, int $id, string $raiz, string $carpetaRel = self::CARPETA_MEDICOS, bool $privada = false): string
     {
         if (!function_exists('imagecreatefromstring')) {
             throw new RuntimeException('El servidor no tiene la extension GD para procesar imagenes.');
@@ -66,7 +67,7 @@ class FotoPerfil
         $ext = $usaWebp ? 'webp' : 'jpg';
         $nombre = $id . '_' . bin2hex(random_bytes(8));
         $carpeta = rtrim($raiz, '/\\') . '/' . $carpetaRel;
-        self::prepararCarpeta($carpeta);
+        self::prepararCarpeta($carpeta, $privada);
 
         $principal = self::recorteCuadrado($origen, self::LADO_PRINCIPAL);
         $miniatura = self::recorteCuadrado($origen, self::LADO_MINIATURA);
@@ -116,14 +117,41 @@ class FotoPerfil
         return (bool)($res && $res->num_rows > 0);
     }
 
-    private static function prepararCarpeta(string $carpeta): void
+    /** Agrega las columnas de la foto del paciente y de su consentimiento si faltan. Devuelve false si no se pudo. */
+    public static function asegurarColumnasPacientes(mysqli $conn): bool
+    {
+        $faltan = [
+            'foto' => 'VARCHAR(255) NULL DEFAULT NULL',
+            'foto_consentimiento_en' => 'DATETIME NULL DEFAULT NULL',
+            'foto_consentimiento_por' => 'INT NULL DEFAULT NULL',
+        ];
+        foreach ($faltan as $col => $def) {
+            $res = $conn->query("SHOW COLUMNS FROM pacientes LIKE '" . $conn->real_escape_string($col) . "'");
+            if ($res && $res->num_rows > 0) {
+                continue;
+            }
+            try {
+                $conn->query("ALTER TABLE pacientes ADD COLUMN $col $def");
+            } catch (Throwable $e) {
+                error_log('FotoPerfil: no se pudo crear pacientes.' . $col . ': ' . $e->getMessage());
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static function prepararCarpeta(string $carpeta, bool $privada = false): void
     {
         if (!is_dir($carpeta) && !@mkdir($carpeta, 0755, true) && !is_dir($carpeta)) {
             throw new RuntimeException('No se pudo crear la carpeta de imagenes.');
         }
         $htaccess = $carpeta . '/.htaccess';
         if (!file_exists($htaccess)) {
-            @file_put_contents($htaccess, "Options -Indexes\n<FilesMatch \"\\.(php|phtml|phar|pl|py|cgi)\$\">\n    Require all denied\n</FilesMatch>\n");
+            // Carpeta privada (fotos de pacientes): nada se sirve directo; solo el sistema, con sesión, entrega los archivos.
+            $reglas = $privada
+                ? "Options -Indexes\nRequire all denied\n"
+                : "Options -Indexes\n<FilesMatch \"\\.(php|phtml|phar|pl|py|cgi)\$\">\n    Require all denied\n</FilesMatch>\n";
+            @file_put_contents($htaccess, $reglas);
         }
     }
 

@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import AsistenteAtencion from "../components/asistente/AsistenteAtencion";
 import AvatarMedico from "../components/medico/AvatarMedico";
+import AvatarPaciente from "../components/paciente/AvatarPaciente";
 import AtajosHora from "../components/comunes/AtajosHora";
 import SelectorMedicoTarifaGeneral from "../components/cotizacion/SelectorMedicoTarifaGeneral";
 import useMedicoPorTarifaGeneral from "../hooks/useMedicoPorTarifaGeneral";
@@ -850,9 +851,7 @@ export default function MesaAtencionPage({ usuario = null }) {
     <div className="w-full max-w-[1100px] mx-auto py-4 space-y-4">
       {/* Paciente */}
       <header className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <div className="flex h-11 w-11 items-center justify-center rounded-full text-lg font-bold" style={{ backgroundColor: "var(--color-primary-light)", color: "var(--color-primary-dark)" }}>
-          {String(nombrePaciente || "?").trim().charAt(0).toUpperCase()}
-        </div>
+        <AvatarPaciente pacienteId={pacienteId} nombre={paciente?.nombre || nombreTemporal} apellido={paciente?.apellido || ""} tamano={48} ampliable />
         <div className="min-w-0 flex-1">
           <div className="truncate text-lg font-bold text-slate-900">{nombrePaciente}</div>
           <div className="truncate text-sm text-slate-500">{datosPaciente || (esTemporal ? "Paciente sin registrar (cotización informativa)" : "Cargando…")}</div>
