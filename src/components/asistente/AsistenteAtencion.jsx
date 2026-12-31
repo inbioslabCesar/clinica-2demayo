@@ -9,6 +9,7 @@ import { getPackageServiceBadges } from "../../utils/paquetesCotizacion";
 import AvatarMedico from "../medico/AvatarMedico";
 import AvatarPaciente from "../paciente/AvatarPaciente";
 import useMedicosPorId from "../../hooks/useMedicosPorId";
+import MiniaturaMedicamento from "../comunes/MiniaturaMedicamento";
 import { precioLineaCarritoFarmacia } from "../../utils/farmaciaCarrito";
 import { cantidadMaxima, precioVentaUnidad, presentacionInicial, stockDe, unidadesPorCajaDe } from "../../utils/farmaciaVenta";
 import { paqueteUsaMedicoPaquete } from "../../utils/paqueteMedico";
@@ -1027,7 +1028,10 @@ export default function AsistenteAtencion({
               return (
                 <div key={m.id} className="rounded-xl bg-white px-3 py-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate text-sm font-semibold text-slate-900">{m.nombre}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <MiniaturaMedicamento medicamento={m} tamano={44} />
+                      <span className="min-w-0 truncate text-sm font-semibold text-slate-900">{m.nombre}</span>
+                    </span>
                     <button type="button" onClick={() => quitarMedicamento(m.id)} className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold text-slate-500 hover:bg-slate-100" aria-label="Quitar">✕ Quitar</button>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -1068,6 +1072,7 @@ export default function AsistenteAtencion({
                   className="flex w-full items-center gap-3 px-4 py-3 text-left disabled:cursor-not-allowed"
                 >
                   <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-sm font-bold ${sel ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 bg-white text-transparent"}`} aria-hidden="true">✓</span>
+                  <MiniaturaMedicamento medicamento={m} tamano={48} ampliable={false} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-base font-semibold text-slate-900">{i < 9 && !sinStock ? <span className="mr-2 text-xs text-slate-400">{i + 1}</span> : null}{m.nombre}</span>
                     <span className="block truncate text-xs text-slate-500">{sinStock ? "Sin stock" : `${cajas} caja(s) · ${unidades} unidad(es)`}</span>
