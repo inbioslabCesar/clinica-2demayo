@@ -6,6 +6,8 @@ import { decidirTipoConsulta, horasVigentes, opcionesDia, ordenarMedicos, pasosC
 import { getLimaDate, getLimaTime, normalizeHourHm } from "../../utils/dateTime";
 import { primeraHoraLibreDesde } from "../../utils/horaRapida";
 import { getPackageServiceBadges } from "../../utils/paquetesCotizacion";
+import AvatarMedico from "../medico/AvatarMedico";
+import useMedicosPorId from "../../hooks/useMedicosPorId";
 import { precioLineaCarritoFarmacia } from "../../utils/farmaciaCarrito";
 import { cantidadMaxima, precioVentaUnidad, presentacionInicial, stockDe, unidadesPorCajaDe } from "../../utils/farmaciaVenta";
 import { paqueteUsaMedicoPaquete } from "../../utils/paqueteMedico";
@@ -39,7 +41,7 @@ const etiquetaFecha = (fecha, hoy) => {
   return y ? `${d}/${m}/${y}` : "";
 };
 
-function Opcion({ numero, titulo, detalle, derecha, onClick, destacada = false, deshabilitada = false }) {
+function Opcion({ numero, titulo, detalle, derecha, onClick, destacada = false, deshabilitada = false, icono = null }) {
   return (
     <button
       type="button"
@@ -51,6 +53,7 @@ function Opcion({ numero, titulo, detalle, derecha, onClick, destacada = false, 
       {numero ? (
         <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${destacada ? "bg-white/25" : "bg-slate-100 text-slate-500"}`}>{numero}</span>
       ) : null}
+      {icono}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-lg font-semibold">{titulo}</span>
         {detalle ? <span className={`block truncate text-sm ${destacada ? "text-white/85" : "text-slate-500"}`}>{detalle}</span> : null}
@@ -88,6 +91,11 @@ export default function AsistenteAtencion({
   const hoy = getLimaDate();
   const ordenLlegada = getCachedOrdenLlegada();
   const primerNombre = String(nombrePaciente || "").trim().split(/\s+/)[0] || "el paciente";
+  const medicosPorId = useMedicosPorId();
+  const avatarDe = (medicoId, nombre = "", tamano = 44) => {
+    const id = Number(medicoId || 0);
+    return id > 0 ? <AvatarMedico medico={medicosPorId[id]} nombre={nombre} tamano={tamano} /> : null;
+  };
 
   const [paso, setPaso] = useState("que");
   const [rama, setRama] = useState("");
@@ -544,6 +552,7 @@ export default function AsistenteAtencion({
           <Opcion
             destacada
             numero="1"
+            icono={avatarDe(rapido.medico.id, rapido.medico.nombre, 44)}
             titulo={`⚡ ${rapido.medico.nombre} · hoy ${rapido.hora}`}
             detalle={`${rapido.fila.tarifa.descripcion} · ${rapido.tipo === "programada" ? "próximo turno" : "atención sin turno"} · se agrega al carrito`}
             derecha={soles(precioDe("consulta", rapido.fila.tarifa))}
@@ -570,6 +579,7 @@ export default function AsistenteAtencion({
               <Opcion
                 key={m.id}
                 numero={numero <= 9 ? String(numero) : ""}
+                icono={avatarDe(m.id, m.nombre, 44)}
                 titulo={m.nombre}
                 detalle={`${m.especialidad || "Medicina"}${esAntes ? " · Atendido antes" : esTop ? " · Más solicitado" : ""}`}
                 onClick={() => elegirMedico(m)}
@@ -804,6 +814,7 @@ export default function AsistenteAtencion({
                 className={`flex w-full items-center gap-3 rounded-2xl border px-4 py-3 text-left ${sel ? "border-emerald-500 bg-emerald-50" : "border-slate-300 bg-white hover:border-slate-400 hover:bg-slate-50"}`}
               >
                 <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-sm font-bold ${sel ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 bg-white text-transparent"}`} aria-hidden="true">✓</span>
+                {avatarDe(f.tarifa.medico_id, medicoDe(f.tarifa), 34)}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-base font-semibold text-slate-900">{i < 9 ? <span className="mr-2 text-xs text-slate-400">{i + 1}</span> : null}{f.tarifa.descripcion || f.tarifa.nombre}</span>
                   {medicoDe(f.tarifa) ? <span className="block truncate text-xs text-slate-500">{medicoDe(f.tarifa)}</span> : null}
@@ -965,6 +976,7 @@ export default function AsistenteAtencion({
           <Opcion
             key={m.id}
             numero={i < 9 ? String(i + 1) : ""}
+            icono={avatarDe(m.id, `${m.nombre || ""} ${m.apellido || ""}`, 40)}
             titulo={`${m.nombres || m.nombre || ""} ${m.apellidos || m.apellido || ""}`.trim()}
             detalle={m.especialidad || ""}
             onClick={() => agregarPaqueteConMedico(paqueteElegido, Number(m.id))}

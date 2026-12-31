@@ -2168,6 +2168,7 @@ prueba('hora de atención (BD): apertura y primera edición se registran una sol
 }, true);
 
 require_once $root . '/modules/MedicamentoImagen.php';
+require_once $root . '/modules/FotoPerfil.php';
 
 function imagenPrueba(string $formato, int $w, int $h, bool $transparente = false): string {
     $im = imagecreatetruecolor($w, $h);
@@ -2183,6 +2184,39 @@ function imagenPrueba(string $formato, int $w, int $h, bool $transparente = fals
     imagedestroy($im);
     return $arch;
 }
+
+prueba('foto de perfil (medico): recorta al centro en cuadrado, crea miniatura y solo administra rutas propias', function () {
+    $raiz = sys_get_temp_dir() . '/fotoperfil_' . getmypid();
+    $origen = imagenPrueba('jpg', 1600, 900);
+    $mala = tempnam(sys_get_temp_dir(), 'fotomala');
+    file_put_contents($mala, '<?php echo 1; ?>');
+    try {
+        $ruta = FotoPerfil::guardar($origen, 12, $raiz);
+        verdadero(FotoPerfil::rutaValida($ruta), 'la ruta generada es valida: ' . $ruta);
+        verdadero(str_starts_with($ruta, 'uploads/medicos/12_'), 'va a la carpeta de medicos');
+        $mini = FotoPerfil::rutaMiniatura($ruta);
+        [$w, $h] = getimagesize("$raiz/$ruta");
+        iguales([480, 480], [$w, $h], 'principal cuadrada');
+        [$w, $h] = getimagesize("$raiz/$mini");
+        iguales([120, 120], [$w, $h], 'miniatura cuadrada');
+        verdadero(file_exists("$raiz/uploads/medicos/.htaccess"), 'la carpeta bloquea la ejecucion de scripts');
+
+        $rechazado = false;
+        try { FotoPerfil::guardar($mala, 12, $raiz); } catch (InvalidArgumentException $e) { $rechazado = true; }
+        verdadero($rechazado, 'un archivo que no es imagen se rechaza');
+
+        FotoPerfil::eliminarArchivos($ruta, $raiz);
+        verdadero(!file_exists("$raiz/$ruta") && !file_exists("$raiz/$mini"), 'eliminar borra principal y miniatura');
+        iguales(false, FotoPerfil::rutaValida('uploads/medicamentos/12_0123456789abcdef.webp'), 'no acepta la carpeta de medicamentos');
+        iguales(false, FotoPerfil::rutaValida('uploads/medicos/../../config.php'));
+        iguales(false, FotoPerfil::rutaValida(null));
+    } finally {
+        @unlink($origen);
+        @unlink($mala);
+        foreach (glob($raiz . '/uploads/medicos/{,.}*', GLOB_BRACE) ?: [] as $f) { is_file($f) && @unlink($f); }
+        @rmdir($raiz . '/uploads/medicos'); @rmdir($raiz . '/uploads'); @rmdir($raiz);
+    }
+});
 
 prueba('foto de medicamento: reduce la imagen, crea miniatura cuadrada y solo acepta rutas propias', function () {
     $raiz = sys_get_temp_dir() . '/medimg_' . getmypid();
