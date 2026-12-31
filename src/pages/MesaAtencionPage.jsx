@@ -25,6 +25,7 @@ import { buildPackageComponents, normalizarPaquetesSecuenciales } from "../utils
 import { paqueteConMedico } from "../utils/paqueteMedico";
 import { precioLineaCarritoFarmacia } from "../utils/farmaciaCarrito";
 import { leerInicio, urlAgendarConsulta } from "../utils/inicioAtencion";
+import { guardarPreferencia, leerPreferencias, resolverModoMesa } from "../utils/preferenciasUsuario";
 import { tipoPermiteCantidad } from "../utils/cantidadCarrito";
 import { precioVentaUnidad, unidadesDe, unidadesPorCajaDe } from "../utils/farmaciaVenta";
 import { primeraHoraLibreDesde } from "../utils/horaRapida";
@@ -98,14 +99,30 @@ export default function MesaAtencionPage({ usuario = null }) {
   const [examenesLab, setExamenesLab] = useState([]);
   const [rankingLab, setRankingLab] = useState([]);
   const [agregando, setAgregando] = useState("");
-  // Modo de trabajo: "asistente" (pregunta paso a paso con botones) o "lista" (buscador). Se recuerda en este equipo.
-  // La preferencia se guarda por usuario (en este equipo): cada recepcionista conserva su modo.
+  // Modo de trabajo: "asistente" (pregunta paso a paso con botones) o "lista" (buscador).
+  // Se guarda por usuario en el servidor (sigue al usuario en cualquier equipo); el navegador queda como respaldo y arranque rápido.
   const claveModo = `mesa_modo_v1_${usuario?.id ?? usuario?.usuario ?? "general"}`;
   const [modo, setModo] = useState(() => {
     try { return window.localStorage.getItem(claveModo) === "lista" ? "lista" : "asistente"; } catch { return "asistente"; }
   });
+  const [prefListo, setPrefListo] = useState(false); // ya se consultó el modo guardado en el servidor
   const [asistenteAbierto, setAsistenteAbierto] = useState(false);
   const asistenteAutoRef = useRef(false);
+
+  useEffect(() => {
+    let cancelado = false;
+    leerPreferencias(authFetch).then((prefs) => {
+      if (cancelado) return;
+      let local = "";
+      try { local = window.localStorage.getItem(claveModo) || ""; } catch { /* sin almacenamiento */ }
+      const { modo: elegido, subir } = resolverModoMesa({ servidor: prefs?.mesa_modo, local });
+      setModo(elegido);
+      try { window.localStorage.setItem(claveModo, elegido); } catch { /* sin almacenamiento */ }
+      if (subir) guardarPreferencia(authFetch, "mesa_modo", elegido);
+      setPrefListo(true);
+    });
+    return () => { cancelado = true; };
+  }, [claveModo]);
   // Si se abrió desde otra pantalla (Dashboard, Recordatorios, Agenda del día), el asistente arranca en consulta o en reserva de cita.
   const inicio = useMemo(() => leerInicio(location.search), [location.search]);
   const modoReserva = inicio?.modo === "reserva";
@@ -817,6 +834,7 @@ export default function MesaAtencionPage({ usuario = null }) {
   const cambiarModo = (nuevo) => {
     setModo(nuevo);
     try { window.localStorage.setItem(claveModo, nuevo); } catch { /* sin almacenamiento */ }
+    guardarPreferencia(authFetch, "mesa_modo", nuevo);
     setAsistenteAbierto(nuevo === "asistente");
   };
 
@@ -838,10 +856,10 @@ export default function MesaAtencionPage({ usuario = null }) {
 
   // Al entrar a la Mesa en modo asistente, se abre solo (una vez, cuando ya cargó el catálogo).
   useEffect(() => {
-    if ((modo !== "asistente" && !inicio) || cargando || asistenteAutoRef.current || catalogo.length === 0) return;
+    if (!prefListo || (modo !== "asistente" && !inicio) || cargando || asistenteAutoRef.current || catalogo.length === 0) return;
     asistenteAutoRef.current = true;
     setAsistenteAbierto(true);
-  }, [modo, inicio, cargando, catalogo.length]);
+  }, [prefListo, modo, inicio, cargando, catalogo.length]);
 
   const alEnterBuscador = (e) => {
     if (e.key !== "Enter") return;
