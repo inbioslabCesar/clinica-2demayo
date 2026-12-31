@@ -2169,6 +2169,7 @@ prueba('hora de atención (BD): apertura y primera edición se registran una sol
 
 require_once $root . '/modules/MedicamentoImagen.php';
 require_once $root . '/modules/FotoPerfil.php';
+require_once $root . '/modules/PreferenciasUsuario.php';
 
 function imagenPrueba(string $formato, int $w, int $h, bool $transparente = false): string {
     $im = imagecreatetruecolor($w, $h);
@@ -2240,6 +2241,29 @@ prueba('foto de paciente: carpeta privada (nada se sirve directo), solo rutas pr
     foreach (['foto', 'foto_consentimiento_en', 'foto_consentimiento_por'] as $col) {
         $r = $mysqli->query("SHOW COLUMNS FROM pacientes LIKE '$col'");
         verdadero($r && $r->num_rows === 1, "existe pacientes.$col");
+    }
+}, true);
+
+prueba('preferencias de usuario: solo claves y valores permitidos; se guardan por usuario y no se mezclan (BD)', function () {
+    global $mysqli;
+    verdadero(PreferenciasUsuario::valida('mesa_modo', 'lista'), 'valor permitido');
+    iguales(false, PreferenciasUsuario::valida('mesa_modo', 'otro'), 'valor no permitido');
+    iguales(false, PreferenciasUsuario::valida('cualquier_cosa', 'lista'), 'clave no permitida');
+    $u1 = 987651; $u2 = 987652;
+    PreferenciasUsuario::asegurarEsquema($mysqli);
+    $mysqli->query("DELETE FROM usuario_preferencias WHERE usuario_id IN ($u1, $u2)");
+    try {
+        iguales(false, PreferenciasUsuario::guardar($mysqli, $u1, 'mesa_modo', 'otro'), 'no guarda valores invalidos');
+        iguales([], PreferenciasUsuario::leer($mysqli, $u1), 'sin nada guardado');
+        verdadero(PreferenciasUsuario::guardar($mysqli, $u1, 'mesa_modo', 'lista'));
+        verdadero(PreferenciasUsuario::guardar($mysqli, $u2, 'mesa_modo', 'asistente'));
+        verdadero(PreferenciasUsuario::guardar($mysqli, $u1, 'mesa_modo', 'asistente'), 'actualiza');
+        verdadero(PreferenciasUsuario::guardar($mysqli, $u1, 'mesa_modo', 'lista'));
+        iguales(['mesa_modo' => 'lista'], PreferenciasUsuario::leer($mysqli, $u1), 'cada usuario ve la suya');
+        iguales(['mesa_modo' => 'asistente'], PreferenciasUsuario::leer($mysqli, $u2));
+        iguales([], PreferenciasUsuario::leer($mysqli, 0), 'sin usuario no hay preferencias');
+    } finally {
+        $mysqli->query("DELETE FROM usuario_preferencias WHERE usuario_id IN ($u1, $u2)");
     }
 }, true);
 
