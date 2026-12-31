@@ -2218,6 +2218,31 @@ prueba('foto de perfil (medico): recorta al centro en cuadrado, crea miniatura y
     }
 });
 
+prueba('foto de paciente: carpeta privada (nada se sirve directo), solo rutas propias y columnas de consentimiento (BD)', function () {
+    global $mysqli;
+    $raiz = sys_get_temp_dir() . '/fotopac_' . getmypid();
+    $origen = imagenPrueba('png', 800, 600);
+    try {
+        $ruta = FotoPerfil::guardar($origen, 5, $raiz, FotoPerfil::CARPETA_PACIENTES, true);
+        verdadero(FotoPerfil::rutaValida($ruta, FotoPerfil::CARPETA_PACIENTES), 'ruta valida: ' . $ruta);
+        iguales(false, FotoPerfil::rutaValida($ruta), 'no vale como ruta de medico');
+        $htaccess = (string)file_get_contents("$raiz/uploads/pacientes/.htaccess");
+        verdadero(str_contains($htaccess, 'Require all denied') && !str_contains($htaccess, 'FilesMatch'), 'la carpeta privada bloquea todo acceso directo');
+        FotoPerfil::eliminarArchivos($ruta, $raiz, FotoPerfil::CARPETA_PACIENTES);
+        verdadero(!file_exists("$raiz/$ruta"), 'se borra el archivo');
+    } finally {
+        @unlink($origen);
+        foreach (glob($raiz . '/uploads/pacientes/{,.}*', GLOB_BRACE) ?: [] as $f) { is_file($f) && @unlink($f); }
+        @rmdir($raiz . '/uploads/pacientes'); @rmdir($raiz . '/uploads'); @rmdir($raiz);
+    }
+    verdadero(FotoPerfil::asegurarColumnasPacientes($mysqli), 'se crean las columnas');
+    verdadero(FotoPerfil::asegurarColumnasPacientes($mysqli), 'es idempotente');
+    foreach (['foto', 'foto_consentimiento_en', 'foto_consentimiento_por'] as $col) {
+        $r = $mysqli->query("SHOW COLUMNS FROM pacientes LIKE '$col'");
+        verdadero($r && $r->num_rows === 1, "existe pacientes.$col");
+    }
+}, true);
+
 prueba('foto de medicamento: reduce la imagen, crea miniatura cuadrada y solo acepta rutas propias', function () {
     $raiz = sys_get_temp_dir() . '/medimg_' . getmypid();
     $origen = imagenPrueba('jpg', 2000, 1000);

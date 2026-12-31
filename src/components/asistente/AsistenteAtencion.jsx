@@ -7,6 +7,7 @@ import { getLimaDate, getLimaTime, normalizeHourHm } from "../../utils/dateTime"
 import { primeraHoraLibreDesde } from "../../utils/horaRapida";
 import { getPackageServiceBadges } from "../../utils/paquetesCotizacion";
 import AvatarMedico from "../medico/AvatarMedico";
+import AvatarPaciente from "../paciente/AvatarPaciente";
 import useMedicosPorId from "../../hooks/useMedicosPorId";
 import { precioLineaCarritoFarmacia } from "../../utils/farmaciaCarrito";
 import { cantidadMaxima, precioVentaUnidad, presentacionInicial, stockDe, unidadesPorCajaDe } from "../../utils/farmaciaVenta";
@@ -1093,7 +1094,10 @@ export default function AsistenteAtencion({
         {/* Encabezado */}
         <div className="border-b border-slate-200 bg-white px-5 pb-3 pt-4">
           <div className="flex items-center justify-between gap-2">
-            <div className="text-sm font-semibold text-slate-500">Asistente de atención · {nombrePaciente}</div>
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-500">
+              <AvatarPaciente pacienteId={pacienteId} nombre={nombrePaciente} tamano={28} />
+              <span>Asistente de atención · {nombrePaciente}</span>
+            </div>
             <button type="button" onClick={cerrar} className="rounded-full px-3 py-1 text-sm font-semibold text-slate-500 hover:bg-slate-100" aria-label="Cerrar asistente">✕ Cerrar</button>
           </div>
           {mostrarProgreso && (
