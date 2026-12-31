@@ -711,14 +711,16 @@ function img_pdf_marcador_hoja(array $section): string {
 /**
  * Convierte los marcadores de hoja en saltos de pagina con nombre y su encabezado propio (mPDF: @page + htmlpageheader).
  * `$armarEncabezado(titulo)` devuelve el HTML del encabezado con ese titulo ('' = el de la plantilla).
+ * `$nombrePie` es el nombre de un <htmlpagefooter> (firma + datos de la clinica + paginacion): una hoja con nombre (@page) NO hereda el pie
+ * que se pone con SetHTMLFooter, asi que hay que indicarlo tambien en cada @page o esas hojas salen sin firma ni pie.
  * Devuelve [html, encabezado de la primera hoja]. La primera seccion con titulo propio cambia el encabezado de la hoja 1.
  * @return array{0:string,1:string}
  */
-function img_pdf_encabezados_por_hoja(string $html, callable $armarEncabezado): array {
+function img_pdf_encabezados_por_hoja(string $html, callable $armarEncabezado, string $nombrePie = ''): array {
     $inicial = null;
     $estilos = '';
     $n = 0;
-    $html = (string)preg_replace_callback('/<!--HOJA:([01])\|([A-Za-z0-9+\/=]*)-->/', function ($m) use (&$inicial, &$estilos, &$n, $armarEncabezado) {
+    $html = (string)preg_replace_callback('/<!--HOJA:([01])\|([A-Za-z0-9+\/=]*)-->/', function ($m) use (&$inicial, &$estilos, &$n, $armarEncabezado, $nombrePie) {
         $titulo = (string)base64_decode($m[2], true);
         if ($m[1] === '0') {
             if ($inicial === null && $n === 0) $inicial = $armarEncabezado($titulo);
@@ -727,7 +729,7 @@ function img_pdf_encabezados_por_hoja(string $html, callable $armarEncabezado): 
         }
         $n++;
         $nombre = 'hoja' . $n;
-        $estilos .= '@page ' . $nombre . ' { header: html_' . $nombre . '; }';
+        $estilos .= '@page ' . $nombre . ' { header: html_' . $nombre . ';' . ($nombrePie !== '' ? ' footer: html_' . $nombrePie . ';' : '') . ' }';
         return '<htmlpageheader name="' . $nombre . '">' . $armarEncabezado($titulo) . '</htmlpageheader><pagebreak page-selector="' . $nombre . '" />';
     }, $html);
     if ($estilos !== '') {
