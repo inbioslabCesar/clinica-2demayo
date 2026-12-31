@@ -784,6 +784,7 @@ export default function RecordatoriosCitasPage() {
   const [plantillasWa, setPlantillasWa] = useState(null);
   const [irAlSiguiente, setIrAlSiguiente] = useState(false);
   const [reservando, setReservando] = useState(false);
+  const [reservandoDisponibilidad, setReservandoDisponibilidad] = useState(false); // reservar con el médico y día consultados
   const [error, setError] = useState("");
   const [mensaje, setMensaje] = useState("");
 
@@ -3015,6 +3016,9 @@ export default function RecordatoriosCitasPage() {
   return (
     <div className="min-h-screen p-4 sm:p-6" style={{ background: "linear-gradient(145deg, #f8fafc, #eef2ff)" }}>
       {reservando && <ReservaRapida onClose={() => setReservando(false)} volverA="/recordatorios-citas" />}
+      {reservandoDisponibilidad && agendaMedicoData && (
+        <ReservaRapida onClose={() => setReservandoDisponibilidad(false)} volverA="/recordatorios-citas" medicoId={Number(agendaMedicoData.medico_id)} fecha={String(agendaMedicoData.fecha || "").slice(0, 10)} />
+      )}
       <div className="mx-auto max-w-7xl space-y-5">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -3213,6 +3217,15 @@ export default function RecordatoriosCitasPage() {
                     className="w-full rounded-lg border border-indigo-300 bg-white px-4 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     Copiar respuesta rapida
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReservandoDisponibilidad(true)}
+                    disabled={!agendaMedicoData || agendaMedicoLoading}
+                    className="w-full rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                    title="Reservar una cita con este médico y este día"
+                  >
+                    ➕ Reservar con este médico
                   </button>
                 </div>
               </div>

@@ -1,12 +1,14 @@
 import { useState } from "react";
 import PacienteListSearch from "../paciente-list/PacienteListSearch.jsx";
 import PacienteListResumen from "../paciente-list/PacienteListResumen.jsx";
-import ServiciosSelector from "../comunes/ServiciosSelector.jsx";
+import { useNavigate } from "react-router-dom";
+import { urlMesaAtencion } from "../../utils/inicioAtencion";
 import PacienteForm from "../paciente-list/PacienteListForm.jsx";
-import CotizadorExpressPanel from "./CotizadorExpressPanel.jsx";
+import AtencionRapidaPanel from "../atencion/AtencionRapidaPanel.jsx";
 
 
 function RecepcionModulo({ onPacienteRegistrado }) {
+  const navigate = useNavigate();
   const [paciente, setPaciente] = useState(null);
   const [showRegistro, setShowRegistro] = useState(false);
   const [registroInicial, setRegistroInicial] = useState({});
@@ -102,7 +104,7 @@ function RecepcionModulo({ onPacienteRegistrado }) {
 
   return (
     <div className="space-y-6">
-      <CotizadorExpressPanel />
+      <AtencionRapidaPanel />
 
       <div className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -139,7 +141,21 @@ function RecepcionModulo({ onPacienteRegistrado }) {
       {paciente && (
         <>
           <PacienteListResumen paciente={paciente} />
-          <ServiciosSelector paciente={paciente} />
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <button
+              type="button"
+              onClick={() => navigate(urlMesaAtencion({ pacienteId: Number(paciente.id || 0) }), {
+                state: {
+                  pacienteId: Number(paciente.id || 0),
+                  ...(Number(paciente.id || 0) <= 0 ? { pacienteTemporal: { nombre: paciente.nombre || "Particular", apellido: paciente.apellido || "", dni: paciente.dni || "" } } : {}),
+                },
+              })}
+              className="w-full rounded-xl px-4 py-4 text-base font-semibold text-white"
+              style={{ backgroundColor: "var(--color-primary)" }}
+            >
+              🧾 Cotizar con el asistente
+            </button>
+          </div>
         </>
       )}
 
