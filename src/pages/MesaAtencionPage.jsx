@@ -396,36 +396,44 @@ export default function MesaAtencionPage() {
     return Boolean(ok);
   };
 
-  const agregarServicioAgendable = async (fila) => {
-    const tarifa = fila.tarifa;
-    const tipo = fila.tipo;
-    const etiqueta = ETIQUETA_TIPO[tipo] || "Servicio";
+  // Uno o varios servicios (ecografía, rayos X, procedimientos) a la vez: todos quedan en el mismo horario de la atención.
+  const agregarServiciosAgendables = async (filas) => {
+    const lista = Array.isArray(filas) ? filas : [filas];
+    if (lista.length === 0) return false;
+    const tiposLista = Array.from(new Set(lista.map((f) => f.tipo)));
+    const etiqueta = tiposLista.length === 1 ? (ETIQUETA_TIPO[tiposLista[0]] || "Servicio") : "Servicio";
 
     const carritoPaciente = await resolverCarritoPaciente();
     if (!carritoPaciente.ok) return false;
     const itemsCarrito = carritoPaciente.items;
 
-    const precio = precioDe(tipo, tarifa);
-    const medicoId = Number(tarifa.medico_id || 0);
-    const detalleInicial = {
-      servicio_tipo: tipo,
-      servicio_id: Number(tarifa.id),
-      descripcion: tarifa.descripcion || tarifa.nombre || etiqueta,
-      cantidad: 1,
-      precio_unitario: precio,
-      subtotal: precio,
-      medico_id: medicoId > 0 ? medicoId : "",
-      medico_nombre: medicoDe(tarifa),
-      paciente_id: pacienteId,
-      fecha_programada: String(fecha || getLimaDate()).slice(0, 10),
-      hora_programada: horaElegidaOAhora(),
-    };
+    const fechaBase = String(fecha || getLimaDate()).slice(0, 10);
+    const horaBase = horaElegidaOAhora();
+    const detallesIniciales = lista.map((fila) => {
+      const tarifa = fila.tarifa;
+      const tipo = fila.tipo;
+      const precio = precioDe(tipo, tarifa);
+      const medicoId = Number(tarifa.medico_id || 0);
+      return {
+        servicio_tipo: tipo,
+        servicio_id: Number(tarifa.id),
+        descripcion: tarifa.descripcion || tarifa.nombre || ETIQUETA_TIPO[tipo] || "Servicio",
+        cantidad: 1,
+        precio_unitario: precio,
+        subtotal: precio,
+        medico_id: medicoId > 0 ? medicoId : "",
+        medico_nombre: medicoDe(tarifa),
+        paciente_id: pacienteId,
+        fecha_programada: fechaBase,
+        hora_programada: horaBase,
+      };
+    });
 
     const detalles = secuenciarDetallesPacienteSinCruce({
-      detalles: [detalleInicial],
+      detalles: detallesIniciales,
       cartItems: itemsCarrito,
-      fallbackFecha: detalleInicial.fecha_programada,
-      fallbackHora: detalleInicial.hora_programada,
+      fallbackFecha: fechaBase,
+      fallbackHora: horaBase,
     });
 
     // Un médico sin horario regular ese día no bloquea ni pregunta "fuera de horario": se atiende como una consulta espontánea.
@@ -486,12 +494,12 @@ export default function MesaAtencionPage() {
     if (!check?.ok) return false;
 
     const nuevos = detalles.map((d) => ({
-      serviceType: tipo,
+      serviceType: d.servicio_tipo,
       serviceId: Number(d.servicio_id || 0),
       description: d.descripcion || etiqueta,
       quantity: Number(d.cantidad || 1),
       unitPrice: Number(d.precio_unitario || 0),
-      source: tipo,
+      source: d.servicio_tipo,
       medicoId: Number(d.medico_id || 0) || null,
       fechaProgramada: String(d.fecha_programada || ""),
       horaProgramada: String(d.hora_programada || ""),
@@ -519,12 +527,12 @@ export default function MesaAtencionPage() {
         };
       });
       replaceCart({ patientId: pacienteId, patientName: nombrePaciente, patientDni: String(cart?.patientDni || paciente?.dni || ""), items: [...actualizados, ...nuevos] });
-      avisoCorto(Swal, `${etiqueta} agregada`);
+      avisoCorto(Swal, detalles.length > 1 ? `${detalles.length} servicios agregados` : `${etiqueta} agregada`);
       return true;
     }
 
     const ok = await addItems({ patientId: pacienteId, patientName: nombrePaciente, patientDni: paciente?.dni || pacienteTemporal?.dni || "", items: nuevos });
-    if (ok) avisoCorto(Swal, `${etiqueta} agregada`);
+    if (ok) avisoCorto(Swal, detalles.length > 1 ? `${detalles.length} servicios agregados` : `${etiqueta} agregada`);
     return Boolean(ok);
   };
 
@@ -725,7 +733,7 @@ export default function MesaAtencionPage() {
     setAgregando(fila.clave);
     try {
       if (fila.tipo === "consulta") await agregarConsulta(fila);
-      else await agregarServicioAgendable(fila);
+      else await agregarServiciosAgendables([fila]);
     } catch (e) {
       Swal.fire("No se pudo agregar", e?.message || "Intenta de nuevo.", "error");
     } finally {
@@ -945,7 +953,7 @@ export default function MesaAtencionPage() {
           cubiertoPorContrato={cubiertoPorContrato}
           cartCount={cartCount}
           onAgregarConsulta={(fila, opciones) => agregarDesdeAsistente(() => agregarConsulta(fila, opciones))}
-          onAgregarServicio={(fila) => agregarDesdeAsistente(() => agregarServicioAgendable(fila))}
+          onAgregarServicios={(filas) => agregarDesdeAsistente(() => agregarServiciosAgendables(filas))}
           examenesLab={examenesLab}
           rankingLab={rankingLab}
           precioExamen={(ex) => (String(coberturas[`laboratorio:${Number(ex.id)}`]?.origen_cobro || "") === "contrato" ? 0 : Number(ex.precio_publico || 0))}

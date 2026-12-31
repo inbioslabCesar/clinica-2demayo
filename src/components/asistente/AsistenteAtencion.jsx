@@ -68,7 +68,7 @@ export default function AsistenteAtencion({
   cubiertoPorContrato,
   cartCount,
   onAgregarConsulta,
-  onAgregarServicio,
+  onAgregarServicios,
   examenesLab = [],
   rankingLab = [],
   precioExamen = () => 0,
@@ -96,6 +96,7 @@ export default function AsistenteAtencion({
   const [busquedaMedico, setBusquedaMedico] = useState("");
   const [tipoServicio, setTipoServicio] = useState("");
   const [busquedaServicio, setBusquedaServicio] = useState("");
+  const [seleccionServ, setSeleccionServ] = useState({}); // { [clave]: fila }
   const [ranking, setRanking] = useState({});
   const [atendidoAntes, setAtendidoAntes] = useState([]);
   const [horarios, setHorarios] = useState(null); // { clave, cargando, disponibles, ocupadas }
@@ -112,6 +113,7 @@ export default function AsistenteAtencion({
   const [paqueteElegido, setPaqueteElegido] = useState(null);
   const opcionesRef = useRef([]);
   const buscadorLabRef = useRef(null);
+  const buscadorServRef = useRef(null);
   const horariosCacheRef = useRef(new Map());
 
   // Ranking de médicos (ayuda: si falla, se ordena por nombre).
@@ -329,13 +331,26 @@ export default function AsistenteAtencion({
     } finally { setOcupado(false); }
   };
 
-  const agregarServicio = async (f) => {
-    if (ocupado) return;
+  // Ecografía, rayos X y procedimientos: se eligen varios (como en laboratorio) y se agregan juntos.
+  const elegirServicioYSeguir = (f) => {
+    setSeleccionServ((prev) => (prev[f.clave] ? prev : { ...prev, [f.clave]: f }));
+    setBusquedaServicio("");
+    window.setTimeout(() => buscadorServRef.current?.focus(), 0);
+  };
+  const quitarServicio = (clave) => setSeleccionServ((prev) => {
+    const sig = { ...prev };
+    delete sig[clave];
+    return sig;
+  });
+  const agregarServiciosElegidos = async () => {
+    const filas = Object.values(seleccionServ);
+    if (filas.length === 0 || ocupado) return;
     setOcupado(true);
     try {
-      const ok = await onAgregarServicio(f);
+      const ok = await onAgregarServicios(filas);
       if (ok) {
-        setMensaje(`${f.tarifa.descripcion || f.tarifa.nombre} agregado`);
+        setMensaje(filas.length === 1 ? `${filas[0].tarifa.descripcion || filas[0].tarifa.nombre} agregado` : `${filas.length} servicios agregados`);
+        setSeleccionServ({});
         setBusquedaServicio("");
         setPaso("mas");
       }
@@ -365,6 +380,7 @@ export default function AsistenteAtencion({
     if (s.id === "paquetes") { setPaso("paquete"); return; }
     setTipoServicio(s.id);
     setBusquedaServicio("");
+    setSeleccionServ({});
     setPaso("servicio");
   };
 
@@ -670,39 +686,66 @@ export default function AsistenteAtencion({
   }
 
   if (paso === "servicio") {
-    const info = SERVICIOS.find((s) => s.id === tipoServicio);
+    const info = SERVICIOS.find((x) => x.id === tipoServicio);
     titulo = info ? `${info.icono} ${info.etiqueta}` : "Servicio";
     const q = norm(busquedaServicio).split(/\s+/).filter(Boolean);
     const lista = (catalogoServicios || [])
       .filter((f) => f.tipo === tipoServicio)
-      .filter((f) => q.length === 0 || q.every((p) => norm(`${f.tarifa.descripcion || f.tarifa.nombre} ${medicoDe(f.tarifa)}`).includes(p)))
-      .sort((a, b) => String(a.tarifa.descripcion || "").localeCompare(String(b.tarifa.descripcion || "")));
-    subtitulo = "Escribe para buscar y toca el servicio para agregarlo.";
-    lista.slice(0, 9).forEach((f) => acciones.push(() => agregarServicio(f)));
+      .filter((f) => q.length === 0 || q.every((pal) => norm(`${f.tarifa.descripcion || f.tarifa.nombre} ${medicoDe(f.tarifa)}`).includes(pal)))
+      .sort((x, y) => String(x.tarifa.descripcion || "").localeCompare(String(y.tarifa.descripcion || "")));
+    subtitulo = "Escribe y pulsa Enter para elegir el primero; puedes elegir varios.";
+    lista.slice(0, 9).forEach((f) => acciones.push(() => elegirServicioYSeguir(f)));
+    const elegidas = Object.values(seleccionServ);
+    const totalSel = elegidas.reduce((acc, f) => acc + precioDe(f.tipo, f.tarifa), 0);
     contenido = (
       <div className="space-y-3">
         <input
+          ref={buscadorServRef}
           type="search"
           value={busquedaServicio}
           onChange={(e) => setBusquedaServicio(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && lista.length > 0 && q.length > 0) { e.preventDefault(); elegirServicioYSeguir(lista[0]); } }}
           placeholder="Buscar…"
           className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
           autoFocus
         />
-        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "44vh" }}>
+        {elegidas.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {elegidas.map((f) => (
+              <button key={f.clave} type="button" onClick={() => quitarServicio(f.clave)} className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-200" title="Quitar">
+                {f.tarifa.descripcion || f.tarifa.nombre} ✕
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "34vh" }}>
           {lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay servicios que coincidan.</div>}
-          {lista.map((f, i) => (
-            <Opcion
-              key={f.clave}
-              numero={i < 9 ? String(i + 1) : ""}
-              titulo={f.tarifa.descripcion || f.tarifa.nombre}
-              detalle={medicoDe(f.tarifa)}
-              derecha={cubiertoPorContrato(f.tipo, f.tarifa) ? "Sin costo" : soles(precioDe(f.tipo, f.tarifa))}
-              onClick={() => agregarServicio(f)}
-              deshabilitada={ocupado}
-            />
-          ))}
+          {lista.slice(0, 80).map((f, i) => {
+            const sel = Boolean(seleccionServ[f.clave]);
+            return (
+              <button
+                key={f.clave}
+                type="button"
+                onClick={() => (sel ? quitarServicio(f.clave) : elegirServicioYSeguir(f))}
+                className={`flex w-full items-center gap-3 rounded-2xl border px-4 py-3 text-left ${sel ? "border-emerald-500 bg-emerald-50" : "border-slate-300 bg-white hover:border-slate-400 hover:bg-slate-50"}`}
+              >
+                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-sm font-bold ${sel ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 bg-white text-transparent"}`} aria-hidden="true">✓</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-base font-semibold text-slate-900">{i < 9 ? <span className="mr-2 text-xs text-slate-400">{i + 1}</span> : null}{f.tarifa.descripcion || f.tarifa.nombre}</span>
+                  {medicoDe(f.tarifa) ? <span className="block truncate text-xs text-slate-500">{medicoDe(f.tarifa)}</span> : null}
+                </span>
+                <span className="shrink-0 text-base font-bold">{cubiertoPorContrato(f.tipo, f.tarifa) ? "Sin costo" : soles(precioDe(f.tipo, f.tarifa))}</span>
+              </button>
+            );
+          })}
         </div>
+        <Opcion
+          destacada
+          titulo={elegidas.length === 0 ? "Elige al menos un servicio" : ocupado ? "Agregando…" : `Agregar ${elegidas.length} al carrito`}
+          detalle={elegidas.length > 0 ? `Total ${soles(totalSel)}` : ""}
+          onClick={agregarServiciosElegidos}
+          deshabilitada={elegidas.length === 0 || ocupado}
+        />
       </div>
     );
   }
