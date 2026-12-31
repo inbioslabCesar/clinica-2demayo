@@ -863,23 +863,21 @@ export default function AsistenteAtencion({
             ))}
           </div>
         )}
-        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "36vh" }}>
-          {lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay exámenes que coincidan.</div>}
-          {lista.slice(0, 80).map((e, i) => {
-            const sel = seleccionLab[e.id];
-            const orden = rankIdx.has(Number(e.id)) && rankIdx.get(Number(e.id)) < 10;
-            return (
-              <div key={e.id} className={`rounded-2xl border ${sel ? "border-emerald-500 bg-emerald-50" : "border-slate-300 bg-white"}`}>
-                <button type="button" onClick={() => (sel ? alternarExamen(e) : elegirExamenYSeguir(e))} className="flex w-full items-center gap-3 px-4 py-3 text-left">
-                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-sm font-bold ${sel ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 bg-white text-transparent"}`} aria-hidden="true">✓</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-base font-semibold text-slate-900">{i < 9 ? <span className="mr-2 text-xs text-slate-400">{i + 1}</span> : null}{e.nombre}</span>
-                    <span className="block truncate text-xs text-slate-500">{[e.categoria, orden ? "Más pedido" : "", examenCubierto(e) ? "Cubierto por contrato" : ""].filter(Boolean).join(" · ")}</span>
-                  </span>
-                  <span className="shrink-0 text-base font-bold">{examenCubierto(e) ? "Sin costo" : soles(precioExamen(e))}</span>
-                </button>
-                {sel && (
-                  <div className="border-t border-emerald-200 px-4 py-2.5">
+        {idsSel.length > 0 && (
+          <div className="space-y-2 overflow-y-auto rounded-2xl border border-emerald-300 bg-emerald-50 p-2" style={{ maxHeight: "30vh" }}>
+            <div className="px-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">Elegidos ({idsSel.length})</div>
+            {idsSel.map((id) => {
+              const e = (examenesLab || []).find((x) => String(x.id) === String(id));
+              const sel = seleccionLab[id];
+              if (!e || !sel) return null;
+              return (
+                <div key={id} className="rounded-xl bg-white px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-sm font-semibold text-slate-900">{e.nombre}</span>
+                    <span className="shrink-0 text-sm font-bold">{examenCubierto(e) ? "Sin costo" : soles(precioExamen(e))}</span>
+                    <button type="button" onClick={() => alternarExamen(e)} className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold text-slate-500 hover:bg-slate-100" aria-label="Quitar">✕ Quitar</button>
+                  </div>
+                  <div className="mt-2">
                     <button type="button" onClick={() => cambiarDerivacion(e.id, { derivado: !sel.derivado })} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${sel.derivado ? "border-amber-500 bg-amber-100 text-amber-800" : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"}`}>
                       {sel.derivado ? "↗ Derivado a laboratorio externo (quitar)" : "↗ Derivar a laboratorio externo"}
                     </button>
@@ -895,7 +893,26 @@ export default function AsistenteAtencion({
                       </div>
                     )}
                   </div>
-                )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "26vh" }}>
+          {lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay exámenes que coincidan.</div>}
+          {lista.slice(0, 80).map((e, i) => {
+            const sel = seleccionLab[e.id];
+            const orden = rankIdx.has(Number(e.id)) && rankIdx.get(Number(e.id)) < 10;
+            return (
+              <div key={e.id} className={`rounded-2xl border ${sel ? "border-emerald-500 bg-emerald-50" : "border-slate-300 bg-white"}`}>
+                <button type="button" onClick={() => (sel ? alternarExamen(e) : elegirExamenYSeguir(e))} className="flex w-full items-center gap-3 px-4 py-3 text-left">
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-sm font-bold ${sel ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 bg-white text-transparent"}`} aria-hidden="true">✓</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-base font-semibold text-slate-900">{i < 9 ? <span className="mr-2 text-xs text-slate-400">{i + 1}</span> : null}{e.nombre}</span>
+                    <span className="block truncate text-xs text-slate-500">{[e.categoria, orden ? "Más pedido" : "", examenCubierto(e) ? "Cubierto por contrato" : ""].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="shrink-0 text-base font-bold">{examenCubierto(e) ? "Sin costo" : soles(precioExamen(e))}</span>
+                </button>
               </div>
             );
           })}
@@ -983,7 +1000,38 @@ export default function AsistenteAtencion({
           className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
           autoFocus
         />
-        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "40vh" }}>
+        {elegidos.length > 0 && (
+          <div className="space-y-2 overflow-y-auto rounded-2xl border border-emerald-300 bg-emerald-50 p-2" style={{ maxHeight: "30vh" }}>
+            <div className="px-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">Elegidos ({elegidos.length})</div>
+            {elegidos.map(({ med: m, presentacion, cantidad }) => {
+              const pu = precioVentaUnidad(m);
+              const linea = precioLineaCarritoFarmacia({ precioUnidad: pu, presentacion, unidadesPorCaja: unidadesPorCajaDe(m) }) * cantidad;
+              return (
+                <div key={m.id} className="rounded-xl bg-white px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-sm font-semibold text-slate-900">{m.nombre}</span>
+                    <button type="button" onClick={() => quitarMedicamento(m.id)} className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold text-slate-500 hover:bg-slate-100" aria-label="Quitar">✕ Quitar</button>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 text-sm font-semibold">
+                      {[["unidad", "Unidad"], ["caja", "Caja"]].map(([val, et]) => (
+                        <button key={val} type="button" disabled={cantidadMaxima(m, val) <= 0} onClick={() => cambiarPresentacionFarm(m.id, val)} className={`px-4 py-2 disabled:opacity-40 ${presentacion === val ? "text-white" : "bg-white text-slate-600"}`} style={presentacion === val ? { backgroundColor: "var(--color-primary)" } : undefined}>{et}</button>
+                      ))}
+                    </div>
+                    <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white">
+                      <button type="button" onClick={() => cambiarCantidadFarm(m.id, cantidad - 1)} className="px-4 py-2 text-lg font-bold text-slate-600 hover:bg-slate-50" aria-label="Menos">−</button>
+                      <input type="number" min="1" max={cantidadMaxima(m, presentacion)} value={cantidad} onChange={(e) => cambiarCantidadFarm(m.id, e.target.value)} className="w-14 border-x border-slate-300 py-2 text-center text-base font-semibold" aria-label="Cantidad" />
+                      <button type="button" onClick={() => cambiarCantidadFarm(m.id, cantidad + 1)} className="px-4 py-2 text-lg font-bold text-slate-600 hover:bg-slate-50" aria-label="Más">+</button>
+                    </div>
+                    <span className="text-xs text-slate-500">máx. {cantidadMaxima(m, presentacion)}</span>
+                    <span className="ml-auto text-sm font-bold">{soles(linea)}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "26vh" }}>
           {cargandoFarm && lista.length === 0 && [0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-2xl bg-slate-100" />)}
           {errorFarm && <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{errorFarm}</div>}
           {!cargandoFarm && !errorFarm && lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay medicamentos que coincidan.</div>}
@@ -1011,22 +1059,6 @@ export default function AsistenteAtencion({
                     <span className="block text-xs font-normal text-slate-500">{soles(pc)} / caja</span>
                   </span>
                 </button>
-                {sel && (
-                  <div className="flex flex-wrap items-center gap-3 border-t border-emerald-200 px-4 py-2.5">
-                    <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 text-sm font-semibold">
-                      {[["unidad", "Unidad"], ["caja", "Caja"]].map(([val, et]) => (
-                        <button key={val} type="button" disabled={cantidadMaxima(m, val) <= 0} onClick={() => cambiarPresentacionFarm(m.id, val)} className={`px-4 py-2 disabled:opacity-40 ${sel.presentacion === val ? "text-white" : "bg-white text-slate-600"}`} style={sel.presentacion === val ? { backgroundColor: "var(--color-primary)" } : undefined}>{et}</button>
-                      ))}
-                    </div>
-                    <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white">
-                      <button type="button" onClick={() => cambiarCantidadFarm(m.id, sel.cantidad - 1)} className="px-4 py-2 text-lg font-bold text-slate-600 hover:bg-slate-50" aria-label="Menos">−</button>
-                      <input type="number" min="1" max={cantidadMaxima(m, sel.presentacion)} value={sel.cantidad} onChange={(e) => cambiarCantidadFarm(m.id, e.target.value)} className="w-14 border-x border-slate-300 py-2 text-center text-base font-semibold" aria-label="Cantidad" />
-                      <button type="button" onClick={() => cambiarCantidadFarm(m.id, sel.cantidad + 1)} className="px-4 py-2 text-lg font-bold text-slate-600 hover:bg-slate-50" aria-label="Más">+</button>
-                    </div>
-                    <span className="text-xs text-slate-500">máx. {cantidadMaxima(m, sel.presentacion)}</span>
-                    <span className="ml-auto text-sm font-bold">{soles(precioLineaCarritoFarmacia({ precioUnidad: pu, presentacion: sel.presentacion, unidadesPorCaja: unidadesPorCajaDe(m) }) * sel.cantidad)}</span>
-                  </div>
-                )}
               </div>
             );
           })}
