@@ -1,4 +1,5 @@
 import { avisoCorto } from "../utils/avisos";
+import { precioLineaCarritoFarmacia, presentacionDeDescripcion } from "../utils/farmaciaCarrito";
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { FaPlus, FaTimes } from "react-icons/fa";
@@ -689,10 +690,16 @@ export default function FarmaciaCotizadorPage({ usuario }) {
       return;
     }
 
+    // Precio de la línea en el carrito: una caja lleva el precio de la caja (unidad x unidades por caja), porque el carrito multiplica precio x cantidad.
+    const precioCarritoDe = (detalle) => precioLineaCarritoFarmacia({
+      precioUnidad: detalle?.precio_unitario,
+      presentacion: presentacionDeDescripcion(detalle?.descripcion),
+      unidadesPorCaja: unidadesPorCaja[detalle?.servicio_id] || 30,
+    });
+
     const yaExisteEnCarrito = (detalle) => {
-      const descripcion = String(detalle?.descripcion || '').toLowerCase();
-      const presentacion = descripcion.includes('(caja)') ? 'caja' : 'unidad';
-      const precio = Number(detalle?.precio_unitario || 0);
+      const presentacion = presentacionDeDescripcion(detalle?.descripcion);
+      const precio = precioCarritoDe(detalle);
       return Array.isArray(cart?.items) && cart.items.some((it) => {
         if (String(it?.serviceType || '').toLowerCase() !== 'farmacia') return false;
         if (Number(it?.serviceId || 0) !== Number(detalle?.servicio_id || 0)) return false;
@@ -722,8 +729,8 @@ export default function FarmaciaCotizadorPage({ usuario }) {
         serviceId: d.servicio_id,
         description: d.descripcion,
         quantity: Number(d.cantidad || 1),
-        unitPrice: Number(d.precio_unitario || 0),
-        presentation: String(d.descripcion || '').toLowerCase().includes('(caja)') ? 'caja' : 'unidad',
+        unitPrice: precioCarritoDe(d),
+        presentation: presentacionDeDescripcion(d.descripcion),
         source: 'farmacia',
       })),
     });
