@@ -116,6 +116,12 @@ if (isset($_SESSION['usuario'])) {
     if (($isPlantillasImagenologia || $isAssetsImagenologia) && $method === 'GET') {
         $rolesPermitidos[] = 'medico';
     }
+    // Foto del paciente: la ven (solo lectura) médicos y enfermería; subir o quitar queda para recepción y administración.
+    $isPacienteFoto = strpos($_SERVER['SCRIPT_NAME'], 'api_paciente_foto.php') !== false;
+    if ($isPacienteFoto && $method === 'GET') {
+        $rolesPermitidos[] = 'medico';
+        $rolesPermitidos[] = 'enfermero';
+    }
     if ($isContinuidadClinica) {
         $rolesPermitidos[] = 'medico';
     }
