@@ -5,8 +5,7 @@
  *  POST {accion:'registrar', tipo:'servicio', cotizacion_id, servicio_tipo, fecha, paciente_id}
  *  POST {accion:'registrar_todo', paciente_id}      -> todas las citas de hoy del paciente que aun no tienen llegada
  *  POST {accion:'anular', (mismo descriptor), motivo}
- * Roles: registrar -> administrador, recepcionista, enfermero, laboratorista; el medico solo para estudios de imagen
- *        (tipo 'servicio' de area imagen, desde su panel de imagenologia); anular -> administrador, recepcionista.
+ * Roles: registrar -> administrador, recepcionista, enfermero, laboratorista; anular -> administrador, recepcionista.
  */
 require_once __DIR__ . '/init_api.php';
 if (!defined('SKIP_PDO_INIT')) {
@@ -65,11 +64,7 @@ function ll_resolver_cita(mysqli $conn, array $p, int $pacienteId): ?array {
 }
 
 if ($accion === 'registrar' || $accion === 'registrar_todo') {
-    $esMedicoDeImagen = $rol === 'medico'
-        && $accion === 'registrar'
-        && trim((string)($payload['tipo'] ?? '')) === 'servicio'
-        && LlegadasPaciente::areaDeServicio($payload['servicio_tipo'] ?? '') === 'imagen';
-    if (!in_array($rol, ['administrador', 'recepcionista', 'enfermero', 'laboratorista'], true) && !$esMedicoDeImagen) {
+    if (!in_array($rol, ['administrador', 'recepcionista', 'enfermero', 'laboratorista'], true)) {
         ll_responder(403, ['success' => false, 'error' => 'No autorizado']);
     }
     LlegadasPaciente::asegurarEsquema($conn);
