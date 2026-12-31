@@ -1441,7 +1441,14 @@ try {
     // Escribir HTML
     $htmlFinal = img_pdf_escalar_cuerpo($html, img_pdf_font_scale_factor($pdfFontScale));
     if (isset($armarEncabezadoHoja)) {
-        [$htmlFinal, $encabezadoPrimeraHoja] = img_pdf_encabezados_por_hoja($htmlFinal, $armarEncabezadoHoja);
+        // Las hojas nuevas (con su propio banner) son "hojas con nombre": necesitan el pie (firma, datos de la clinica, pagina X de Y) declarado
+        // tambien para ellas; si no, solo la primera hoja sale con firma.
+        $pieHoja = '<htmlpagefooter name="piepagina">' . $footerHtml . '</htmlpagefooter>';
+        $htmlFinal = (string)preg_replace('/<body([^>]*)>/i', '<body$1>' . $pieHoja, $htmlFinal, 1, $reemplazos);
+        if (empty($reemplazos)) {
+            $htmlFinal = $pieHoja . $htmlFinal;
+        }
+        [$htmlFinal, $encabezadoPrimeraHoja] = img_pdf_encabezados_por_hoja($htmlFinal, $armarEncabezadoHoja, 'piepagina');
         $mpdf->SetHTMLHeader($encabezadoPrimeraHoja);
     } else {
         $htmlFinal = (string)preg_replace('/<!--HOJA:[01]\|[A-Za-z0-9+\/=]*-->/', '', $htmlFinal);

@@ -4646,6 +4646,34 @@ prueba('imagenologia: el texto largo imprime en negrita lo marcado con ** (pegad
     verdadero(strpos(img_texto_rico_html("Cabeza: <img src=x onerror=1>\nCuello: ok"), '<img') === false);
 });
 
+prueba('imagenologia PDF: las hojas nuevas (con nombre) llevan tambien el pie con la firma; sin el, solo la primera hoja sale firmada', function () use ($root) {
+    $arma = static fn(string $t): string => '<div>ENC ' . $t . '</div>';
+    $m1 = img_pdf_marcador_hoja(['nueva_hoja' => true, 'encabezado_titulo' => 'MAMA']);
+    $html = '<html><head></head><body><p>uno</p>' . $m1 . '<p>dos</p></body></html>';
+    [$conPie] = img_pdf_encabezados_por_hoja($html, $arma, 'piepagina');
+    verdadero(str_contains($conPie, '@page hoja1 { header: html_hoja1; footer: html_piepagina; }'), 'la hoja con nombre declara el pie');
+    [$sinPie] = img_pdf_encabezados_por_hoja($html, $arma);
+    verdadero(!str_contains($sinPie, 'footer:'), 'compatibilidad: sin nombre de pie no cambia nada');
+
+    // Con mPDF real (si hay pdftotext en la maquina): la segunda hoja debe traer el pie.
+    $pdftotext = trim((string)@shell_exec(PHP_OS_FAMILY === 'Windows' ? 'where pdftotext 2>NUL' : 'command -v pdftotext 2>/dev/null'));
+    if ($pdftotext === '' || !class_exists('Mpdf\\Mpdf')) { return; }
+    $pie = '<div>PIE_FIRMA Pagina {PAGENO} de {nbpg}</div>';
+    $mpdf = new \Mpdf\Mpdf(['margin_bottom' => 44, 'margin_footer' => 4, 'tempDir' => sys_get_temp_dir() . '/mpdf_run_' . getmypid()]);
+    $mpdf->SetHTMLFooter($pie);
+    [$h, $ini] = img_pdf_encabezados_por_hoja(str_replace('<body>', '<body><htmlpagefooter name="piepagina">' . $pie . '</htmlpagefooter>', $html), $arma, 'piepagina');
+    $mpdf->SetHTMLHeader($ini);
+    $mpdf->WriteHTML($h);
+    $archivo = tempnam(sys_get_temp_dir(), 'pdfpie') . '.pdf';
+    $mpdf->Output($archivo, \Mpdf\Output\Destination::FILE);
+    try {
+        $p2 = (string)shell_exec('pdftotext -f 2 -l 2 ' . escapeshellarg($archivo) . ' - 2>&1');
+        verdadero(str_contains($p2, 'PIE_FIRMA'), 'la segunda hoja trae el pie con la firma: ' . trim($p2));
+    } finally {
+        @unlink($archivo);
+    }
+});
+
 prueba('imagenologia: la fecha probable de parto calculada se conserva al normalizar y solo vale en campos Fecha', function () {
     $norm = img_normalize_secciones([['id' => 's', 'nombre' => 'S', 'campos' => [
         ['id' => 'fur', 'type' => 'date', 'label' => 'FUR'],
