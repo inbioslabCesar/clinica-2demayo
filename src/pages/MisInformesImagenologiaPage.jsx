@@ -215,39 +215,6 @@ function colaEstadoBadge(value) {
 export default function MisInformesImagenologiaPage({ usuario }) {
   const navigate = useNavigate();
   const [ordenes, setOrdenes] = useState([]);
-  // "Llegó": hora a la que el paciente llegó a ESTE estudio (por servicio de la cotización). Solo citas de hoy.
-  const puedeMarcarLlegada = (orden) => (
-    !orden?.llegada_en
-    && String(orden?.llegada_clave || "").startsWith("serv:")
-    && Number(orden?.paciente_id || 0) > 0
-    && String(orden?.fecha_programada || orden?.fecha || "").slice(0, 10) === new Date().toLocaleDateString("en-CA")
-  );
-  const marcarLlegada = async (orden) => {
-    try {
-      const res = await authFetch("api_llegadas.php", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          accion: "registrar",
-          paciente_id: Number(orden.paciente_id),
-          tipo: "servicio",
-          cotizacion_id: Number(orden.cotizacion_id || 0),
-          servicio_tipo: "imagenologia",
-          fecha: String(orden.fecha_programada || orden.fecha || "").slice(0, 10),
-        }),
-      });
-      const data = await res.json();
-      if (!data?.success) throw new Error(data?.error || "No se pudo registrar la llegada");
-      const porClave = new Map((data.llegadas || []).map((l) => [String(l.clave), l]));
-      setOrdenes((prev) => prev.map((o) => {
-        const l = porClave.get(String(o.llegada_clave || ""));
-        return l ? { ...o, llegada_en: l.llegada_en, espera_min: l.espera_min ?? 0 } : o;
-      }));
-    } catch (err) {
-      window.alert(err?.message || "No se pudo registrar la llegada");
-    }
-  };
-
   const [tipo, setTipo] = useState("todos");
   const [busqueda, setBusqueda] = useState("");
   const [busquedaDebounced, setBusquedaDebounced] = useState("");
@@ -560,11 +527,6 @@ export default function MisInformesImagenologiaPage({ usuario }) {
                       <div className="min-w-0">
                         <p className="text-xs text-slate-700">{formatearFechaProgramada(orden.fecha_programada, orden.hora_programada)}</p>
                         <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} className="mt-1" />
-                        {puedeMarcarLlegada(orden) && (
-                          <button type="button" onClick={() => marcarLlegada(orden)} className="mt-1 rounded-lg border border-emerald-300 bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-emerald-700">
-                            Llegó
-                          </button>
-                        )}
                         <p className="mt-0.5 text-xs text-slate-500">Solicitado: {formatearFechaSolicitud(orden.fecha)}</p>
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colaEstadoBadge(orden.cola_estado)}`}>
@@ -657,11 +619,6 @@ export default function MisInformesImagenologiaPage({ usuario }) {
                       {(orden.servicios_nombres || []).length > 0 && <p className="mt-1 text-xs text-slate-500">{orden.servicios_nombres.join(" · ")}</p>}
                       <p className="mt-1 text-xs text-slate-500">Programado: {formatearFechaProgramada(orden.fecha_programada, orden.hora_programada)}</p>
                       <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} className="mt-1" />
-                      {puedeMarcarLlegada(orden) && (
-                        <button type="button" onClick={() => marcarLlegada(orden)} className="mt-1 rounded-lg border border-emerald-300 bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-emerald-700">
-                          Llegó
-                        </button>
-                      )}
                       <p className="mt-1 text-xs text-slate-500">Solicitado: {formatearFechaSolicitud(orden.fecha)}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-1">
                         <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colaEstadoBadge(orden.cola_estado)}`}>
