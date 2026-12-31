@@ -101,6 +101,7 @@ export default function AsistenteAtencion({
   const [busquedaLab, setBusquedaLab] = useState("");
   const [categoriaLab, setCategoriaLab] = useState("");
   const opcionesRef = useRef([]);
+  const buscadorLabRef = useRef(null);
   const horariosCacheRef = useRef(new Map());
 
   // Ranking de médicos (ayuda: si falla, se ordena por nombre).
@@ -321,6 +322,13 @@ export default function AsistenteAtencion({
     setTipoServicio(s.id);
     setBusquedaServicio("");
     setPaso("servicio");
+  };
+
+  // Al elegir un examen (clic o Enter) se limpia la búsqueda y el cursor vuelve al buscador para escribir el siguiente.
+  const elegirExamenYSeguir = (ex) => {
+    setSeleccionLab((prev) => (prev[ex.id] ? prev : { ...prev, [ex.id]: { derivado: false, laboratorio: "", tipo: "", valor: "" } }));
+    setBusquedaLab("");
+    window.setTimeout(() => buscadorLabRef.current?.focus(), 0);
   };
 
   const alternarExamen = (ex) => {
@@ -680,7 +688,18 @@ export default function AsistenteAtencion({
     }, 0);
     contenido = (
       <div className="space-y-3">
-        <input type="search" value={busquedaLab} onChange={(e) => setBusquedaLab(e.target.value)} placeholder="Buscar examen…" className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base" autoFocus />
+        <input
+          ref={buscadorLabRef}
+          type="search"
+          value={busquedaLab}
+          onChange={(e) => setBusquedaLab(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && lista.length > 0 && q.length > 0) { e.preventDefault(); elegirExamenYSeguir(lista[0]); }
+          }}
+          placeholder="Escribe el examen y pulsa Enter para elegir el primero…"
+          className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
+          autoFocus
+        />
         {categorias.length > 1 && (
           <div className="flex flex-wrap gap-1.5">
             {["", ...categorias].map((c) => (
@@ -697,7 +716,7 @@ export default function AsistenteAtencion({
             const orden = rankIdx.has(Number(e.id)) && rankIdx.get(Number(e.id)) < 10;
             return (
               <div key={e.id} className={`rounded-2xl border ${sel ? "border-emerald-500 bg-emerald-50" : "border-slate-300 bg-white"}`}>
-                <button type="button" onClick={() => alternarExamen(e)} className="flex w-full items-center gap-3 px-4 py-3 text-left">
+                <button type="button" onClick={() => (sel ? alternarExamen(e) : elegirExamenYSeguir(e))} className="flex w-full items-center gap-3 px-4 py-3 text-left">
                   <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-sm font-bold ${sel ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 bg-white text-transparent"}`} aria-hidden="true">✓</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-base font-semibold text-slate-900">{i < 9 ? <span className="mr-2 text-xs text-slate-400">{i + 1}</span> : null}{e.nombre}</span>
