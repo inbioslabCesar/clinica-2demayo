@@ -480,10 +480,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'DELETE') {
             echo json_encode(['success' => false, 'error' => 'No se puede eliminar el paciente porque tiene atenciones registradas.']);
             exit;
         }
+        // Foto del paciente (si existe la columna): se borran sus archivos junto con el paciente.
+        $fotoAnterior = null;
+        $colFoto = $conn->query("SHOW COLUMNS FROM pacientes LIKE 'foto'");
+        if ($colFoto && $colFoto->num_rows > 0) {
+            $stmtFoto = $conn->prepare('SELECT foto FROM pacientes WHERE id = ?');
+            $stmtFoto->bind_param('i', $id);
+            $stmtFoto->execute();
+            $fotoAnterior = $stmtFoto->get_result()->fetch_assoc()['foto'] ?? null;
+            $stmtFoto->close();
+        }
         // Si no tiene atenciones, eliminar normalmente
         $stmt = $conn->prepare("DELETE FROM pacientes WHERE id = ?");
         $stmt->bind_param('i', $id);
         if ($stmt->execute()) {
+            if ($fotoAnterior) {
+                require_once __DIR__ . '/modules/FotoPerfil.php';
+                FotoPerfil::eliminarArchivos($fotoAnterior, __DIR__, FotoPerfil::CARPETA_PACIENTES);
+            }
             echo json_encode(['success' => true]);
         } else {
             echo json_encode(['success' => false, 'error' => 'Error al eliminar paciente: ' . $stmt->error]);
