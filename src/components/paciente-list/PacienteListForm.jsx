@@ -2,6 +2,7 @@ import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import React, { useState, useRef, useEffect } from "react";
 import { BASE_URL } from "../../config/config";
 import Swal from "sweetalert2";
+import { avisoCorto } from "../../utils/avisos";
 import withReactContent from "sweetalert2-react-content";
 import { authFetch } from "../../utils/apiClient";
 import DatosBasicos from "./DatosBasicos.jsx";
@@ -521,8 +522,13 @@ function PacienteListForm({ initialData = {}, onRegistroExitoso, guardarPaciente
     });
   };
 
+  // "Guardar y cotizar": guarda y abre de inmediato la Mesa de atención con este paciente.
+  const cotizarTrasGuardarRef = useRef(false);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const cotizarTrasGuardar = cotizarTrasGuardarRef.current;
+    cotizarTrasGuardarRef.current = false;
     setLoading(true);
     setError("");
     try {
@@ -605,7 +611,12 @@ function PacienteListForm({ initialData = {}, onRegistroExitoso, guardarPaciente
       const guardar = typeof guardarPaciente === "function" ? guardarPaciente : guardarPacienteFallback;
       const result = await guardar(formToSend);
 
-      if (result.success) {
+      if (result.success && cotizarTrasGuardar && Number(result.paciente?.id || 0) > 0) {
+        avisoCorto(Swal, form.id ? "Paciente actualizado" : "Paciente registrado");
+        if (typeof onRegistroExitoso === "function") {
+          onRegistroExitoso(result.paciente, { redirectTo: `/seleccionar-servicio?paciente_id=${Number(result.paciente.id)}` });
+        }
+      } else if (result.success) {
         const canBackToAtenciones = Boolean(form.id) && String(postSaveBackTo || "").startsWith("/");
         const successResult = await Swal.fire({
           icon: "success",
@@ -719,6 +730,7 @@ function PacienteListForm({ initialData = {}, onRegistroExitoso, guardarPaciente
           <button
             type="submit"
             ref={submitBtnRef}
+            onClick={() => { cotizarTrasGuardarRef.current = false; }}
             className="w-full bg-purple-800 hover:bg-purple-900 text-white rounded-lg px-4 py-3 font-bold text-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
             disabled={loading || dniLookup.status === "checking"}
           >
@@ -752,6 +764,14 @@ function PacienteListForm({ initialData = {}, onRegistroExitoso, guardarPaciente
             ) : (
               "Registrar Paciente"
             )}
+          </button>
+          <button
+            type="submit"
+            onClick={() => { cotizarTrasGuardarRef.current = true; }}
+            className="mt-2 w-full rounded-lg border-2 border-purple-800 bg-white px-4 py-3 text-lg font-bold text-purple-800 transition-colors hover:bg-purple-50 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={loading || dniLookup.status === "checking"}
+          >
+            {form.id ? "Guardar y cotizar" : "Registrar y cotizar"}
           </button>
         </div>
       </form>

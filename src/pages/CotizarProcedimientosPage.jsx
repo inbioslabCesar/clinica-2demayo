@@ -611,6 +611,8 @@ export default function CotizarProcedimientosPage() {
         cotizacion_id: cotizacionIdEdicion > 0 ? Number(cotizacionIdEdicion) : 0,
         ...programacion,
         consulta_id: cotizacionIdEdicion > 0 ? consultaBaseId : 0,
+        // Un médico sin horario regular ese día no bloquea ni pregunta "fuera de horario" (como una consulta espontánea).
+        omitir_si_sin_horario_regular: proc.medico_id ? 1 : 0,
         omitir_alerta_fuera_horario: coincideProgramacionBase ? 1 : 0,
         permitir_cruce_horario_base: coincideProgramacionBase ? 1 : 0,
         ...(proc.medico_id ? { medico_id: Number(proc.medico_id) } : {})
@@ -704,6 +706,7 @@ export default function CotizarProcedimientosPage() {
         medicoId: Number(d.medico_id || 0) || null,
         fechaProgramada: String(d.fecha_programada || ""),
         horaProgramada: String(d.hora_programada || ""),
+        sinHorarioMedico: Boolean(d.omitir_si_sin_horario_regular),
       })),
     });
     if (!carritoActualizado) return;

@@ -129,7 +129,7 @@ const EstadoCuentaContratoPage = lazy(() =>
 );
 const FarmaciaVentasPage = lazy(() => import("./pages/FarmaciaVentasPage.jsx"));
 const SeleccionarServicioPage = lazy(() =>
-  import("./pages/SeleccionarServicioPage.jsx")
+  import("./pages/SeleccionarServicioRouter.jsx")
 );
 const DescuentosPage = lazy(() => import("./pages/DescuentosPage.jsx"));
 const AuditoriaEliminacionesPage = lazy(() => import("./pages/AuditoriaEliminacionesPage.jsx"));
@@ -1558,7 +1558,7 @@ function App() {
                         rolesPermitidos={["administrador", "recepcionista"]}
                         permisosRequeridos={["ver_cotizaciones"]}
                       >
-                        <SeleccionarServicioPage />
+                        <SeleccionarServicioPage usuario={usuario} />
                       </ProtectedRoute>
                     }
                   />
@@ -1650,7 +1650,7 @@ function App() {
                         rolesPermitidos={["administrador", "recepcionista"]}
                         permisosRequeridos={["ver_cotizaciones"]}
                       >
-                        <CobrarCotizacionPage />
+                        <CobrarCotizacionPage usuario={usuario} />
                       </ProtectedRoute>
                     }
                   />

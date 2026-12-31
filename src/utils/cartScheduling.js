@@ -1,4 +1,4 @@
-import { normalizeDateYmd, normalizeHourHm } from "./dateTime";
+import { normalizeDateYmd, normalizeHourHm } from "./dateTime.js";
 
 function extractCartScheduleAny(item) {
   const fecha = normalizeDateYmd(item?.fechaProgramada || item?.fecha_programada || item?.consultaFecha || "");

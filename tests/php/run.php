@@ -5152,6 +5152,28 @@ prueba('orden de llegada: la hora de registro lleva segundos solo si es el minut
     iguales('18:30:00', ConfiguracionFlujo::horaDeRegistro('18:30:00', '16:14:37'));
 });
 
+prueba('ranking de medicos: cuenta consultas no canceladas y lista con quien se atendio el paciente (BD)', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/RankingMedicos.php';
+    $p = $mysqli->query('SELECT id FROM pacientes ORDER BY id DESC LIMIT 1')->fetch_assoc();
+    $m = $mysqli->query('SELECT id FROM medicos ORDER BY id ASC LIMIT 1')->fetch_assoc();
+    if (!$p || !$m) { return; }
+    $pid = (int)$p['id']; $mid = (int)$m['id'];
+    $fecha = date('Y-m-d');
+    $antes = RankingMedicos::porMedico($mysqli)[$mid] ?? 0;
+    $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado, tipo_consulta) VALUES ($pid, $mid, '$fecha', '03:01:01', 'pendiente', 'programada')");
+    $a = (int)$mysqli->insert_id;
+    $mysqli->query("INSERT INTO consultas (paciente_id, medico_id, fecha, hora, estado, tipo_consulta) VALUES ($pid, $mid, '$fecha', '03:01:02', 'cancelada', 'programada')");
+    $b = (int)$mysqli->insert_id;
+    try {
+        iguales($antes + 1, RankingMedicos::porMedico($mysqli)[$mid] ?? 0, 'la cancelada no cuenta');
+        verdadero(in_array($mid, RankingMedicos::atendidoAntes($mysqli, $pid), true), 'el paciente se atendio con ese medico');
+        iguales([], RankingMedicos::atendidoAntes($mysqli, 0), 'sin paciente no hay historial');
+    } finally {
+        $mysqli->query("DELETE FROM consultas WHERE id IN ($a, $b)");
+    }
+}, true);
+
 prueba('orden de llegada: sin el modo choca la misma hora; con el modo no, y el turno sigue llegada > registro > por llegar (BD)', function () {
     global $mysqli;
     require_once __DIR__ . '/../../modules/ConfiguracionFlujo.php';

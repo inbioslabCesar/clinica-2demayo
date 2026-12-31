@@ -786,6 +786,8 @@ export default function CotizarEcografiaPage() {
         consulta_id: cotizacionIdEdicion > 0 ? Number(programacionConsultaCotizacion?.consultaId || 0) : 0,
         fecha_programada: programacion.fecha,
         hora_programada: programacion.hora,
+        // Un médico sin horario regular ese día no bloquea ni pregunta "fuera de horario" (como una consulta espontánea).
+        omitir_si_sin_horario_regular: tarifa.medico_id ? 1 : 0,
         omitir_alerta_fuera_horario: coincideProgramacionBase ? 1 : 0,
         permitir_cruce_horario_base: coincideProgramacionBase ? 1 : 0,
       } : null;
@@ -919,6 +921,7 @@ export default function CotizarEcografiaPage() {
         horaProgramada: String(d.hora_programada || ""),
         observacionProgramacion: String(d.observacion_programacion || ""),
         adicionalAutorizado: Boolean(d.adicional_autorizado),
+      sinHorarioMedico: Boolean(d.omitir_si_sin_horario_regular),
       }));
 
     if (consultaShiftsByKey.size > 0 && Array.isArray(cart?.items) && cart.items.length > 0) {

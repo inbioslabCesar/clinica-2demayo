@@ -1,5 +1,7 @@
 import { nombreCompletoPaciente } from "../../utils/nombrePaciente";
 import { useEffect, useMemo, useState } from "react";
+import { tipoPermiteCantidad } from "../../utils/cantidadCarrito";
+import AtajosHora from "../comunes/AtajosHora";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuoteCart } from "../../context/QuoteCartContext";
 import { EVENTO_ABRIR_CARRITO } from "../../utils/carritoPaciente";
@@ -116,7 +118,8 @@ const XL_BREAKPOINT = 1280;
 export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { cart, total, count, removeItem, updateQuantity, clearCart, setPatient } = useQuoteCart();
+  const { cart, total, count, removeItem, updateQuantity, updateItemsSchedule, clearCart, setPatient } = useQuoteCart();
+  const [editandoHora, setEditandoHora] = useState(null); // { key, fecha, hora }
   const [desktopOpen, setDesktopOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isDesktopViewport, setIsDesktopViewport] = useState(
@@ -517,6 +520,8 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
         // Consulta espontánea / reservada sin turno: ya es el camino fuera de agenda, no se pregunta "adicional" al registrar.
         omitirAlertaFueraHorario: tipo === "consulta"
           && ["espontanea", "reservada_sin_turno"].includes(String(cartItem?.consultaTipoConsulta || "").toLowerCase()),
+        // Servicios agregados desde la Mesa: un médico sin horario regular ese día no bloquea ni pregunta.
+        omitirSiSinHorarioRegular: Boolean(cartItem?.sinHorarioMedico),
         __index: i,
       };
       const dedupeKey = buildEntryKey(entry);
@@ -1039,7 +1044,41 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
                   const slot = getProgramacionItem(it);
                   const label = formatProgramacionItem(slot.fecha, slot.hora);
                   if (!label) return null;
-                  return <div className="text-[11px] text-indigo-700 mt-0.5">{label}</div>;
+                  const editable = esServicioProgramableParaAgenda(it.serviceType);
+                  const abierto = editandoHora?.key === it.key;
+                  return (
+                    <div className="mt-0.5">
+                      <div className="text-[11px] text-indigo-700">
+                        {label}
+                        {editable && !abierto && (
+                          <button type="button" onClick={() => setEditandoHora({ key: it.key, fecha: slot.fecha, hora: slot.hora })} className="ml-2 font-semibold text-indigo-600 underline hover:text-indigo-800">Cambiar hora</button>
+                        )}
+                      </div>
+                      {abierto && (
+                        <div className="mt-1 space-y-1.5 rounded-md border border-indigo-200 bg-indigo-50 p-2">
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <input type="date" value={editandoHora.fecha} onChange={(e) => setEditandoHora((p) => ({ ...p, fecha: e.target.value }))} className="rounded border border-indigo-200 px-1.5 py-1 text-xs" />
+                            <input type="time" value={editandoHora.hora} onChange={(e) => setEditandoHora((p) => ({ ...p, hora: e.target.value }))} className="rounded border border-indigo-200 px-1.5 py-1 text-xs" />
+                          </div>
+                          <AtajosHora fecha={editandoHora.fecha} hora={editandoHora.hora} onElegir={(h) => setEditandoHora((p) => ({ ...p, hora: h }))} />
+                          <div className="flex flex-wrap gap-1.5">
+                            <button type="button" onClick={() => { updateItemsSchedule([it.key], editandoHora.fecha, editandoHora.hora); setEditandoHora(null); }} className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700">Solo este</button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const claves = cart.items.filter((x) => esServicioProgramableParaAgenda(x.serviceType) && getProgramacionItem(x).hora).map((x) => x.key);
+                                updateItemsSchedule(claves, editandoHora.fecha, editandoHora.hora);
+                                setEditandoHora(null);
+                              }}
+                              className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                            >A todos los servicios</button>
+                            <button type="button" onClick={() => setEditandoHora(null)} className="rounded px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-white">Cancelar</button>
+                          </div>
+                          <div className="text-[10px] text-slate-500">La agenda del médico se valida al registrar.</div>
+                        </div>
+                      )}
+                    </div>
+                  );
                 })()}
                 {(() => {
                   const key = buildProgramacionSlotKey(it);
@@ -1062,21 +1101,35 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
               </button>
             </div>
             <div className="mt-2 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => updateQuantity(it.key, Number(it.quantity || 1) - 1)}
-                  className="w-6 h-6 rounded border border-gray-300 text-gray-700"
-                >
-                  -
-                </button>
-                <span className="text-sm w-6 text-center">{Number(it.quantity || 1)}</span>
-                <button
-                  onClick={() => updateQuantity(it.key, Number(it.quantity || 1) + 1)}
-                  className="w-6 h-6 rounded border border-gray-300 text-gray-700"
-                >
-                  +
-                </button>
-              </div>
+              {tipoPermiteCantidad(it.serviceType) ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => updateQuantity(it.key, Number(it.quantity || 1) - 1)}
+                    className="w-6 h-6 rounded border border-gray-300 text-gray-700"
+                  >
+                    -
+                  </button>
+                  <span className="text-sm w-6 text-center">{Number(it.quantity || 1)}</span>
+                  <button
+                    onClick={() => updateQuantity(it.key, Number(it.quantity || 1) + 1)}
+                    className="w-6 h-6 rounded border border-gray-300 text-gray-700"
+                  >
+                    +
+                  </button>
+                </div>
+              ) : Number(it.quantity || 1) > 1 ? (
+                // Cantidad vieja mayor a 1 en un servicio de cantidad fija: solo se puede corregir hacia 1.
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => updateQuantity(it.key, Number(it.quantity || 1) - 1)}
+                    className="w-6 h-6 rounded border border-gray-300 text-gray-700"
+                    title="Bajar la cantidad"
+                  >
+                    -
+                  </button>
+                  <span className="text-sm text-amber-700">×{Number(it.quantity || 1)}</span>
+                </div>
+              ) : <span />}
               <div className="text-sm font-semibold text-green-700">
                 S/ {(Number(it.unitPrice || 0) * Number(it.quantity || 0)).toFixed(2)}
               </div>
@@ -1145,14 +1198,14 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
           type="button"
           onClick={() => registrarCotizacionCarrito(false)}
           disabled={saving}
-          className={`w-full py-2 rounded font-semibold ${saving ? "bg-gray-300 text-gray-600 cursor-not-allowed" : "bg-indigo-600 text-white hover:bg-indigo-700"}`}
+          className={`w-full py-2 rounded font-semibold border ${saving ? "bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed" : "bg-white text-slate-800 border-slate-300 hover:bg-slate-50"}`}
         >
           {isEditingCotizacion ? "Actualizar cotización" : "Registrar cotización"}
         </button>
         <button
           type="button"
           onClick={() => navigate("/cotizaciones")}
-          className="w-full py-2 rounded bg-indigo-600 text-white font-semibold hover:bg-indigo-700"
+          className="w-full py-1.5 rounded text-sm font-semibold text-slate-600 hover:bg-slate-100"
         >
           Ir a Atenciones
         </button>
@@ -1174,7 +1227,7 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
     <>
       {desktopOpen ? (
         <aside className="hidden xl:block fixed right-4 top-24 z-40 w-80 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden">
-          <div className="px-4 py-3 bg-gradient-to-r from-indigo-600 to-blue-600 text-white flex items-center justify-between">
+          <div className="px-4 py-3 text-white flex items-center justify-between" style={{ backgroundColor: "var(--color-primary)" }}>
             <div>
               <div className="font-semibold">Carrito de Cotizacion</div>
               <div className="text-xs text-white/90">{cart.patientName || `Paciente #${cart.patientId || ""}`}</div>
@@ -1236,7 +1289,7 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
               <span className="h-1.5 w-12 rounded-full bg-gray-300" aria-hidden="true" />
             </div>
 
-            <div className="px-4 py-2 bg-gradient-to-r from-indigo-600 to-blue-600 text-white flex items-center justify-between">
+            <div className="px-4 py-2 text-white flex items-center justify-between" style={{ backgroundColor: "var(--color-primary)" }}>
               <div>
                 <div className="font-semibold">Carrito de Cotizacion</div>
                 <div className="text-xs text-white/90">{cart.patientName || `Paciente #${cart.patientId || ""}`}</div>
