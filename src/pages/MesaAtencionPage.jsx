@@ -25,10 +25,11 @@ import { buildPackageComponents, normalizarPaquetesSecuenciales } from "../utils
 import { paqueteConMedico } from "../utils/paqueteMedico";
 import { precioLineaCarritoFarmacia } from "../utils/farmaciaCarrito";
 import { leerInicio, urlAgendarConsulta } from "../utils/inicioAtencion";
+import { getReferenceHorarioFromCart } from "../utils/cartScheduling";
 import { guardarPreferencia, leerPreferencias, resolverModoMesa } from "../utils/preferenciasUsuario";
 import { tipoPermiteCantidad } from "../utils/cantidadCarrito";
 import { precioVentaUnidad, unidadesDe, unidadesPorCajaDe } from "../utils/farmaciaVenta";
-import { primeraHoraLibreDesde } from "../utils/horaRapida";
+import { primeraHoraLibreDesde, sumarMinutosHm } from "../utils/horaRapida";
 import { nombreCompletoPaciente } from "../utils/nombrePaciente";
 import { construirTarifasConsulta } from "../utils/tarifasConsulta";
 
@@ -434,7 +435,7 @@ export default function MesaAtencionPage({ usuario = null }) {
   };
 
   // Uno o varios servicios (ecografía, rayos X, procedimientos) a la vez: todos quedan en el mismo horario de la atención.
-  const agregarServiciosAgendables = async (filas) => {
+  const agregarServiciosAgendables = async (filas, opciones = null) => {
     const lista = Array.isArray(filas) ? filas : [filas];
     if (lista.length === 0) return false;
     const tiposLista = Array.from(new Set(lista.map((f) => f.tipo)));
@@ -444,8 +445,10 @@ export default function MesaAtencionPage({ usuario = null }) {
     if (!carritoPaciente.ok) return false;
     const itemsCarrito = carritoPaciente.items;
 
-    const fechaBase = String(fecha || getLimaDate()).slice(0, 10);
-    const horaBase = horaElegidaOAhora();
+    // Con `opciones` (día y hora elegidos en el asistente) todos los servicios van a ese horario; sin ellas se usa la barra
+    // "Atención" y, si el carrito ya tiene una atención, se hereda su horario (atención agrupada).
+    const fechaBase = String(opciones?.fecha || fecha || getLimaDate()).slice(0, 10);
+    const horaBase = String(opciones?.hora || horaElegidaOAhora()).slice(0, 5);
     // Los servicios de cantidad fija (ecografía, rayos X) no se repiten: si ya están en el carrito se omiten.
     const yaEnCarrito = (f) => !tipoPermiteCantidad(f.tipo) && (itemsCarrito || []).some((it) => (
       String(it?.serviceType || "").toLowerCase() === f.tipo && Number(it?.serviceId || 0) === Number(f.tarifa.id)
@@ -472,29 +475,47 @@ export default function MesaAtencionPage({ usuario = null }) {
       };
     });
 
-    const detalles = secuenciarDetallesPacienteSinCruce({
-      detalles: detallesIniciales,
-      cartItems: itemsCarrito,
-      fallbackFecha: fechaBase,
-      fallbackHora: horaBase,
-    });
+    const detalles = opciones
+      ? detallesIniciales.map((d) => ({ ...d }))
+      : secuenciarDetallesPacienteSinCruce({
+        detalles: detallesIniciales,
+        cartItems: itemsCarrito,
+        fallbackFecha: fechaBase,
+        fallbackHora: horaBase,
+      });
 
-    // Un médico sin horario regular ese día no bloquea ni pregunta "fuera de horario" (se atiende como una consulta espontánea);
-    // si tiene horario y la hora cae fuera de él, se pregunta como siempre.
-    detalles.forEach((d) => {
-      if (Number(d.medico_id || 0) > 0) {
-        d.omitir_si_sin_horario_regular = 1;
-        d.sin_horario_medico = true;
+    // La hora nunca debe frenar a recepción: ni "fuera de horario regular" ni "horario ocupado" piden confirmación para estos servicios.
+    // Si el horario elegido a mano coincide con otra atención del médico, se pasa solo al siguiente minuto libre.
+    const conMedico = detalles.filter((d) => Number(d.medico_id || 0) > 0);
+    conMedico.forEach((d) => {
+      d.omitir_alerta_fuera_horario = 1;
+      d.permitir_cruce_horario_base = 1;
+      d.omitir_si_sin_horario_regular = 1;
+      d.sin_horario_medico = true;
+    });
+    if (conMedico.length > 0 && !getCachedOrdenLlegada()) {
+      const ocupadas = new Set();
+      await Promise.all(Array.from(new Set(conMedico.map((d) => `${d.medico_id}|${String(d.fecha_programada).slice(0, 10)}`))).map(async (clave) => {
+        const [mid, dia] = clave.split("|");
+        try {
+          const r = await authFetch(`${BASE_URL}api_horarios_disponibles.php?medico_id=${mid}&fecha=${encodeURIComponent(dia)}`, { credentials: "include", cache: "no-store" });
+          const d = await r.json();
+          (d?.horarios_ocupados || []).forEach((h) => { const hm = normalizeHourHm(h); if (hm) ocupadas.add(`${mid}|${dia}|${hm}`); });
+        } catch { /* sin datos de ocupación: se registra la hora elegida */ }
+      }));
+      const choca = (hm) => conMedico.some((d) => ocupadas.has(`${d.medico_id}|${String(d.fecha_programada).slice(0, 10)}|${hm}`));
+      if (opciones && choca(horaBase)) {
+        let hm = horaBase;
+        for (let i = 0; i < 240 && choca(hm); i += 1) hm = sumarMinutosHm(hm, 1);
+        detalles.forEach((d) => { d.hora_programada = hm; });
       }
-    });
-
-    const consultaShiftsByKey = new Map();
-    const cruce = detectarCruceConCarrito({ cartItems: itemsCarrito, nuevosDetalles: detalles });
-    if (cruce) {
-      await Swal.fire("Cruce en carrito", `Ya hay un servicio en el carrito para el mismo médico y horario (${cruce.nuevo.fecha} ${cruce.nuevo.hora}). Cambia la hora y vuelve a agregar.`, "warning");
-      return false;
+    }
+    // Cruce con otro servicio ya en el carrito (mismo médico y hora fuera de la atención agrupada): se pasa al siguiente minuto libre.
+    for (let i = 0; i < 120 && detectarCruceConCarrito({ cartItems: itemsCarrito, nuevosDetalles: detalles }); i += 1) {
+      detalles.forEach((d) => { d.hora_programada = sumarMinutosHm(String(d.hora_programada).slice(0, 5), 1); });
     }
 
+    const consultaShiftsByKey = new Map();
     const entradas = aplicarExclusionConsultaDelCarrito(buildAgendaGuardEntriesFromDetalles(detalles), itemsCarrito);
     const check = await validarAgendaAntesDeCotizar({
       authFetch,
@@ -1047,7 +1068,8 @@ export default function MesaAtencionPage({ usuario = null }) {
           cubiertoPorContrato={cubiertoPorContrato}
           cartCount={cartCount}
           onAgregarConsulta={(fila, opciones) => agregarDesdeAsistente(() => agregarConsulta(fila, opciones))}
-          onAgregarServicios={(filas) => agregarDesdeAsistente(() => agregarServiciosAgendables(filas))}
+          onAgregarServicios={(filas, opciones) => agregarDesdeAsistente(() => agregarServiciosAgendables(filas, opciones))}
+          cartReferencia={getReferenceHorarioFromCart(cart?.items)}
           examenesLab={examenesLab}
           rankingLab={rankingLab}
           precioExamen={(ex) => (String(coberturas[`laboratorio:${Number(ex.id)}`]?.origen_cobro || "") === "contrato" ? 0 : Number(ex.precio_publico || 0))}

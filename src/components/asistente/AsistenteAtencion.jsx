@@ -4,7 +4,8 @@ import { BASE_URL, getCachedOrdenLlegada } from "../../config/config";
 import { authFetch } from "../../utils/apiClient";
 import { decidirTipoConsulta, horasVigentes, opcionesDia, ordenarMedicos, pasosConsulta, sumarDias, validarDerivacion } from "../../utils/asistenteAtencion";
 import { getLimaDate, getLimaTime, normalizeHourHm } from "../../utils/dateTime";
-import { primeraHoraLibreDesde } from "../../utils/horaRapida";
+import { primeraHoraLibreDesde, sumarMinutosHm } from "../../utils/horaRapida";
+import { opcionesHoraServicios } from "../../utils/horasServicios";
 import { getPackageServiceBadges } from "../../utils/paquetesCotizacion";
 import AvatarMedico from "../medico/AvatarMedico";
 import AvatarPaciente from "../paciente/AvatarPaciente";
@@ -33,6 +34,9 @@ const SERVICIOS = [
 ];
 const OTROS = [
 ];
+// Servicios que ocupan la agenda de un médico (los atiende un médico a una hora): imagenología, procedimientos y operaciones.
+const TIPOS_AGENDABLES = new Set(["ecografia", "rayosx", "procedimiento", "operacion"]);
+const esAgendable = (f) => TIPOS_AGENDABLES.has(f?.tipo) && Number(f?.tarifa?.medico_id || 0) > 0;
 const HORAS_SIN_TURNO = ["08:00", "09:00", "10:00", "12:00", "15:00", "17:00"];
 
 const norm = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
@@ -89,6 +93,7 @@ export default function AsistenteAtencion({
   onAbrirServicioClasico,
   onVerCarrito,
   inicio = null,
+  cartReferencia = null, // { fecha, hora } de la atención que ya está en el carrito (si hay)
   modoReserva = false,
   onReservar,
   onCerrar,
@@ -123,6 +128,8 @@ export default function AsistenteAtencion({
   const [ocupado, setOcupado] = useState(false);
   const [fechaManual, setFechaManual] = useState(false);
   const [fechaBorrador, setFechaBorrador] = useState(""); // fecha escrita a mano: se usa al confirmar, no mientras se teclea el año
+  const [svcFecha, setSvcFecha] = useState("");
+  const [svcDatos, setSvcDatos] = useState({ cargando: false, porMedico: {} });
   const [horaBorrador, setHoraBorrador] = useState(""); // hora escrita a mano: se usa al confirmar, no al primer dígito de los minutos
   const [seleccionLab, setSeleccionLab] = useState({}); // { [examenId]: { derivado, laboratorio, tipo, valor } }
   const [busquedaLab, setBusquedaLab] = useState("");
@@ -269,6 +276,8 @@ export default function AsistenteAtencion({
   const atras = () => {
     if (paso === "que" || paso === "mas" || (modoReserva && paso === "medico")) { cerrar(); return; }
     if (paso === "laboratorio" || paso === "paquete" || paso === "farmacia") { irA("mas"); return; }
+    if (paso === "svcMisma" || paso === "svcCuando") { setPaso("servicio"); return; }
+    if (paso === "svcHora") { setPaso("svcCuando"); return; }
     if (paso === "medicoPaquete") { setPaso("paquete"); return; }
     if (paso === "medico" || paso === "servicio") { irA(paso === "servicio" ? "mas" : "que"); return; }
     if (paso === "tipo") { irA("medico"); return; }
@@ -319,6 +328,18 @@ export default function AsistenteAtencion({
     }, 250);
     return () => { cancelado = true; window.clearTimeout(id); };
   }, [paso, busquedaFarm, buscarMedicamentos]);
+
+  // Horarios de los médicos de los servicios elegidos para el día escogido.
+  useEffect(() => {
+    if (paso !== "svcHora" || !svcFecha) return undefined;
+    const ids = Array.from(new Set(Object.values(seleccionServ).filter(esAgendable).map((f) => Number(f.tarifa.medico_id))));
+    let cancelado = false;
+    setSvcDatos({ cargando: true, porMedico: {} });
+    Promise.all(ids.map(async (id) => [id, await consultarHorarios(id, svcFecha)])).then((pares) => {
+      if (!cancelado) setSvcDatos({ cargando: false, porMedico: Object.fromEntries(pares) });
+    });
+    return () => { cancelado = true; };
+  }, [paso, svcFecha, seleccionServ, consultarHorarios]);
 
   // ---- Acciones -----------------------------------------------------------------------------------------------------------
   const elegirMedico = (m) => {
@@ -407,20 +428,33 @@ export default function AsistenteAtencion({
     delete sig[clave];
     return sig;
   });
-  const agregarServiciosElegidos = async () => {
+  // Agrega los servicios elegidos. `opciones` = { fecha, hora } cuando se eligió el día y la hora; sin ellas se hereda la atención del carrito.
+  const confirmarServicios = async (opciones) => {
     const filas = Object.values(seleccionServ);
     if (filas.length === 0 || ocupado) return;
     setOcupado(true);
     try {
-      const ok = await onAgregarServicios(filas);
+      const ok = await onAgregarServicios(filas, opciones);
       if (ok) {
         setMensaje(filas.length === 1 ? `${filas[0].tarifa.descripcion || filas[0].tarifa.nombre} agregado` : `${filas.length} servicios agregados`);
         setSeleccionServ({});
         setBusquedaServicio("");
+        setSvcFecha("");
+        setHoraBorrador("");
         setPaso("mas");
       }
     } finally { setOcupado(false); }
   };
+
+  // Con servicios de un médico (imagenología, procedimientos, operaciones) se pregunta "¿Para cuándo?" igual que en la consulta.
+  const agregarServiciosElegidos = () => {
+    const filas = Object.values(seleccionServ);
+    if (filas.length === 0 || ocupado) return;
+    if (!filas.some(esAgendable)) { confirmarServicios(null); return; }
+    setHoraBorrador("");
+    setPaso(cartReferencia?.fecha && cartReferencia?.hora ? "svcMisma" : "svcCuando");
+  };
+  const elegirFechaSvc = (dia) => { setSvcFecha(dia); setHoraBorrador(""); setPaso("svcHora"); };
 
   const elegirPaquete = async (row) => {
     if (ocupado) return;
@@ -863,7 +897,7 @@ export default function AsistenteAtencion({
     const elegidas = Object.values(seleccionServ);
     const totalSel = elegidas.reduce((acc, f) => acc + precioDe(f.tipo, f.tarifa), 0);
     accionPie = {
-      titulo: elegidas.length === 0 ? "Elige al menos un servicio" : ocupado ? "Agregando…" : `Agregar ${elegidas.length} al carrito`,
+      titulo: elegidas.length === 0 ? "Elige al menos un servicio" : ocupado ? "Agregando…" : (elegidas.some(esAgendable) ? `Continuar con ${elegidas.length} · elegir día y hora` : `Agregar ${elegidas.length} al carrito`),
       detalle: elegidas.length > 0 ? `Total ${soles(totalSel)}` : "",
       onClick: agregarServiciosElegidos,
       deshabilitada: elegidas.length === 0 || ocupado,
@@ -1173,6 +1207,108 @@ export default function AsistenteAtencion({
         </div>
       </div>
     );
+  }
+
+  if (paso === "svcMisma") {
+    titulo = "¿Para cuándo?";
+    subtitulo = "Estos servicios los atiende un médico: elige el día y la hora, o déjalos con la atención que ya está en el carrito.";
+    acciones.push(() => confirmarServicios(null), () => { setHoraBorrador(""); setPaso("svcCuando"); });
+    contenido = (
+      <div className="space-y-2">
+        <Opcion destacada numero="1" titulo={`Misma atención · ${etiquetaFecha(cartReferencia.fecha, hoy)} ${cartReferencia.hora}`} detalle="Igual que lo que ya está en el carrito" onClick={() => confirmarServicios(null)} deshabilitada={ocupado} />
+        <Opcion numero="2" titulo="Elegir otro día u hora" detalle="Hoy, mañana, otro día; con los turnos del médico" onClick={() => { setHoraBorrador(""); setPaso("svcCuando"); }} />
+      </div>
+    );
+  }
+
+  if (paso === "svcCuando") {
+    titulo = "¿Para cuándo desea la atención?";
+    const dias = opcionesDia(hoy);
+    dias.forEach((d) => acciones.push(() => elegirFechaSvc(d.fecha)));
+    contenido = (
+      <div className="space-y-3">
+        <div className="grid gap-2 sm:grid-cols-3">
+          {dias.map((d, i) => (
+            <Opcion key={d.id} numero={String(i + 1)} titulo={d.etiqueta} detalle={etiquetaFecha(d.fecha, hoy) === "Hoy" ? "Ahora o el próximo turno" : etiquetaFecha(d.fecha, hoy)} onClick={() => elegirFechaSvc(d.fecha)} />
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {!fechaManual ? (
+            <button type="button" onClick={() => setFechaManual(true)} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">📅 Elegir fecha</button>
+          ) : (
+            <>
+              <input
+                type="date"
+                min={hoy}
+                value={fechaBorrador}
+                autoFocus
+                onChange={(e) => setFechaBorrador(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && /^\d{4}-\d{2}-\d{2}$/.test(fechaBorrador) && fechaBorrador >= hoy) { e.preventDefault(); elegirFechaSvc(fechaBorrador); } }}
+                className="rounded-xl border border-slate-300 px-3 py-2.5 text-base"
+                aria-label="Fecha de la atención"
+              />
+              <button type="button" onClick={() => elegirFechaSvc(fechaBorrador)} disabled={!(/^\d{4}-\d{2}-\d{2}$/.test(fechaBorrador) && fechaBorrador >= hoy)} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40" style={{ backgroundColor: "var(--color-primary)" }}>Usar esta fecha</button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (paso === "svcHora") {
+    const esHoySvc = svcFecha === hoy;
+    titulo = esHoySvc ? "¿A qué hora lo atendemos hoy?" : `¿A qué hora el ${etiquetaFecha(svcFecha, hoy)}?`;
+    const idsMedicos = Array.from(new Set(Object.values(seleccionServ).filter(esAgendable).map((f) => Number(f.tarifa.medico_id))));
+    const confirmarHora = (h) => confirmarServicios({ fecha: svcFecha, hora: h });
+    if (svcDatos.cargando) {
+      contenido = (
+        <div className="grid gap-2 sm:grid-cols-3" aria-busy="true">
+          {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="h-14 animate-pulse rounded-2xl bg-slate-100" />)}
+        </div>
+      );
+    } else {
+      const op = opcionesHoraServicios({ medicosIds: idsMedicos, datosPorMedico: svcDatos.porMedico, ordenLlegada, esHoy: esHoySvc, ahoraHm });
+      const ocup = ordenLlegada ? [] : op.ocupadas;
+      const rapidas = op.modo === "turnos"
+        ? op.libres.slice(0, 1).map((h) => ({ etiqueta: `Lo antes posible · ${h}`, detalle: "Siguiente hora libre de todos los médicos", hora: h, principal: true }))
+        : (esHoySvc
+          ? [["Ahora", ahoraHm], ["+15 min", sumarMinutosHm(ahoraHm, 15)], ["+30 min", sumarMinutosHm(ahoraHm, 30)]].map(([et, h], i) => ({ etiqueta: `${et} · ${primeraHoraLibreDesde(h, ocup)}`, detalle: i === 0 ? "Atención sin turno, por orden de llegada" : "", hora: primeraHoraLibreDesde(h, ocup), principal: i === 0 }))
+          : []);
+      rapidas.forEach((r) => acciones.push(() => confirmarHora(r.hora)));
+      const grilla = op.modo === "turnos" ? op.libres.slice(1) : (esHoySvc ? [] : HORAS_SIN_TURNO);
+      contenido = (
+        <div className="space-y-3">
+          <div className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+            {op.modo === "turnos"
+              ? (idsMedicos.length > 1 ? "Estas son las horas libres para todos los médicos a la vez." : "Estos son los turnos libres del médico.")
+              : (ordenLlegada ? "Se atiende por orden de llegada." : "El médico no tiene turnos ese día: se atiende sin turno, por orden de llegada.")}
+            {" "}La hora nunca bloquea: puedes elegir cualquiera.
+          </div>
+          {rapidas.map((r, i) => (
+            <Opcion key={r.etiqueta} destacada={r.principal} numero={String(i + 1)} titulo={r.etiqueta} detalle={r.detalle} onClick={() => confirmarHora(r.hora)} deshabilitada={ocupado} />
+          ))}
+          {grilla.length > 0 && (
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              {grilla.map((h) => (
+                <button key={h} type="button" onClick={() => confirmarHora(h)} disabled={ocupado} className="rounded-2xl border border-slate-300 bg-white py-3.5 text-lg font-semibold text-slate-800 hover:border-slate-400 hover:bg-slate-50 disabled:opacity-50">{h}</button>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+            <label className="flex items-center gap-2">Otra hora:
+              <input
+                type="time"
+                value={horaBorrador}
+                onChange={(e) => setHoraBorrador(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && /^\d{2}:\d{2}$/.test(horaBorrador)) { e.preventDefault(); confirmarHora(horaBorrador); } }}
+                className="rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <button type="button" onClick={() => confirmarHora(horaBorrador)} disabled={ocupado || !/^\d{2}:\d{2}$/.test(horaBorrador)} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40" style={{ backgroundColor: "var(--color-primary)" }}>Usar esta hora</button>
+          </div>
+        </div>
+      );
+    }
   }
 
   opcionesRef.current = acciones;

@@ -523,8 +523,9 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
         // Consulta espontánea / reservada sin turno: ya es el camino fuera de agenda, no se pregunta "adicional" al registrar.
         omitirAlertaFueraHorario: tipo === "consulta"
           && ["espontanea", "reservada_sin_turno"].includes(String(cartItem?.consultaTipoConsulta || "").toLowerCase()),
-        // Servicios agregados desde la Mesa: un médico sin horario regular ese día no bloquea ni pregunta.
+        // Servicios agregados desde la Mesa o el asistente: la hora nunca bloquea (ni "fuera de horario" ni "horario ocupado").
         omitirSiSinHorarioRegular: Boolean(cartItem?.sinHorarioMedico),
+        ...(cartItem?.sinHorarioMedico ? { omitirAlertaFueraHorario: true, permitirCruceHorarioBase: true } : {}),
         __index: i,
       };
       const dedupeKey = buildEntryKey(entry);
