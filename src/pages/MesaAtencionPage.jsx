@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
+import AsistenteAtencion from "../components/asistente/AsistenteAtencion";
 import AtajosHora from "../components/comunes/AtajosHora";
 import SelectorMedicoTarifaGeneral from "../components/cotizacion/SelectorMedicoTarifaGeneral";
 import useMedicoPorTarifaGeneral from "../hooks/useMedicoPorTarifaGeneral";
@@ -84,6 +85,12 @@ export default function MesaAtencionPage() {
   const [hora, setHora] = useState(""); // vacío = "ahora" al momento de agregar
   const [coberturas, setCoberturas] = useState({}); // { "tipo:id": cobertura }
   const [agregando, setAgregando] = useState("");
+  // Modo de trabajo: "asistente" (pregunta paso a paso con botones) o "lista" (buscador). Se recuerda en este equipo.
+  const [modo, setModo] = useState(() => {
+    try { return window.localStorage.getItem("mesa_modo_v1") === "lista" ? "lista" : "asistente"; } catch { return "asistente"; }
+  });
+  const [asistenteAbierto, setAsistenteAbierto] = useState(false);
+  const asistenteAutoRef = useRef(false);
   const [ordenLlegada, setOrdenLlegada] = useState(() => getCachedOrdenLlegada());
   const buscadorRef = useRef(null);
   const bloqueoRef = useRef(false);
@@ -257,48 +264,54 @@ export default function MesaAtencionPage() {
     return { ok: true, items: [] };
   };
 
-  const agregarConsulta = async (fila) => {
+  const agregarConsulta = async (fila, opciones = null) => {
     const tarifa = fila.tarifa;
     const medicoId = Number(tarifa.medico_id || 0);
-    if (medicoId <= 0) { avisoCorto(Swal, "Esta consulta no tiene médico asignado", { icono: "warning" }); return; }
+    if (medicoId <= 0) { avisoCorto(Swal, "Esta consulta no tiene médico asignado", { icono: "warning" }); return false; }
 
     const carritoPaciente = await resolverCarritoPaciente();
-    if (!carritoPaciente.ok) return;
+    if (!carritoPaciente.ok) return false;
     const itemsCarrito = carritoPaciente.items;
 
     const yaEsta = (itemsCarrito || []).some((it) => String(it?.serviceType || "").toLowerCase() === "consulta" && Number(it?.serviceId || 0) === Number(tarifa.id) && Number(it?.medicoId || 0) === medicoId);
-    if (yaEsta) { avisoCorto(Swal, "Esa consulta ya está en el carrito", { icono: "info" }); return; }
+    if (yaEsta) { avisoCorto(Swal, "Esa consulta ya está en el carrito", { icono: "info" }); return false; }
 
-    const fechaProg = String(fecha || getLimaDate()).slice(0, 10);
+    const fechaProg = String(opciones?.fecha || fecha || getLimaDate()).slice(0, 10);
     const hoy = getLimaDate();
-
-    // Horarios del médico para decidir el tipo de consulta (igual que "Agendar consulta").
-    let disponibles = [];
-    let ocupadas = [];
-    try {
-      const r = await authFetch(`${BASE_URL}api_horarios_disponibles.php?medico_id=${medicoId}&fecha=${encodeURIComponent(fechaProg)}`, { credentials: "include", cache: "no-store" });
-      const d = await r.json();
-      if (d?.success) {
-        disponibles = (d.horarios_disponibles || []).map((h) => normalizeHourHm(h?.hora)).filter(Boolean);
-        ocupadas = (Array.isArray(d.horarios_ocupados) ? d.horarios_ocupados : []).map((h) => normalizeHourHm(h)).filter(Boolean);
-      }
-    } catch { /* sin horarios: se atiende como espontánea o reservada sin turno */ }
-
-    const sinTurnos = getCachedOrdenLlegada() || disponibles.length === 0;
     let tipoConsulta = "programada";
-    let horaProg = horaElegidaOAhora();
-    if (sinTurnos && fechaProg === hoy) {
-      tipoConsulta = "espontanea";
-      horaProg = primeraHoraLibreDesde(horaProg, getCachedOrdenLlegada() ? [] : ocupadas);
-    } else if (sinTurnos && fechaProg > hoy) {
-      tipoConsulta = "reservada_sin_turno";
-    } else if (sinTurnos) {
-      avisoCorto(Swal, "No se puede agendar una consulta en una fecha pasada", { icono: "warning" });
-      return;
-    } else if (!disponibles.includes(horaProg)) {
-      // Con turnos: la hora debe ser uno de los horarios del médico; se toma el siguiente libre.
-      const siguiente = disponibles.find((h) => h >= horaProg) || disponibles[0];
-      horaProg = siguiente;
+    let horaProg = String(opciones?.hora || horaElegidaOAhora()).slice(0, 5);
+
+    if (opciones?.tipoConsulta) {
+      // El asistente ya decidió el tipo, el día y la hora.
+      tipoConsulta = opciones.tipoConsulta;
+    } else {
+
+      // Horarios del médico para decidir el tipo de consulta (igual que "Agendar consulta").
+      let disponibles = [];
+      let ocupadas = [];
+      try {
+        const r = await authFetch(`${BASE_URL}api_horarios_disponibles.php?medico_id=${medicoId}&fecha=${encodeURIComponent(fechaProg)}`, { credentials: "include", cache: "no-store" });
+        const d = await r.json();
+        if (d?.success) {
+          disponibles = (d.horarios_disponibles || []).map((h) => normalizeHourHm(h?.hora)).filter(Boolean);
+          ocupadas = (Array.isArray(d.horarios_ocupados) ? d.horarios_ocupados : []).map((h) => normalizeHourHm(h)).filter(Boolean);
+        }
+      } catch { /* sin horarios: se atiende como espontánea o reservada sin turno */ }
+
+      const sinTurnos = getCachedOrdenLlegada() || disponibles.length === 0;
+      if (sinTurnos && fechaProg === hoy) {
+        tipoConsulta = "espontanea";
+        horaProg = primeraHoraLibreDesde(horaProg, getCachedOrdenLlegada() ? [] : ocupadas);
+      } else if (sinTurnos && fechaProg > hoy) {
+        tipoConsulta = "reservada_sin_turno";
+      } else if (sinTurnos) {
+        avisoCorto(Swal, "No se puede agendar una consulta en una fecha pasada", { icono: "warning" });
+        return false;
+      } else if (!disponibles.includes(horaProg)) {
+        // Con turnos: la hora debe ser uno de los horarios del médico; se toma el siguiente libre.
+        const siguiente = disponibles.find((h) => h >= horaProg) || disponibles[0];
+        horaProg = siguiente;
+      }
     }
 
     const precio = precioDe("consulta", tarifa);
@@ -313,7 +326,7 @@ export default function MesaAtencionPage() {
     });
     if (cruce) {
       await Swal.fire("Cruce en carrito", `Ya hay un servicio en el carrito para el mismo médico y horario (${fechaFinal} ${horaFinal}). Cambia la hora y vuelve a agregar.`, "warning");
-      return;
+      return false;
     }
 
     const check = await validarAgendaAntesDeCotizar({
@@ -334,7 +347,7 @@ export default function MesaAtencionPage() {
         adicionalAutorizado = Boolean(meta?.isAdicional);
       },
     });
-    if (!check?.ok) return;
+    if (!check?.ok) return false;
 
     const ok = await addItems({
       patientId: pacienteId,
@@ -360,6 +373,7 @@ export default function MesaAtencionPage() {
       }],
     });
     if (ok) avisoCorto(Swal, `Consulta agregada · ${horaFinal}`);
+    return Boolean(ok);
   };
 
   const agregarServicioAgendable = async (fila) => {
@@ -368,7 +382,7 @@ export default function MesaAtencionPage() {
     const etiqueta = ETIQUETA_TIPO[tipo] || "Servicio";
 
     const carritoPaciente = await resolverCarritoPaciente();
-    if (!carritoPaciente.ok) return;
+    if (!carritoPaciente.ok) return false;
     const itemsCarrito = carritoPaciente.items;
 
     const precio = precioDe(tipo, tarifa);
@@ -398,7 +412,7 @@ export default function MesaAtencionPage() {
     const cruce = detectarCruceConCarrito({ cartItems: itemsCarrito, nuevosDetalles: detalles });
     if (cruce) {
       await Swal.fire("Cruce en carrito", `Ya hay un servicio en el carrito para el mismo médico y horario (${cruce.nuevo.fecha} ${cruce.nuevo.hora}). Cambia la hora y vuelve a agregar.`, "warning");
-      return;
+      return false;
     }
 
     const entradas = aplicarExclusionConsultaDelCarrito(buildAgendaGuardEntriesFromDetalles(detalles), itemsCarrito);
@@ -435,7 +449,7 @@ export default function MesaAtencionPage() {
         });
       },
     });
-    if (!check?.ok) return;
+    if (!check?.ok) return false;
 
     const nuevos = detalles.map((d) => ({
       serviceType: tipo,
@@ -471,11 +485,12 @@ export default function MesaAtencionPage() {
       });
       replaceCart({ patientId: pacienteId, patientName: nombrePaciente, patientDni: String(cart?.patientDni || paciente?.dni || ""), items: [...actualizados, ...nuevos] });
       avisoCorto(Swal, `${etiqueta} agregada`);
-      return;
+      return true;
     }
 
     const ok = await addItems({ patientId: pacienteId, patientName: nombrePaciente, patientDni: paciente?.dni || pacienteTemporal?.dni || "", items: nuevos });
     if (ok) avisoCorto(Swal, `${etiqueta} agregada`);
+    return Boolean(ok);
   };
 
   const agregar = async (fila) => {
@@ -492,6 +507,35 @@ export default function MesaAtencionPage() {
       setAgregando("");
     }
   };
+
+  const cambiarModo = (nuevo) => {
+    setModo(nuevo);
+    try { window.localStorage.setItem("mesa_modo_v1", nuevo); } catch { /* sin almacenamiento */ }
+    setAsistenteAbierto(nuevo === "asistente");
+  };
+
+  const consultasCatalogo = useMemo(() => catalogo.filter((f) => f.tipo === "consulta"), [catalogo]);
+  const serviciosCatalogo = useMemo(() => catalogo.filter((f) => f.tipo !== "consulta"), [catalogo]);
+
+  const agregarDesdeAsistente = async (fn) => {
+    if (bloqueoRef.current) return false;
+    bloqueoRef.current = true;
+    try {
+      return Boolean(await fn());
+    } catch (e) {
+      Swal.fire("No se pudo agregar", e?.message || "Intenta de nuevo.", "error");
+      return false;
+    } finally {
+      bloqueoRef.current = false;
+    }
+  };
+
+  // Al entrar a la Mesa en modo asistente, se abre solo (una vez, cuando ya cargó el catálogo).
+  useEffect(() => {
+    if (modo !== "asistente" || cargando || asistenteAutoRef.current || catalogo.length === 0) return;
+    asistenteAutoRef.current = true;
+    setAsistenteAbierto(true);
+  }, [modo, cargando, catalogo.length]);
 
   const alEnterBuscador = (e) => {
     if (e.key !== "Enter") return;
@@ -519,6 +563,10 @@ export default function MesaAtencionPage() {
           <div className="truncate text-sm text-slate-500">{datosPaciente || (esTemporal ? "Paciente sin registrar (cotización informativa)" : "Cargando…")}</div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 text-sm font-semibold" role="group" aria-label="Modo de trabajo">
+            <button type="button" onClick={() => cambiarModo("asistente")} className={`px-3 py-2 ${modo === "asistente" ? "text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`} style={modo === "asistente" ? { backgroundColor: "var(--color-primary)" } : undefined}>Asistente</button>
+            <button type="button" onClick={() => cambiarModo("lista")} className={`px-3 py-2 ${modo === "lista" ? "text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`} style={modo === "lista" ? { backgroundColor: "var(--color-primary)" } : undefined}>Lista rápida</button>
+          </div>
           <button type="button" onClick={volver} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cambiar paciente</button>
           <button type="button" onClick={abrirModoClasico} className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-500 hover:bg-slate-100" title="Pantalla de servicios de siempre">Modo clásico</button>
         </div>
@@ -552,6 +600,12 @@ export default function MesaAtencionPage() {
             : "Los servicios que agregues quedan en el mismo horario de esta atención. Sin hora elegida se usa el momento actual."}
         </p>
       </section>
+
+      {modo === "lista" && (
+        <div className="flex justify-end">
+          <button type="button" onClick={() => setAsistenteAbierto(true)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">🧭 Abrir el asistente</button>
+        </div>
+      )}
 
       {/* Buscador y categorías */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -653,6 +707,24 @@ export default function MesaAtencionPage() {
         </div>
         <p className="mt-2 text-xs text-slate-500">Estos servicios se agregan desde su pantalla; el carrito se conserva al volver.</p>
       </section>
+
+      {asistenteAbierto && (
+        <AsistenteAtencion
+          nombrePaciente={nombrePaciente}
+          pacienteId={pacienteId}
+          consultas={consultasCatalogo}
+          catalogoServicios={serviciosCatalogo}
+          medicoDe={medicoDe}
+          precioDe={precioDe}
+          cubiertoPorContrato={cubiertoPorContrato}
+          cartCount={cartCount}
+          onAgregarConsulta={(fila, opciones) => agregarDesdeAsistente(() => agregarConsulta(fila, opciones))}
+          onAgregarServicio={(fila) => agregarDesdeAsistente(() => agregarServicioAgendable(fila))}
+          onAbrirServicioClasico={(ruta) => { setAsistenteAbierto(false); abrirServicioClasico(ruta); }}
+          onVerCarrito={() => { setAsistenteAbierto(false); window.dispatchEvent(new CustomEvent(EVENTO_ABRIR_CARRITO)); }}
+          onCerrar={() => setAsistenteAbierto(false)}
+        />
+      )}
 
       {cartCount === 0 && (
         <p className="text-center text-sm text-slate-500">Agrega servicios y el carrito aparecerá a la derecha para registrar y cobrar.</p>

@@ -1,0 +1,664 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Swal from "sweetalert2";
+import { BASE_URL, getCachedOrdenLlegada } from "../../config/config";
+import { authFetch } from "../../utils/apiClient";
+import { decidirTipoConsulta, horasVigentes, opcionesDia, ordenarMedicos, pasosConsulta, sumarDias } from "../../utils/asistenteAtencion";
+import { getLimaDate, getLimaTime, normalizeHourHm } from "../../utils/dateTime";
+import { primeraHoraLibreDesde } from "../../utils/horaRapida";
+
+// Asistente de atención: el sistema pregunta una sola cosa a la vez, con botones grandes.
+// No registra nada por su cuenta: cada "Agregar" usa las mismas funciones y validaciones de la Mesa (agenda, cruces, carrito).
+
+const ESTILO = `
+@keyframes asistentePaso { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.asistente-paso { animation: asistentePaso .18s ease-out; }
+`;
+
+const SERVICIOS = [
+  { id: "ecografia", etiqueta: "Ecografía", icono: "🩺" },
+  { id: "rayosx", etiqueta: "Rayos X", icono: "🩻" },
+  { id: "procedimiento", etiqueta: "Procedimiento", icono: "🛠️" },
+];
+const OTROS = [
+  { id: "laboratorio", etiqueta: "Laboratorio", icono: "🧪", ruta: "cotizar-laboratorio" },
+  { id: "farmacia", etiqueta: "Farmacia", icono: "💊", ruta: "cotizar-farmacia" },
+  { id: "paquetes", etiqueta: "Paquetes / Perfiles", icono: "📦", ruta: "cotizar-paquetes-perfiles" },
+  { id: "operacion", etiqueta: "Operaciones", icono: "🩼", ruta: "cotizar-operacion" },
+];
+const HORAS_SIN_TURNO = ["08:00", "09:00", "10:00", "12:00", "15:00", "17:00"];
+
+const norm = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+const soles = (n) => `S/ ${Number(n || 0).toFixed(2)}`;
+const etiquetaFecha = (fecha, hoy) => {
+  if (fecha === hoy) return "Hoy";
+  const [y, m, d] = String(fecha).split("-");
+  return y ? `${d}/${m}/${y}` : "";
+};
+
+function Opcion({ numero, titulo, detalle, derecha, onClick, destacada = false, deshabilitada = false }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={deshabilitada}
+      className={`group flex w-full items-center gap-3 rounded-2xl border px-4 py-3.5 text-left transition-colors disabled:opacity-50 ${destacada ? "border-transparent text-white" : "border-slate-300 bg-white hover:border-slate-400 hover:bg-slate-50"}`}
+      style={destacada ? { backgroundColor: "var(--color-primary)" } : undefined}
+    >
+      {numero ? (
+        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${destacada ? "bg-white/25" : "bg-slate-100 text-slate-500"}`}>{numero}</span>
+      ) : null}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-lg font-semibold">{titulo}</span>
+        {detalle ? <span className={`block truncate text-sm ${destacada ? "text-white/85" : "text-slate-500"}`}>{detalle}</span> : null}
+      </span>
+      {derecha ? <span className="shrink-0 text-base font-bold">{derecha}</span> : null}
+    </button>
+  );
+}
+
+export default function AsistenteAtencion({
+  nombrePaciente,
+  pacienteId,
+  consultas,
+  catalogoServicios,
+  medicoDe,
+  precioDe,
+  cubiertoPorContrato,
+  cartCount,
+  onAgregarConsulta,
+  onAgregarServicio,
+  onAbrirServicioClasico,
+  onVerCarrito,
+  onCerrar,
+}) {
+  const hoy = getLimaDate();
+  const ordenLlegada = getCachedOrdenLlegada();
+  const primerNombre = String(nombrePaciente || "").trim().split(/\s+/)[0] || "el paciente";
+
+  const [paso, setPaso] = useState("que");
+  const [rama, setRama] = useState("");
+  const [medicoId, setMedicoId] = useState(0);
+  const [fila, setFila] = useState(null);
+  const [fecha, setFecha] = useState("");
+  const [hora, setHora] = useState("");
+  const [tipoConsulta, setTipoConsulta] = useState("");
+  const [mensaje, setMensaje] = useState("");
+  const [busquedaMedico, setBusquedaMedico] = useState("");
+  const [tipoServicio, setTipoServicio] = useState("");
+  const [busquedaServicio, setBusquedaServicio] = useState("");
+  const [ranking, setRanking] = useState({});
+  const [atendidoAntes, setAtendidoAntes] = useState([]);
+  const [horarios, setHorarios] = useState(null); // { clave, cargando, disponibles, ocupadas }
+  const [rapido, setRapido] = useState(null); // camino de un clic
+  const [ocupado, setOcupado] = useState(false);
+  const [fechaManual, setFechaManual] = useState(false);
+  const opcionesRef = useRef([]);
+  const horariosCacheRef = useRef(new Map());
+
+  // Ranking de médicos (ayuda: si falla, se ordena por nombre).
+  useEffect(() => {
+    let cancelado = false;
+    authFetch(`${BASE_URL}api_mesa_ranking.php?paciente_id=${Number(pacienteId || 0)}`, { credentials: "include", cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (cancelado || !d?.success) return;
+        setRanking(d.ranking || {});
+        setAtendidoAntes(Array.isArray(d.atendido_antes) ? d.atendido_antes : []);
+      })
+      .catch(() => {});
+    return () => { cancelado = true; };
+  }, [pacienteId]);
+
+  const consultarHorarios = useCallback(async (mid, dia) => {
+    const clave = `${mid}|${dia}`;
+    if (horariosCacheRef.current.has(clave)) return horariosCacheRef.current.get(clave);
+    let datos = { disponibles: [], ocupadas: [] };
+    try {
+      const r = await authFetch(`${BASE_URL}api_horarios_disponibles.php?medico_id=${mid}&fecha=${encodeURIComponent(dia)}`, { credentials: "include", cache: "no-store" });
+      const d = await r.json();
+      if (d?.success) {
+        datos = {
+          disponibles: (d.horarios_disponibles || []).map((h) => normalizeHourHm(h?.hora)).filter(Boolean),
+          ocupadas: (Array.isArray(d.horarios_ocupados) ? d.horarios_ocupados : []).map((h) => normalizeHourHm(h)).filter(Boolean),
+        };
+      }
+    } catch { /* sin horarios: se tratará como sin turnos */ }
+    horariosCacheRef.current.set(clave, datos);
+    return datos;
+  }, []);
+
+  // Médicos con consulta y sus consultas (tarifas).
+  const medicos = useMemo(() => {
+    const mapa = new Map();
+    for (const f of consultas || []) {
+      const id = Number(f.tarifa?.medico_id || 0);
+      if (id <= 0) continue;
+      if (!mapa.has(id)) mapa.set(id, { id, nombre: medicoDe(f.tarifa) || `Médico ${id}`, especialidad: f.tarifa?.medico_especialidad || f.tarifa?.especialidad || "", filas: [] });
+      mapa.get(id).filas.push(f);
+    }
+    return Array.from(mapa.values());
+  }, [consultas, medicoDe]);
+  const medicosOrdenados = useMemo(() => ordenarMedicos(medicos, ranking, atendidoAntes), [medicos, ranking, atendidoAntes]);
+  const medicoActual = medicos.find((m) => m.id === Number(medicoId)) || null;
+
+  // Camino de un clic: el médico principal con una sola consulta y su próxima hora de hoy.
+  useEffect(() => {
+    if (paso !== "medico" || medicosOrdenados.length === 0) { setRapido(null); return undefined; }
+    const m = medicosOrdenados[0];
+    if (m.filas.length !== 1) { setRapido(null); return undefined; }
+    let cancelado = false;
+    (async () => {
+      const datos = await consultarHorarios(m.id, hoy);
+      if (cancelado) return;
+      const ahora = String(getLimaTime() || "").slice(0, 5);
+      const decision = decidirTipoConsulta({ fecha: hoy, hoy, hayTurnos: datos.disponibles.length > 0, ordenLlegada });
+      if (decision.tipo === "programada") {
+        const primera = horasVigentes(datos.disponibles, true, ahora)[0];
+        setRapido(primera ? { medico: m, fila: m.filas[0], tipo: "programada", hora: primera } : null);
+      } else if (decision.tipo === "espontanea") {
+        setRapido({ medico: m, fila: m.filas[0], tipo: "espontanea", hora: primeraHoraLibreDesde(ahora, ordenLlegada ? [] : datos.ocupadas) });
+      } else {
+        setRapido(null);
+      }
+    })();
+    return () => { cancelado = true; };
+  }, [paso, medicosOrdenados, consultarHorarios, hoy, ordenLlegada]);
+
+  // Horarios del médico para el día elegido (pasos hora y confirmar).
+  useEffect(() => {
+    if (!(medicoId > 0 && fecha) || !["hora", "confirmar"].includes(paso)) return undefined;
+    const clave = `${medicoId}|${fecha}`;
+    let cancelado = false;
+    setHorarios({ clave, cargando: true, disponibles: [], ocupadas: [] });
+    consultarHorarios(medicoId, fecha).then((datos) => { if (!cancelado) setHorarios({ clave, cargando: false, ...datos }); });
+    return () => { cancelado = true; };
+  }, [medicoId, fecha, paso, consultarHorarios]);
+
+  const hayTurnos = (horarios?.disponibles || []).length > 0;
+  const decision = useMemo(() => {
+    if (!fecha || !horarios || horarios.cargando) return null;
+    return decidirTipoConsulta({ fecha, hoy, hayTurnos, ordenLlegada });
+  }, [fecha, hoy, hayTurnos, ordenLlegada, horarios]);
+  const ahoraHm = String(getLimaTime() || "").slice(0, 5);
+  const horasLibres = useMemo(() => horasVigentes(horarios?.disponibles || [], fecha === hoy, ahoraHm), [horarios, fecha, hoy, ahoraHm]);
+
+  // Si el día es espontáneo (hoy sin turnos u orden de llegada), la hora es el momento actual y se pasa a confirmar.
+  useEffect(() => {
+    if (paso !== "hora" || !decision || decision.tipo !== "espontanea" || tipoConsulta === "programada") return;
+    setTipoConsulta("espontanea");
+    setHora(primeraHoraLibreDesde(ahoraHm, ordenLlegada ? [] : horarios?.ocupadas || []));
+    setPaso("confirmar");
+  }, [paso, decision, tipoConsulta, ahoraHm, ordenLlegada, horarios]);
+
+  const reiniciarDesde = (desde) => {
+    if (desde === "que") { setRama(""); }
+    if (["que", "medico"].includes(desde)) { setMedicoId(0); setFila(null); }
+    if (["que", "medico", "tipo"].includes(desde)) { setFecha(""); setFechaManual(false); }
+    setHora("");
+    setTipoConsulta("");
+    setMensaje("");
+  };
+
+  const irA = (destino) => {
+    if (destino === "que") reiniciarDesde("que");
+    else if (destino === "medico") reiniciarDesde("medico");
+    else if (destino === "tipo") reiniciarDesde("tipo");
+    else if (destino === "cuando") { setHora(""); setTipoConsulta(""); }
+    setPaso(destino);
+  };
+
+  const hayRespuestas = Boolean(rama && paso !== "mas");
+  const cerrar = async () => {
+    if (hayRespuestas && (medicoId > 0 || fila)) {
+      const r = await Swal.fire({ icon: "question", title: "¿Cerrar el asistente?", text: "Se perderán las respuestas de esta consulta.", showCancelButton: true, confirmButtonText: "Cerrar", cancelButtonText: "Seguir" });
+      if (!r.isConfirmed) return;
+    }
+    onCerrar();
+  };
+
+  const atras = () => {
+    if (paso === "que" || paso === "mas") { cerrar(); return; }
+    if (paso === "medico" || paso === "servicio") { irA(paso === "servicio" ? "mas" : "que"); return; }
+    if (paso === "tipo") { irA("medico"); return; }
+    if (paso === "cuando") { irA(medicoActual && medicoActual.filas.length > 1 ? "tipo" : "medico"); return; }
+    if (paso === "hora") { irA("cuando"); return; }
+    if (paso === "confirmar") { setPaso(tipoConsulta === "programada" || tipoConsulta === "reservada_sin_turno" ? "hora" : "cuando"); return; }
+  };
+
+  // Teclado: 1-9 eligen la opción visible, Esc retrocede.
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = String(e.target?.tagName || "").toLowerCase();
+      if (e.key === "Escape") { e.preventDefault(); atras(); return; }
+      if (["input", "textarea", "select"].includes(tag)) return;
+      if (/^[1-9]$/.test(e.key)) {
+        const accion = opcionesRef.current[Number(e.key) - 1];
+        if (typeof accion === "function") { e.preventDefault(); accion(); }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // ---- Acciones -----------------------------------------------------------------------------------------------------------
+  const elegirMedico = (m) => {
+    setMedicoId(m.id);
+    setHora(""); setTipoConsulta(""); setFecha(""); setFechaManual(false);
+    if (m.filas.length === 1) { setFila(m.filas[0]); setPaso("cuando"); }
+    else { setFila(null); setPaso("tipo"); }
+  };
+  const elegirFecha = (dia) => { setFecha(dia); setHora(""); setTipoConsulta(""); setPaso("hora"); };
+  const elegirHoraTurno = (h) => { setTipoConsulta("programada"); setHora(h); setPaso("confirmar"); };
+  const elegirSinTurno = (h) => {
+    const esHoy = fecha === hoy;
+    setTipoConsulta(esHoy ? "espontanea" : "reservada_sin_turno");
+    setHora(h || (esHoy ? primeraHoraLibreDesde(ahoraHm, ordenLlegada ? [] : horarios?.ocupadas || []) : "09:00"));
+    setPaso("confirmar");
+  };
+
+  const buscarProximoDia = async () => {
+    if (!medicoId) return;
+    setOcupado(true);
+    const dias = Array.from({ length: 14 }, (_, i) => sumarDias(hoy, i + 1));
+    const resultados = await Promise.all(dias.map((d) => consultarHorarios(medicoId, d).then((x) => [d, x])));
+    setOcupado(false);
+    const encontrado = resultados.find(([, x]) => x.disponibles.length > 0);
+    if (encontrado) elegirFecha(encontrado[0]);
+    else Swal.fire({ icon: "info", title: "Sin turnos próximos", text: "El médico no tiene turnos en los próximos 14 días. Puedes reservar sin turno." });
+  };
+
+  const agregarConsultaActual = async () => {
+    if (!fila || !tipoConsulta || !hora || ocupado) return;
+    setOcupado(true);
+    try {
+      const ok = await onAgregarConsulta(fila, { fecha, hora, tipoConsulta });
+      if (ok) {
+        setMensaje(`Consulta con ${medicoActual?.nombre || "el médico"} agregada (${etiquetaFecha(fecha, hoy)} ${hora})`);
+        reiniciarDesde("que");
+        setRama("consulta");
+        setPaso("mas");
+      }
+    } finally { setOcupado(false); }
+  };
+
+  const agregarRapido = async () => {
+    if (!rapido || ocupado) return;
+    setOcupado(true);
+    try {
+      const ok = await onAgregarConsulta(rapido.fila, { fecha: hoy, hora: rapido.hora, tipoConsulta: rapido.tipo });
+      if (ok) {
+        setMensaje(`Consulta con ${rapido.medico.nombre} agregada (Hoy ${rapido.hora})`);
+        setRama("consulta");
+        setPaso("mas");
+      }
+    } finally { setOcupado(false); }
+  };
+
+  const agregarServicio = async (f) => {
+    if (ocupado) return;
+    setOcupado(true);
+    try {
+      const ok = await onAgregarServicio(f);
+      if (ok) {
+        setMensaje(`${f.tarifa.descripcion || f.tarifa.nombre} agregado`);
+        setBusquedaServicio("");
+        setPaso("mas");
+      }
+    } finally { setOcupado(false); }
+  };
+
+  // ---- Migas (respuestas ya dadas; cada una se puede tocar para cambiarla) -----------------------------------------------
+  const migas = [];
+  if (rama === "consulta" && paso !== "mas") {
+    migas.push({ clave: "rama", texto: "Consulta", ir: () => irA("que") });
+    if (medicoActual) migas.push({ clave: "medico", texto: medicoActual.nombre, ir: () => irA("medico") });
+    if (fila && medicoActual && medicoActual.filas.length > 1) migas.push({ clave: "tipo", texto: fila.tarifa.descripcion, ir: () => irA("tipo") });
+    if (fecha) migas.push({ clave: "fecha", texto: `${etiquetaFecha(fecha, hoy)}${hora ? ` · ${hora}` : ""}`, ir: () => irA("cuando") });
+  }
+
+  const pasosProgreso = pasosConsulta({ tarifasDelMedico: medicoActual?.filas.length || 0, pideHora: tipoConsulta !== "espontanea" });
+  const indiceProgreso = Math.max(0, pasosProgreso.indexOf(paso));
+  const mostrarProgreso = rama === "consulta" && pasosProgreso.includes(paso);
+
+  // ---- Contenido de cada paso -------------------------------------------------------------------------------------------------
+  const acciones = [];
+  let titulo = "";
+  let subtitulo = "";
+  let contenido = null;
+
+  if (paso === "que") {
+    titulo = `¿Qué necesita hoy ${primerNombre}?`;
+    const irConsulta = () => { reiniciarDesde("que"); setRama("consulta"); setPaso("medico"); };
+    const irServicio = () => { reiniciarDesde("que"); setRama("servicio"); setPaso("mas"); };
+    acciones.push(irConsulta, irServicio);
+    contenido = (
+      <div className="grid gap-3 sm:grid-cols-2">
+        <button type="button" onClick={irConsulta} className="rounded-2xl border border-slate-300 bg-white p-6 text-left hover:border-slate-400 hover:bg-slate-50">
+          <div className="text-4xl" aria-hidden="true">👨‍⚕️</div>
+          <div className="mt-3 text-xl font-bold text-slate-900"><span className="mr-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">1</span>Consulta médica</div>
+          <div className="text-sm text-slate-500">Elegir médico, día y hora</div>
+        </button>
+        <button type="button" onClick={irServicio} className="rounded-2xl border border-slate-300 bg-white p-6 text-left hover:border-slate-400 hover:bg-slate-50">
+          <div className="text-4xl" aria-hidden="true">🧪</div>
+          <div className="mt-3 text-xl font-bold text-slate-900"><span className="mr-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">2</span>Servicio / Examen</div>
+          <div className="text-sm text-slate-500">Ecografía, rayos X, laboratorio, farmacia…</div>
+        </button>
+      </div>
+    );
+  }
+
+  if (paso === "medico") {
+    titulo = "¿Con qué médico desea atenderse?";
+    const lista = medicosOrdenados.filter((m) => {
+      const q = norm(busquedaMedico);
+      return !q || norm(`${m.nombre} ${m.especialidad}`).includes(q) || m.filas.some((f) => norm(f.tarifa.descripcion).includes(q));
+    });
+    const hayRapido = Boolean(rapido) && !busquedaMedico;
+    if (hayRapido) acciones.push(agregarRapido);
+    lista.forEach((m) => acciones.push(() => elegirMedico(m)));
+    contenido = (
+      <div className="space-y-3">
+        {hayRapido && (
+          <Opcion
+            destacada
+            numero="1"
+            titulo={`⚡ ${rapido.medico.nombre} · hoy ${rapido.hora}`}
+            detalle={`${rapido.fila.tarifa.descripcion} · ${rapido.tipo === "programada" ? "próximo turno" : "atención sin turno"} · se agrega al carrito`}
+            derecha={soles(precioDe("consulta", rapido.fila.tarifa))}
+            onClick={agregarRapido}
+            deshabilitada={ocupado}
+          />
+        )}
+        {medicosOrdenados.length > 6 && (
+          <input
+            type="search"
+            value={busquedaMedico}
+            onChange={(e) => setBusquedaMedico(e.target.value)}
+            placeholder="Buscar médico o especialidad…"
+            className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
+            autoFocus
+          />
+        )}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {lista.map((m, i) => {
+            const numero = (hayRapido ? 2 : 1) + i;
+            const esAntes = atendidoAntes.includes(m.id);
+            const esTop = Number(ranking?.[m.id] || 0) > 0 && i < 3 && !busquedaMedico;
+            return (
+              <Opcion
+                key={m.id}
+                numero={numero <= 9 ? String(numero) : ""}
+                titulo={m.nombre}
+                detalle={`${m.especialidad || "Medicina"}${esAntes ? " · Atendido antes" : esTop ? " · Más solicitado" : ""}`}
+                onClick={() => elegirMedico(m)}
+              />
+            );
+          })}
+        </div>
+        {lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay médicos con consulta que coincidan.</div>}
+      </div>
+    );
+  }
+
+  if (paso === "tipo" && medicoActual) {
+    titulo = `¿Qué tipo de consulta con ${medicoActual.nombre}?`;
+    medicoActual.filas.forEach((f) => acciones.push(() => { setFila(f); setPaso("cuando"); }));
+    contenido = (
+      <div className="grid gap-2">
+        {medicoActual.filas.map((f, i) => (
+          <Opcion
+            key={`${f.tarifa.id}-${i}`}
+            numero={i < 9 ? String(i + 1) : ""}
+            titulo={f.tarifa.descripcion}
+            detalle={f.tarifa.especialidad || ""}
+            derecha={cubiertoPorContrato("consulta", f.tarifa) ? "Sin costo" : soles(precioDe("consulta", f.tarifa))}
+            onClick={() => { setFila(f); setPaso("cuando"); }}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (paso === "cuando" && medicoActual) {
+    titulo = "¿Para cuándo desea la cita?";
+    const dias = opcionesDia(hoy);
+    dias.forEach((d) => acciones.push(() => elegirFecha(d.fecha)));
+    contenido = (
+      <div className="space-y-3">
+        <div className="grid gap-2 sm:grid-cols-3">
+          {dias.map((d, i) => (
+            <Opcion key={d.id} numero={String(i + 1)} titulo={d.etiqueta} detalle={etiquetaFecha(d.fecha, hoy) === "Hoy" ? "Ahora o el próximo turno" : etiquetaFecha(d.fecha, hoy)} onClick={() => elegirFecha(d.fecha)} />
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {!fechaManual ? (
+            <button type="button" onClick={() => setFechaManual(true)} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">📅 Elegir fecha</button>
+          ) : (
+            <input type="date" min={hoy} autoFocus onChange={(e) => e.target.value && elegirFecha(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2.5 text-base" aria-label="Fecha de la cita" />
+          )}
+          {!ordenLlegada && (
+            <button type="button" onClick={buscarProximoDia} disabled={ocupado} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+              {ocupado ? "Buscando…" : "➡️ Próximo día con turnos"}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (paso === "hora" && medicoActual) {
+    titulo = fecha === hoy ? "¿A qué hora lo atendemos hoy?" : `¿A qué hora el ${etiquetaFecha(fecha, hoy)}?`;
+    if (!horarios || horarios.cargando || !decision) {
+      contenido = (
+        <div className="grid gap-2 sm:grid-cols-3" aria-busy="true">
+          {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="h-14 animate-pulse rounded-2xl bg-slate-100" />)}
+        </div>
+      );
+    } else if (decision.error === "pasada") {
+      contenido = <div className="rounded-xl bg-red-50 p-4 text-sm text-red-700">Esa fecha ya pasó. Elige otro día.</div>;
+    } else if (decision.tipo === "programada") {
+      const primera = horasLibres[0];
+      if (primera) acciones.push(() => elegirHoraTurno(primera));
+      horasLibres.slice(primera ? 1 : 0).forEach((h) => acciones.push(() => elegirHoraTurno(h)));
+      contenido = (
+        <div className="space-y-3">
+          {horasLibres.length === 0 ? (
+            <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">
+              {fecha === hoy ? "Ya no quedan turnos libres hoy con este médico." : "No quedan turnos libres ese día."}
+            </div>
+          ) : (
+            <>
+              <Opcion destacada numero="1" titulo={`Lo antes posible · ${primera}`} detalle="Siguiente turno libre" onClick={() => elegirHoraTurno(primera)} />
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                {horasLibres.slice(1).map((h) => (
+                  <button key={h} type="button" onClick={() => elegirHoraTurno(h)} className="rounded-2xl border border-slate-300 bg-white py-3.5 text-lg font-semibold text-slate-800 hover:border-slate-400 hover:bg-slate-50">{h}</button>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button type="button" onClick={() => elegirSinTurno(fecha === hoy ? "" : "09:00")} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              {fecha === hoy ? "Atender sin turno (ahora)" : "Reservar sin turno"}
+            </button>
+            {fecha === hoy && !ordenLlegada && (
+              <button type="button" onClick={buscarProximoDia} disabled={ocupado} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">➡️ Otro día con turnos</button>
+            )}
+          </div>
+        </div>
+      );
+    } else if (decision.tipo === "reservada_sin_turno") {
+      HORAS_SIN_TURNO.forEach((h) => acciones.push(() => elegirSinTurno(h)));
+      contenido = (
+        <div className="space-y-3">
+          <div className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+            {ordenLlegada ? "Se atiende por orden de llegada." : "El médico no tiene turnos ese día: se reserva sin turno y se atiende por orden de llegada."} Elige una hora de referencia.
+          </div>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {HORAS_SIN_TURNO.map((h) => (
+              <button key={h} type="button" onClick={() => elegirSinTurno(h)} className="rounded-2xl border border-slate-300 bg-white py-3.5 text-lg font-semibold text-slate-800 hover:border-slate-400 hover:bg-slate-50">{h}</button>
+            ))}
+          </div>
+          <label className="flex items-center gap-2 text-sm text-slate-600">Otra hora:
+            <input type="time" onChange={(e) => e.target.value && elegirSinTurno(e.target.value)} className="rounded-lg border border-slate-300 px-2.5 py-1.5" />
+          </label>
+        </div>
+      );
+    } else {
+      contenido = <div className="py-6 text-center text-sm text-slate-500">Preparando…</div>;
+    }
+  }
+
+  if (paso === "confirmar" && fila && medicoActual) {
+    titulo = `Así queda la atención de ${primerNombre}, ¿confirmamos?`;
+    acciones.push(agregarConsultaActual);
+    const etiquetaTipo = { programada: "Programada (con turno)", espontanea: "Espontánea (sin turno, hoy)", reservada_sin_turno: "Reservada sin turno" }[tipoConsulta] || "";
+    const contrato = cubiertoPorContrato("consulta", fila.tarifa);
+    contenido = (
+      <div className="space-y-4">
+        <dl className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white text-base">
+          {[
+            ["Paciente", nombrePaciente],
+            ["Médico", medicoActual.nombre],
+            ["Consulta", fila.tarifa.descripcion],
+            ["Cuándo", `${etiquetaFecha(fecha, hoy)} · ${hora}`],
+            ["Tipo", etiquetaTipo],
+            ["Precio", contrato ? "Sin costo (contrato)" : soles(precioDe("consulta", fila.tarifa))],
+          ].map(([k, v]) => (
+            <div key={k} className="flex items-center justify-between gap-3 px-4 py-3">
+              <dt className="text-slate-500">{k}</dt>
+              <dd className="text-right font-semibold text-slate-900">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <Opcion destacada numero="1" titulo={ocupado ? "Agregando…" : "Agregar al carrito"} detalle="Luego puedes agregar más servicios o cobrar" onClick={agregarConsultaActual} deshabilitada={ocupado} />
+      </div>
+    );
+  }
+
+  if (paso === "mas") {
+    const primeraVez = !mensaje && cartCount === 0;
+    titulo = primeraVez ? "¿Qué servicio necesita?" : "¿Qué más agregamos?";
+    SERVICIOS.forEach((s) => acciones.push(() => { setTipoServicio(s.id); setBusquedaServicio(""); setPaso("servicio"); }));
+    OTROS.forEach((o) => acciones.push(() => onAbrirServicioClasico(o.ruta)));
+    acciones.push(() => { reiniciarDesde("que"); setRama("consulta"); setPaso("medico"); });
+    if (cartCount > 0) acciones.push(onVerCarrito);
+    const caja = "flex flex-col items-center justify-center gap-1 rounded-2xl border border-slate-300 bg-white px-3 py-4 text-center text-base font-semibold text-slate-800 hover:border-slate-400 hover:bg-slate-50";
+    contenido = (
+      <div className="space-y-4">
+        {mensaje && <div className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">✓ {mensaje}</div>}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {SERVICIOS.map((s, i) => (
+            <button key={s.id} type="button" className={caja} onClick={() => { setTipoServicio(s.id); setBusquedaServicio(""); setPaso("servicio"); }}>
+              <span className="text-2xl" aria-hidden="true">{s.icono}</span>
+              <span><span className="mr-1 text-xs text-slate-400">{i + 1}</span>{s.etiqueta}</span>
+            </button>
+          ))}
+          {OTROS.map((o, i) => (
+            <button key={o.id} type="button" className={caja} onClick={() => onAbrirServicioClasico(o.ruta)}>
+              <span className="text-2xl" aria-hidden="true">{o.icono}</span>
+              <span><span className="mr-1 text-xs text-slate-400">{i + 4}</span>{o.etiqueta}</span>
+            </button>
+          ))}
+          <button type="button" className={caja} onClick={() => { reiniciarDesde("que"); setRama("consulta"); setPaso("medico"); }}>
+            <span className="text-2xl" aria-hidden="true">👨‍⚕️</span>
+            <span><span className="mr-1 text-xs text-slate-400">8</span>Otra consulta</span>
+          </button>
+        </div>
+        {cartCount > 0 && (
+          <Opcion destacada numero="9" titulo="Listo · ver el carrito y cobrar" detalle={`${cartCount} servicio(s) en el carrito`} onClick={onVerCarrito} />
+        )}
+      </div>
+    );
+  }
+
+  if (paso === "servicio") {
+    const info = SERVICIOS.find((s) => s.id === tipoServicio);
+    titulo = info ? `${info.icono} ${info.etiqueta}` : "Servicio";
+    const q = norm(busquedaServicio).split(/\s+/).filter(Boolean);
+    const lista = (catalogoServicios || [])
+      .filter((f) => f.tipo === tipoServicio)
+      .filter((f) => q.length === 0 || q.every((p) => norm(`${f.tarifa.descripcion || f.tarifa.nombre} ${medicoDe(f.tarifa)}`).includes(p)))
+      .sort((a, b) => String(a.tarifa.descripcion || "").localeCompare(String(b.tarifa.descripcion || "")));
+    subtitulo = "Escribe para buscar y toca el servicio para agregarlo.";
+    lista.slice(0, 9).forEach((f) => acciones.push(() => agregarServicio(f)));
+    contenido = (
+      <div className="space-y-3">
+        <input
+          type="search"
+          value={busquedaServicio}
+          onChange={(e) => setBusquedaServicio(e.target.value)}
+          placeholder="Buscar…"
+          className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
+          autoFocus
+        />
+        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "44vh" }}>
+          {lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay servicios que coincidan.</div>}
+          {lista.map((f, i) => (
+            <Opcion
+              key={f.clave}
+              numero={i < 9 ? String(i + 1) : ""}
+              titulo={f.tarifa.descripcion || f.tarifa.nombre}
+              detalle={medicoDe(f.tarifa)}
+              derecha={cubiertoPorContrato(f.tipo, f.tarifa) ? "Sin costo" : soles(precioDe(f.tipo, f.tarifa))}
+              onClick={() => agregarServicio(f)}
+              deshabilitada={ocupado}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  opcionesRef.current = acciones;
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Asistente de atención">
+      <style>{ESTILO}</style>
+      <div className="flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-3xl bg-slate-50 shadow-2xl sm:max-w-2xl sm:rounded-3xl">
+        {/* Encabezado */}
+        <div className="border-b border-slate-200 bg-white px-5 pb-3 pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-sm font-semibold text-slate-500">Asistente de atención · {nombrePaciente}</div>
+            <button type="button" onClick={cerrar} className="rounded-full px-3 py-1 text-sm font-semibold text-slate-500 hover:bg-slate-100" aria-label="Cerrar asistente">✕ Cerrar</button>
+          </div>
+          {mostrarProgreso && (
+            <div className="mt-2 flex gap-1.5" aria-hidden="true">
+              {pasosProgreso.map((p, i) => (
+                <span key={p} className="h-1.5 flex-1 rounded-full" style={{ backgroundColor: i <= indiceProgreso ? "var(--color-primary)" : "#e2e8f0" }} />
+              ))}
+            </div>
+          )}
+          {migas.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {migas.map((m) => (
+                <button key={m.clave} type="button" onClick={m.ir} className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200" title="Cambiar esta respuesta">
+                  {m.texto} <span aria-hidden="true">✎</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Pregunta */}
+        <div className="flex-1 overflow-y-auto px-5 py-5">
+          <div key={paso} className="asistente-paso">
+            <h2 className="text-2xl font-bold leading-tight text-slate-900">{titulo}</h2>
+            {subtitulo && <p className="mt-1 text-sm text-slate-500">{subtitulo}</p>}
+            <div className="mt-4">{contenido}</div>
+          </div>
+        </div>
+
+        {/* Pie */}
+        <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-white px-5 py-3">
+          <button type="button" onClick={atras} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            {paso === "que" || paso === "mas" ? "Cerrar" : "← Atrás"}
+          </button>
+          <div className="text-xs text-slate-400">Teclas 1-9 para elegir · Esc para volver</div>
+          {cartCount > 0 ? (
+            <button type="button" onClick={onVerCarrito} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: "var(--color-primary)" }}>🛒 Carrito ({cartCount})</button>
+          ) : <span className="w-24" />}
+        </div>
+      </div>
+    </div>
+  );
+}
