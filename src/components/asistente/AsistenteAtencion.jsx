@@ -506,6 +506,7 @@ export default function AsistenteAtencion({
   let titulo = "";
   let subtitulo = "";
   let contenido = null;
+  let accionPie = null; // botón principal del paso: queda fijo abajo, siempre visible
 
   if (paso === "que") {
     titulo = `¿Qué necesita hoy ${primerNombre}?`;
@@ -764,6 +765,12 @@ export default function AsistenteAtencion({
     lista.slice(0, 9).forEach((f) => acciones.push(() => elegirServicioYSeguir(f)));
     const elegidas = Object.values(seleccionServ);
     const totalSel = elegidas.reduce((acc, f) => acc + precioDe(f.tipo, f.tarifa), 0);
+    accionPie = {
+      titulo: elegidas.length === 0 ? "Elige al menos un servicio" : ocupado ? "Agregando…" : `Agregar ${elegidas.length} al carrito`,
+      detalle: elegidas.length > 0 ? `Total ${soles(totalSel)}` : "",
+      onClick: agregarServiciosElegidos,
+      deshabilitada: elegidas.length === 0 || ocupado,
+    };
     contenido = (
       <div className="space-y-3">
         <input
@@ -773,7 +780,7 @@ export default function AsistenteAtencion({
           onChange={(e) => setBusquedaServicio(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && lista.length > 0 && q.length > 0) { e.preventDefault(); elegirServicioYSeguir(lista[0]); } }}
           placeholder="Buscar…"
-          className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
+          className="sticky top-0 z-10 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base shadow-sm"
           autoFocus
         />
         {elegidas.length > 0 && (
@@ -785,7 +792,7 @@ export default function AsistenteAtencion({
             ))}
           </div>
         )}
-        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "34vh" }}>
+        <div className="space-y-2">
           {lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay servicios que coincidan.</div>}
           {lista.slice(0, 80).map((f, i) => {
             const sel = Boolean(seleccionServ[f.clave]);
@@ -806,13 +813,6 @@ export default function AsistenteAtencion({
             );
           })}
         </div>
-        <Opcion
-          destacada
-          titulo={elegidas.length === 0 ? "Elige al menos un servicio" : ocupado ? "Agregando…" : `Agregar ${elegidas.length} al carrito`}
-          detalle={elegidas.length > 0 ? `Total ${soles(totalSel)}` : ""}
-          onClick={agregarServiciosElegidos}
-          deshabilitada={elegidas.length === 0 || ocupado}
-        />
       </div>
     );
   }
@@ -840,6 +840,12 @@ export default function AsistenteAtencion({
       const ex = (examenesLab || []).find((e) => String(e.id) === String(id));
       return acc + (ex ? precioExamen(ex) : 0);
     }, 0);
+    accionPie = {
+      titulo: idsSel.length === 0 ? "Elige al menos un examen" : ocupado ? "Agregando…" : `Agregar ${idsSel.length} examen(es) al carrito`,
+      detalle: idsSel.length > 0 ? `Total ${soles(totalSel)}` : "",
+      onClick: agregarExamenes,
+      deshabilitada: idsSel.length === 0 || ocupado,
+    };
     contenido = (
       <div className="space-y-3">
         <input
@@ -851,7 +857,7 @@ export default function AsistenteAtencion({
             if (e.key === "Enter" && lista.length > 0 && q.length > 0) { e.preventDefault(); elegirExamenYSeguir(lista[0]); }
           }}
           placeholder="Escribe el examen y pulsa Enter para elegir el primero…"
-          className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
+          className="sticky top-0 z-10 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base shadow-sm"
           autoFocus
         />
         {categorias.length > 1 && (
@@ -864,7 +870,7 @@ export default function AsistenteAtencion({
           </div>
         )}
         {idsSel.length > 0 && (
-          <div className="space-y-2 overflow-y-auto rounded-2xl border border-emerald-300 bg-emerald-50 p-2" style={{ maxHeight: "30vh" }}>
+          <div className="space-y-2 rounded-2xl border border-emerald-300 bg-emerald-50 p-2">
             <div className="px-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">Elegidos ({idsSel.length})</div>
             {idsSel.map((id) => {
               const e = (examenesLab || []).find((x) => String(x.id) === String(id));
@@ -898,7 +904,7 @@ export default function AsistenteAtencion({
             })}
           </div>
         )}
-        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "26vh" }}>
+        <div className="space-y-2">
           {lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay exámenes que coincidan.</div>}
           {lista.slice(0, 80).map((e, i) => {
             const sel = seleccionLab[e.id];
@@ -917,13 +923,6 @@ export default function AsistenteAtencion({
             );
           })}
         </div>
-        <Opcion
-          destacada
-          titulo={idsSel.length === 0 ? "Elige al menos un examen" : ocupado ? "Agregando…" : `Agregar ${idsSel.length} examen(es) al carrito`}
-          detalle={idsSel.length > 0 ? `Total ${soles(totalSel)}` : ""}
-          onClick={agregarExamenes}
-          deshabilitada={idsSel.length === 0 || ocupado}
-        />
       </div>
     );
   }
@@ -935,7 +934,7 @@ export default function AsistenteAtencion({
     contenido = (
       <div className="space-y-3">
         <input type="search" value={busquedaPaq} onChange={(e) => setBusquedaPaq(e.target.value)} placeholder="Buscar paquete o perfil…" className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base" autoFocus />
-        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "44vh" }}>
+        <div className="space-y-2">
           {cargandoPaq && paquetes.length === 0 && [0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-2xl bg-slate-100" />)}
           {errorPaq && <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{errorPaq}</div>}
           {!cargandoPaq && !errorPaq && paquetes.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay paquetes ni perfiles que coincidan.</div>}
@@ -983,6 +982,12 @@ export default function AsistenteAtencion({
     lista.slice(0, 9).forEach((m) => acciones.push(() => elegirMedicamentoYSeguir(m)));
     const elegidos = Object.values(seleccionFarm);
     const totalSel = elegidos.reduce((acc, { med, presentacion, cantidad }) => acc + precioLineaCarritoFarmacia({ precioUnidad: precioVentaUnidad(med), presentacion, unidadesPorCaja: unidadesPorCajaDe(med) }) * cantidad, 0);
+    accionPie = {
+      titulo: elegidos.length === 0 ? "Elige al menos un medicamento" : ocupado ? "Agregando…" : `Agregar ${elegidos.length} al carrito`,
+      detalle: elegidos.length > 0 ? `Total ${soles(totalSel)}` : "",
+      onClick: agregarMedicamentos,
+      deshabilitada: elegidos.length === 0 || ocupado,
+    };
     contenido = (
       <div className="space-y-3">
         <input
@@ -997,11 +1002,11 @@ export default function AsistenteAtencion({
             }
           }}
           placeholder="Buscar medicamento…"
-          className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
+          className="sticky top-0 z-10 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base shadow-sm"
           autoFocus
         />
         {elegidos.length > 0 && (
-          <div className="space-y-2 overflow-y-auto rounded-2xl border border-emerald-300 bg-emerald-50 p-2" style={{ maxHeight: "30vh" }}>
+          <div className="space-y-2 rounded-2xl border border-emerald-300 bg-emerald-50 p-2">
             <div className="px-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">Elegidos ({elegidos.length})</div>
             {elegidos.map(({ med: m, presentacion, cantidad }) => {
               const pu = precioVentaUnidad(m);
@@ -1031,7 +1036,7 @@ export default function AsistenteAtencion({
             })}
           </div>
         )}
-        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "26vh" }}>
+        <div className="space-y-2">
           {cargandoFarm && lista.length === 0 && [0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-2xl bg-slate-100" />)}
           {errorFarm && <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{errorFarm}</div>}
           {!cargandoFarm && !errorFarm && lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay medicamentos que coincidan.</div>}
@@ -1063,13 +1068,6 @@ export default function AsistenteAtencion({
             );
           })}
         </div>
-        <Opcion
-          destacada
-          titulo={elegidos.length === 0 ? "Elige al menos un medicamento" : ocupado ? "Agregando…" : `Agregar ${elegidos.length} al carrito`}
-          detalle={elegidos.length > 0 ? `Total ${soles(totalSel)}` : ""}
-          onClick={agregarMedicamentos}
-          deshabilitada={elegidos.length === 0 || ocupado}
-        />
       </div>
     );
   }
@@ -1114,6 +1112,11 @@ export default function AsistenteAtencion({
         </div>
 
         {/* Pie */}
+        {accionPie && (
+          <div className="border-t border-slate-200 bg-white px-5 pt-3">
+            <Opcion destacada titulo={accionPie.titulo} detalle={accionPie.detalle} onClick={accionPie.onClick} deshabilitada={accionPie.deshabilitada} />
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-white px-5 py-3">
           <button type="button" onClick={atras} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
             {paso === "que" || paso === "mas" ? "Cerrar" : "← Atrás"}
