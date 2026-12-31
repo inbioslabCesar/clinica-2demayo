@@ -54,14 +54,14 @@ test("derivación: sin derivar siempre es válida; derivada exige laboratorio, t
 
 import { buildAgendaGuardEntriesFromDetalles } from "../../src/utils/agendaGuardCotizacion.js";
 
-test("un servicio de un médico sin horario regular pasa a la agenda marcado para no preguntar 'fuera de horario'", () => {
-  const entradas = buildAgendaGuardEntriesFromDetalles([
-    { servicio_tipo: "ecografia", servicio_id: 5, medico_id: 8, fecha_programada: "2026-12-30", hora_programada: "20:00", omitir_alerta_fuera_horario: 1 },
+test("un servicio de la Mesa pasa a la agenda marcado para no preguntar solo si el médico no tiene horario regular", () => {
+  const [con] = buildAgendaGuardEntriesFromDetalles([
+    { servicio_tipo: "ecografia", servicio_id: 5, medico_id: 8, fecha_programada: "2026-12-30", hora_programada: "20:00", omitir_si_sin_horario_regular: 1 },
   ]);
-  assert.equal(entradas.length, 1);
-  assert.equal(entradas[0].omitirAlertaFueraHorario, true);
-  const normal = buildAgendaGuardEntriesFromDetalles([
+  assert.equal(con.omitirSiSinHorarioRegular, true);
+  assert.equal(con.omitirAlertaFueraHorario, false); // no silencia la pregunta cuando el médico sí tiene horario
+  const [normal] = buildAgendaGuardEntriesFromDetalles([
     { servicio_tipo: "ecografia", servicio_id: 5, medico_id: 8, fecha_programada: "2026-12-30", hora_programada: "20:00" },
   ]);
-  assert.equal(normal[0].omitirAlertaFueraHorario, false);
+  assert.equal(normal.omitirSiSinHorarioRegular, false);
 });

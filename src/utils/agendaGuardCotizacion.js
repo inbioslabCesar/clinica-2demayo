@@ -465,6 +465,10 @@ function collectFromDetail(detalle, acc, parentFecha = "", parentHora = "", pare
     // Consulta espontánea o reservada sin turno: ya es el camino fuera de agenda.
     || (tipo === "consulta" && (tipoConsultaDetalle === "espontanea" || tipoConsultaDetalle === "reservada_sin_turno"))
   );
+  // "Si el médico no tiene horario regular ese día, no preguntar": si tiene horario y la hora cae fuera de él, se pregunta igual.
+  const omitirSiSinHorarioRegular = Boolean(
+    Number(detalle?.omitir_si_sin_horario_regular || 0) > 0 || detalle?.omitirSiSinHorarioRegular === true || detalle?.sinHorarioMedico === true
+  );
   const permitirCruceHorarioBase = Boolean(
     Number(detalle?.permitir_cruce_horario_base || detalle?.allow_base_slot_overlap || 0) > 0
     || detalle?.permitirCruceHorarioBase === true
@@ -480,6 +484,7 @@ function collectFromDetail(detalle, acc, parentFecha = "", parentHora = "", pare
       consultaIdExcluir: consultaId > 0 ? consultaId : 0,
       cotizacionIdExcluir: cotizacionId > 0 ? cotizacionId : 0,
       omitirAlertaFueraHorario,
+      omitirSiSinHorarioRegular,
       permitirCruceHorarioBase,
     });
   }
@@ -964,6 +969,9 @@ export async function validarAgendaAntesDeCotizar({
         break;
       }
       if (isOutsideRegular && entry?.omitirAlertaFueraHorario) {
+        break;
+      }
+      if (isOutsideRegular && entry?.omitirSiSinHorarioRegular && advisory?.noRegularSchedule) {
         break;
       }
       // Atención del momento (consulta espontánea / reservada sin turno del mismo médico y fecha, en las entradas o en el carrito):
