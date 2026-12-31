@@ -1,4 +1,6 @@
 ﻿import LlegadaBadge from "../components/LlegadaBadge";
+import { fetchConfigSingleton, getCachedOrdenLlegada } from "../config/config";
+import AvatarMedico from "../components/medico/AvatarMedico";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { authFetch } from "../utils/apiClient";
@@ -815,6 +817,13 @@ export default function RecordatoriosCitasPage() {
   const [agendaMedicoLoading, setAgendaMedicoLoading] = useState(false);
   const [agendaMedicoError, setAgendaMedicoError] = useState("");
   const [agendaMedicoData, setAgendaMedicoData] = useState(null);
+  // Modo "Por orden de llegada": no hay turnos con hora fija, así que "horas libres/ocupadas" no aplican.
+  const [ordenLlegada, setOrdenLlegada] = useState(() => getCachedOrdenLlegada());
+  useEffect(() => {
+    let cancelado = false;
+    fetchConfigSingleton().then(() => { if (!cancelado) setOrdenLlegada(getCachedOrdenLlegada()); }).catch(() => {});
+    return () => { cancelado = true; };
+  }, []);
   const [mostrarTodasHorasLibres, setMostrarTodasHorasLibres] = useState(false);
   const [mostrarTodasHorasOcupadas, setMostrarTodasHorasOcupadas] = useState(false);
   const [pacienteFoco, setPacienteFoco] = useState(null);
@@ -1350,11 +1359,12 @@ export default function RecordatoriosCitasPage() {
       ? agendaMedicoData.horas_libres.map((h) => horaHm(h)).filter(Boolean)
       : [];
 
-    if (libres.length === 0) {
+    // Sin turnos con hora fija (médico sin horario ese día o clínica por orden de llegada): se atiende sin turno, por orden de llegada.
+    if (ordenLlegada || libres.length === 0) {
       return [
         "Estimado(a) paciente,",
-        `para ${nombreMedico} el ${fecha} no contamos con horarios libres por el momento.`,
-        "Si desea, podemos revisar otra fecha u otro profesional disponible.",
+        `con ${nombreMedico} el ${fecha} la atención es por orden de llegada (sin hora fija).`,
+        "Si desea, lo registramos para ese día y lo atenderán según su llegada. También podemos revisar otra fecha.",
       ].join("\n");
     }
 
@@ -3140,7 +3150,7 @@ export default function RecordatoriosCitasPage() {
               </div>
               {agendaMedicoData && (
                 <div className="rounded-xl border border-indigo-200 bg-white/80 px-3 py-1.5 text-xs font-semibold text-indigo-800">
-                  Programadas: {Number(agendaMedicoData?.citas?.length || 0)} · Libres: {Number(agendaMedicoData?.horas_libres?.length || 0)}
+                  Programadas: {Number(agendaMedicoData?.citas?.length || 0)} · {ordenLlegada ? "Por orden de llegada" : `Libres: ${Number(agendaMedicoData?.horas_libres?.length || 0)}`}
                 </div>
               )}
             </div>
@@ -3216,7 +3226,8 @@ export default function RecordatoriosCitasPage() {
 
             {agendaMedicoData && !agendaMedicoError && (
               <div className="mt-4 space-y-3">
-                <div className="rounded-xl border border-indigo-200 bg-white/80 px-3 py-2 text-xs text-indigo-900">
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-200 bg-white/80 px-3 py-2 text-xs text-indigo-900">
+                  {medicoDisponibilidadActual && <AvatarMedico medico={medicoDisponibilidadActual} tamano={32} ampliable />}
                   <span className="font-semibold">Medico:</span>{" "}
                   {medicoDisponibilidadActual
                     ? `${medicoDisponibilidadActual.nombre || ""} ${medicoDisponibilidadActual.apellido || ""}`.trim()
@@ -3256,6 +3267,13 @@ export default function RecordatoriosCitasPage() {
                   Cotizaciones con saldo: <span className="font-semibold">{resumenSaldoDisponibilidad.cotizacionesConSaldo}</span>
                 </div>
 
+                {ordenLlegada ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-xs text-emerald-900">
+                    <b>Atención por orden de llegada:</b> esta clínica no usa turnos con hora fija. Las citas de abajo conservan su hora de referencia;
+                    el paciente se atiende según su llegada.
+                  </div>
+                ) : (
+                  <>
                 <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
                     <div className="mb-2 flex items-center justify-between gap-2 text-xs">
@@ -3292,7 +3310,7 @@ export default function RecordatoriosCitasPage() {
                         )}
                       </div>
                     ) : (
-                      <div className="text-xs text-emerald-700">No hay horas libres para esta fecha.</div>
+                      <div className="text-xs text-emerald-700">No hay turnos con hora fija para esta fecha. Se puede atender sin turno, por orden de llegada.</div>
                     )}
                   </div>
 
@@ -3332,6 +3350,9 @@ export default function RecordatoriosCitasPage() {
                     )}
                   </div>
                 </div>
+
+                  </>
+                )}
 
                 <div className="rounded-xl border border-indigo-200 bg-white">
                   <div className="border-b border-indigo-100 px-3 py-2 text-[11px] text-indigo-700">
