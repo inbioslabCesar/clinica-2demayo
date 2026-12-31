@@ -560,11 +560,6 @@ export default function MisInformesImagenologiaPage({ usuario }) {
                       <div className="min-w-0">
                         <p className="text-xs text-slate-700">{formatearFechaProgramada(orden.fecha_programada, orden.hora_programada)}</p>
                         <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} className="mt-1" />
-                      {puedeMarcarLlegada(orden) && (
-                        <button type="button" onClick={() => marcarLlegada(orden)} className="mt-1 rounded-lg border border-emerald-300 bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-emerald-700">
-                            Llegó
-                        </button>
-                        )}
                         {puedeMarcarLlegada(orden) && (
                           <button type="button" onClick={() => marcarLlegada(orden)} className="mt-1 rounded-lg border border-emerald-300 bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-emerald-700">
                             Llegó
@@ -662,6 +657,11 @@ export default function MisInformesImagenologiaPage({ usuario }) {
                       {(orden.servicios_nombres || []).length > 0 && <p className="mt-1 text-xs text-slate-500">{orden.servicios_nombres.join(" · ")}</p>}
                       <p className="mt-1 text-xs text-slate-500">Programado: {formatearFechaProgramada(orden.fecha_programada, orden.hora_programada)}</p>
                       <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} className="mt-1" />
+                      {puedeMarcarLlegada(orden) && (
+                        <button type="button" onClick={() => marcarLlegada(orden)} className="mt-1 rounded-lg border border-emerald-300 bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-emerald-700">
+                          Llegó
+                        </button>
+                      )}
                       <p className="mt-1 text-xs text-slate-500">Solicitado: {formatearFechaSolicitud(orden.fecha)}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-1">
                         <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colaEstadoBadge(orden.cola_estado)}`}>
