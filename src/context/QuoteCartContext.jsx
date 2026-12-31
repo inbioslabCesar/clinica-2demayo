@@ -92,6 +92,8 @@ function normalizeCartItem(raw) {
     cotizacionId: raw.cotizacionId || null,
     observacionProgramacion: raw.observacionProgramacion || raw.observacion_programacion || "",
     adicionalAutorizado: Boolean(raw.adicionalAutorizado || raw.adicional_autorizado),
+    // El médico no tiene horario regular ese día: no se pregunta "fuera de horario" al registrar (igual que una consulta espontánea).
+    sinHorarioMedico: Boolean(raw.sinHorarioMedico),
   };
   normalized.quantity = Math.max(1, normalized.quantity);
   return normalized;

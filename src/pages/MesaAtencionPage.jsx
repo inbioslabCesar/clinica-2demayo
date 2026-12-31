@@ -428,6 +428,20 @@ export default function MesaAtencionPage() {
       fallbackHora: detalleInicial.hora_programada,
     });
 
+    // Un médico sin horario regular ese día no bloquea ni pregunta "fuera de horario": se atiende como una consulta espontánea.
+    await Promise.all(detalles.map(async (d) => {
+      const mid = Number(d.medico_id || 0);
+      if (mid <= 0 || getCachedOrdenLlegada()) return;
+      try {
+        const r = await authFetch(`${BASE_URL}api_horarios_disponibles.php?medico_id=${mid}&fecha=${encodeURIComponent(String(d.fecha_programada || "").slice(0, 10))}`, { credentials: "include", cache: "no-store" });
+        const datos = await r.json();
+        if (datos?.success && (datos.horarios_disponibles || []).length === 0 && (datos.horarios_ocupados || []).length === 0) {
+          d.omitir_alerta_fuera_horario = 1;
+          d.sin_horario_medico = true;
+        }
+      } catch { /* si no se pudo consultar, se aplica la validación de siempre */ }
+    }));
+
     const consultaShiftsByKey = new Map();
     const cruce = detectarCruceConCarrito({ cartItems: itemsCarrito, nuevosDetalles: detalles });
     if (cruce) {
@@ -483,6 +497,7 @@ export default function MesaAtencionPage() {
       horaProgramada: String(d.hora_programada || ""),
       observacionProgramacion: String(d.observacion_programacion || ""),
       adicionalAutorizado: Boolean(d.adicional_autorizado),
+      sinHorarioMedico: Boolean(d.sin_horario_medico),
     }));
 
     if (consultaShiftsByKey.size > 0 && Array.isArray(itemsCarrito) && itemsCarrito.length > 0) {

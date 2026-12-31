@@ -51,3 +51,17 @@ test("derivación: sin derivar siempre es válida; derivada exige laboratorio, t
   assert.match(validarDerivacion({ derivado: true, laboratorio: "Ref", tipo: "porcentaje", valor: 120 }, "Hemograma"), /mayor a 100/);
   assert.equal(validarDerivacion({ derivado: true, laboratorio: "Ref", tipo: "porcentaje", valor: 30 }, "Hemograma"), "");
 });
+
+import { buildAgendaGuardEntriesFromDetalles } from "../../src/utils/agendaGuardCotizacion.js";
+
+test("un servicio de un médico sin horario regular pasa a la agenda marcado para no preguntar 'fuera de horario'", () => {
+  const entradas = buildAgendaGuardEntriesFromDetalles([
+    { servicio_tipo: "ecografia", servicio_id: 5, medico_id: 8, fecha_programada: "2026-12-30", hora_programada: "20:00", omitir_alerta_fuera_horario: 1 },
+  ]);
+  assert.equal(entradas.length, 1);
+  assert.equal(entradas[0].omitirAlertaFueraHorario, true);
+  const normal = buildAgendaGuardEntriesFromDetalles([
+    { servicio_tipo: "ecografia", servicio_id: 5, medico_id: 8, fecha_programada: "2026-12-30", hora_programada: "20:00" },
+  ]);
+  assert.equal(normal[0].omitirAlertaFueraHorario, false);
+});
