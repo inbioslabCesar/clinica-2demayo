@@ -38,6 +38,7 @@ const CATEGORIAS = [
   { id: "ecografia", etiqueta: "Ecografía", icono: "🩺" },
   { id: "rayosx", etiqueta: "Rayos X", icono: "🩻" },
   { id: "procedimiento", etiqueta: "Procedimientos", icono: "🛠️" },
+  { id: "operacion", etiqueta: "Operaciones", icono: "🩼" },
 ];
 
 const ETIQUETA_TIPO = {
@@ -45,19 +46,20 @@ const ETIQUETA_TIPO = {
   ecografia: "Ecografía",
   rayosx: "Rayos X",
   procedimiento: "Procedimiento",
+  operacion: "Operación",
 };
 
 const OTROS_SERVICIOS = [
   { id: "laboratorio", etiqueta: "Laboratorio", icono: "🧪", ruta: "cotizar-laboratorio" },
   { id: "farmacia", etiqueta: "Farmacia", icono: "💊", ruta: "cotizar-farmacia" },
   { id: "paquetes", etiqueta: "Paquetes / Perfiles", icono: "📦", ruta: "cotizar-paquetes-perfiles" },
-  { id: "operacion", etiqueta: "Operaciones", icono: "🩼", ruta: "cotizar-operacion" },
 ];
 
 const normalizarTexto = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
 const tipoTarifa = (t) => {
   const base = String(t?.servicio_tipo || "").toLowerCase().replace(/[^a-z]/g, "");
   if (base === "procedimientos") return "procedimiento";
+  if (base === "operaciones") return "operacion";
   return base;
 };
 const nombreMedico = (m) => `${m?.nombres || m?.nombre || ""} ${m?.apellidos || m?.apellido || ""}`.trim();
@@ -71,7 +73,7 @@ function actualizarHorarioEnDescripcion(descripcion, fecha, hora) {
   return `${base} ${texto}`;
 }
 
-export default function MesaAtencionPage() {
+export default function MesaAtencionPage({ usuario = null }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { cart, addItems, replaceCart, clearCart, count: cartCount } = useQuoteCart();
@@ -94,8 +96,10 @@ export default function MesaAtencionPage() {
   const [rankingLab, setRankingLab] = useState([]);
   const [agregando, setAgregando] = useState("");
   // Modo de trabajo: "asistente" (pregunta paso a paso con botones) o "lista" (buscador). Se recuerda en este equipo.
+  // La preferencia se guarda por usuario (en este equipo): cada recepcionista conserva su modo.
+  const claveModo = `mesa_modo_v1_${usuario?.id ?? usuario?.usuario ?? "general"}`;
   const [modo, setModo] = useState(() => {
-    try { return window.localStorage.getItem("mesa_modo_v1") === "lista" ? "lista" : "asistente"; } catch { return "asistente"; }
+    try { return window.localStorage.getItem(claveModo) === "lista" ? "lista" : "asistente"; } catch { return "asistente"; }
   });
   const [asistenteAbierto, setAsistenteAbierto] = useState(false);
   const asistenteAutoRef = useRef(false);
@@ -150,7 +154,7 @@ export default function MesaAtencionPage() {
 
   // Tarifas que no son consulta, con el médico elegido cuando la tarifa es general.
   const tarifasOtras = useMemo(
-    () => tarifasBase.filter((t) => ["ecografia", "rayosx", "procedimiento"].includes(tipoTarifa(t)) && Number(t.activo) === 1),
+    () => tarifasBase.filter((t) => ["ecografia", "rayosx", "procedimiento", "operacion"].includes(tipoTarifa(t)) && Number(t.activo) === 1),
     [tarifasBase]
   );
   const { tarifas: otrasConMedico, elegirMedico } = useMedicoPorTarifaGeneral(tarifasOtras, [], "");
@@ -166,6 +170,7 @@ export default function MesaAtencionPage() {
       ecografia: tarifasOtras.filter((t) => tipoTarifa(t) === "ecografia").map((t) => Number(t.id)),
       rayosx: tarifasOtras.filter((t) => tipoTarifa(t) === "rayosx").map((t) => Number(t.id)),
       procedimiento: tarifasOtras.filter((t) => tipoTarifa(t) === "procedimiento").map((t) => Number(t.id)),
+      operacion: tarifasOtras.filter((t) => tipoTarifa(t) === "operacion").map((t) => Number(t.id)),
       laboratorio: examenesLab.map((e) => Number(e.id)),
     };
     Promise.all(Object.entries(grupos).map(async ([tipo, ids]) => {
@@ -799,7 +804,7 @@ export default function MesaAtencionPage() {
 
   const cambiarModo = (nuevo) => {
     setModo(nuevo);
-    try { window.localStorage.setItem("mesa_modo_v1", nuevo); } catch { /* sin almacenamiento */ }
+    try { window.localStorage.setItem(claveModo, nuevo); } catch { /* sin almacenamiento */ }
     setAsistenteAbierto(nuevo === "asistente");
   };
 

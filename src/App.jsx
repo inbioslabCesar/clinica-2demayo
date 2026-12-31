@@ -1558,7 +1558,7 @@ function App() {
                         rolesPermitidos={["administrador", "recepcionista"]}
                         permisosRequeridos={["ver_cotizaciones"]}
                       >
-                        <SeleccionarServicioPage />
+                        <SeleccionarServicioPage usuario={usuario} />
                       </ProtectedRoute>
                     }
                   />

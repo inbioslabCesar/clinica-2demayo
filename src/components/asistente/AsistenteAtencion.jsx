@@ -22,12 +22,12 @@ const SERVICIOS = [
   { id: "ecografia", etiqueta: "Ecografía", icono: "🩺" },
   { id: "rayosx", etiqueta: "Rayos X", icono: "🩻" },
   { id: "procedimiento", etiqueta: "Procedimiento", icono: "🛠️" },
+  { id: "operacion", etiqueta: "Operaciones", icono: "🩼" },
   { id: "laboratorio", etiqueta: "Laboratorio", icono: "🧪" },
   { id: "paquetes", etiqueta: "Paquetes / Perfiles", icono: "📦" },
   { id: "farmacia", etiqueta: "Farmacia", icono: "💊" },
 ];
 const OTROS = [
-  { id: "operacion", etiqueta: "Operaciones", icono: "🩼", ruta: "cotizar-operacion" },
 ];
 const HORAS_SIN_TURNO = ["08:00", "09:00", "10:00", "12:00", "15:00", "17:00"];
 
