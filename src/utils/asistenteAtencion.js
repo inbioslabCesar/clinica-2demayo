@@ -59,3 +59,19 @@ export function horasVigentes(horas, esHoy, ahoraHm) {
   const lista = Array.from(new Set((horas || []).map((h) => String(h || "").slice(0, 5)).filter(Boolean))).sort();
   return esHoy ? lista.filter((h) => h >= String(ahoraHm || "")) : lista;
 }
+
+/**
+ * Validación de la derivación a laboratorio externo de un examen (mismas reglas que el cotizador de laboratorio).
+ * @returns {string} mensaje de error, o "" si está bien
+ */
+export function validarDerivacion(config, nombreExamen = "el examen") {
+  if (!config?.derivado) return "";
+  if (!String(config.laboratorio || "").trim()) return `El examen "${nombreExamen}" requiere laboratorio de referencia.`;
+  if (!["monto", "porcentaje"].includes(String(config.tipo || ""))) return `El examen "${nombreExamen}" requiere elegir monto fijo o porcentaje.`;
+  const valor = config.valor;
+  if (valor === "" || valor === null || valor === undefined || !Number.isFinite(Number(valor)) || Number(valor) < 0) {
+    return `El examen "${nombreExamen}" requiere un valor de derivación válido.`;
+  }
+  if (config.tipo === "porcentaje" && Number(valor) > 100) return `El porcentaje de derivación para "${nombreExamen}" no puede ser mayor a 100.`;
+  return "";
+}

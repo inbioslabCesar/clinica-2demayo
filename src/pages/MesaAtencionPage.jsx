@@ -12,6 +12,7 @@ import { avisoCorto } from "../utils/avisos";
 import {
   aplicarExclusionConsultaDelCarrito,
   buildAgendaGuardEntriesFromDetalles,
+  aplicarSugerenciaEnDetalles,
   detectarCruceConCarrito,
   secuenciarDetallesPacienteSinCruce,
   validarAgendaAntesDeCotizar,
@@ -84,6 +85,8 @@ export default function MesaAtencionPage() {
   const [fecha, setFecha] = useState(() => getLimaDate());
   const [hora, setHora] = useState(""); // vacío = "ahora" al momento de agregar
   const [coberturas, setCoberturas] = useState({}); // { "tipo:id": cobertura }
+  const [examenesLab, setExamenesLab] = useState([]);
+  const [rankingLab, setRankingLab] = useState([]);
   const [agregando, setAgregando] = useState("");
   // Modo de trabajo: "asistente" (pregunta paso a paso con botones) o "lista" (buscador). Se recuerda en este equipo.
   const [modo, setModo] = useState(() => {
@@ -116,6 +119,20 @@ export default function MesaAtencionPage() {
     return () => { cancelado = true; };
   }, []);
 
+  // Exámenes de laboratorio y su ranking (los más pedidos primero).
+  useEffect(() => {
+    let cancelado = false;
+    authFetch(`${BASE_URL}api_examenes_laboratorio.php?modo=cotizador`, { credentials: "include", cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => { if (!cancelado) setExamenesLab(Array.isArray(d?.examenes) ? d.examenes : []); })
+      .catch(() => {});
+    authFetch(`${BASE_URL}api_examenes_laboratorio_ranking.php`, { credentials: "include", cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => { if (!cancelado) setRankingLab(Array.isArray(d?.ranking) ? d.ranking : []); })
+      .catch(() => {});
+    return () => { cancelado = true; };
+  }, []);
+
   useEffect(() => {
     if (pacienteId <= 0) { setPaciente(null); return undefined; }
     let cancelado = false;
@@ -144,6 +161,7 @@ export default function MesaAtencionPage() {
       ecografia: tarifasOtras.filter((t) => tipoTarifa(t) === "ecografia").map((t) => Number(t.id)),
       rayosx: tarifasOtras.filter((t) => tipoTarifa(t) === "rayosx").map((t) => Number(t.id)),
       procedimiento: tarifasOtras.filter((t) => tipoTarifa(t) === "procedimiento").map((t) => Number(t.id)),
+      laboratorio: examenesLab.map((e) => Number(e.id)),
     };
     Promise.all(Object.entries(grupos).map(async ([tipo, ids]) => {
       const unicos = Array.from(new Set(ids.filter((id) => id > 0)));
@@ -164,7 +182,7 @@ export default function MesaAtencionPage() {
       if (!cancelado) setCoberturas(Object.fromEntries(listas.flat()));
     });
     return () => { cancelado = true; };
-  }, [pacienteId, tarifasBase, tarifasConsulta, tarifasOtras]);
+  }, [pacienteId, tarifasBase, tarifasConsulta, tarifasOtras, examenesLab]);
 
   const precioDe = useCallback((tipo, tarifa) => (
     String(coberturas[`${tipo}:${Number(tarifa?.id)}`]?.origen_cobro || "") === "contrato" ? 0 : Number(tarifa?.precio_particular || 0)
@@ -493,6 +511,88 @@ export default function MesaAtencionPage() {
     return Boolean(ok);
   };
 
+  // Laboratorio: varios exámenes a la vez, cada uno con su derivación opcional (mismas reglas que el cotizador de laboratorio).
+  const agregarLaboratorio = async (lista) => {
+    if (!Array.isArray(lista) || lista.length === 0) return false;
+    const carritoPaciente = await resolverCarritoPaciente();
+    if (!carritoPaciente.ok) return false;
+    const itemsCarrito = carritoPaciente.items;
+
+    const mismaDerivacion = (it, d) => (
+      Boolean(it?.derivado) === Boolean(d.derivado)
+      && String(it?.tipoDerivacion || "").toLowerCase() === String(d.tipo_derivacion || "").toLowerCase()
+      && Number(it?.valorDerivacion || 0) === Number(d.valor_derivacion || 0)
+      && String(it?.laboratorioReferencia || "").trim().toLowerCase() === String(d.laboratorio_referencia || "").trim().toLowerCase()
+    );
+    const base = lista.map(({ examen, derivacion }) => {
+      const precio = String(coberturas[`laboratorio:${Number(examen.id)}`]?.origen_cobro || "") === "contrato" ? 0 : Number(examen.precio_publico || 0);
+      const medicoIdDetalle = Number(examen.medico_id || 0);
+      return {
+        servicio_tipo: "laboratorio",
+        servicio_id: Number(examen.id),
+        descripcion: examen.nombre && examen.nombre !== "0" ? examen.nombre : "Examen sin nombre",
+        cantidad: 1,
+        precio_unitario: precio,
+        subtotal: precio,
+        medico_id: medicoIdDetalle > 0 ? medicoIdDetalle : null,
+        derivado: Boolean(derivacion?.derivado),
+        tipo_derivacion: derivacion?.derivado ? derivacion.tipo || "" : "",
+        valor_derivacion: derivacion?.derivado ? Number(derivacion.valor || 0) : 0,
+        laboratorio_referencia: derivacion?.derivado ? derivacion.laboratorio || "" : "",
+        fecha_programada: String(fecha || getLimaDate()).slice(0, 10),
+        hora_programada: horaElegidaOAhora(),
+      };
+    });
+    const nuevos = base.filter((d) => !(itemsCarrito || []).some((it) => (
+      String(it?.serviceType || "").toLowerCase() === "laboratorio" && Number(it?.serviceId || 0) === d.servicio_id
+      && Number(it?.unitPrice || 0) === d.precio_unitario && mismaDerivacion(it, d)
+    )));
+    if (nuevos.length === 0) { avisoCorto(Swal, "Esos exámenes ya están en el carrito", { icono: "info" }); return false; }
+
+    const detalles = secuenciarDetallesPacienteSinCruce({
+      detalles: nuevos,
+      cartItems: itemsCarrito,
+      fallbackFecha: nuevos[0].fecha_programada,
+      fallbackHora: nuevos[0].hora_programada,
+    });
+    const cruce = detectarCruceConCarrito({ cartItems: itemsCarrito, nuevosDetalles: detalles });
+    if (cruce) {
+      await Swal.fire("Cruce en carrito", `Ya hay un servicio en el carrito para el mismo médico y horario (${cruce.nuevo.fecha} ${cruce.nuevo.hora}). Cambia la hora y vuelve a agregar.`, "warning");
+      return false;
+    }
+    const check = await validarAgendaAntesDeCotizar({
+      authFetch,
+      baseUrl: BASE_URL,
+      Swal,
+      entries: aplicarExclusionConsultaDelCarrito(buildAgendaGuardEntriesFromDetalles(detalles), itemsCarrito),
+      onApplySuggestion: aplicarSugerenciaEnDetalles(detalles),
+    });
+    if (!check?.ok) return false;
+
+    const ok = await addItems({
+      patientId: pacienteId,
+      patientName: nombrePaciente,
+      patientDni: paciente?.dni || pacienteTemporal?.dni || "",
+      items: detalles.map((d) => ({
+        serviceType: "laboratorio",
+        serviceId: d.servicio_id,
+        description: d.descripcion,
+        quantity: Number(d.cantidad || 1),
+        unitPrice: Number(d.precio_unitario || 0),
+        source: "laboratorio",
+        medicoId: Number(d.medico_id || 0) || null,
+        fechaProgramada: String(d.fecha_programada || ""),
+        horaProgramada: String(d.hora_programada || ""),
+        derivado: Boolean(d.derivado),
+        tipoDerivacion: d.tipo_derivacion || "",
+        valorDerivacion: Number(d.valor_derivacion || 0),
+        laboratorioReferencia: d.laboratorio_referencia || "",
+      })),
+    });
+    if (ok) avisoCorto(Swal, `${detalles.length} examen(es) agregado(s)`);
+    return Boolean(ok);
+  };
+
   const agregar = async (fila) => {
     if (bloqueoRef.current) return;
     bloqueoRef.current = true;
@@ -720,6 +820,11 @@ export default function MesaAtencionPage() {
           cartCount={cartCount}
           onAgregarConsulta={(fila, opciones) => agregarDesdeAsistente(() => agregarConsulta(fila, opciones))}
           onAgregarServicio={(fila) => agregarDesdeAsistente(() => agregarServicioAgendable(fila))}
+          examenesLab={examenesLab}
+          rankingLab={rankingLab}
+          precioExamen={(ex) => (String(coberturas[`laboratorio:${Number(ex.id)}`]?.origen_cobro || "") === "contrato" ? 0 : Number(ex.precio_publico || 0))}
+          examenCubierto={(ex) => String(coberturas[`laboratorio:${Number(ex.id)}`]?.origen_cobro || "") === "contrato"}
+          onAgregarLaboratorio={(lista) => agregarDesdeAsistente(() => agregarLaboratorio(lista))}
           onAbrirServicioClasico={(ruta) => { setAsistenteAbierto(false); abrirServicioClasico(ruta); }}
           onVerCarrito={() => { setAsistenteAbierto(false); window.dispatchEvent(new CustomEvent(EVENTO_ABRIR_CARRITO)); }}
           onCerrar={() => setAsistenteAbierto(false)}

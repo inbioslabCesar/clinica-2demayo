@@ -40,3 +40,14 @@ test("horas vigentes: hoy descarta las pasadas", () => {
   assert.deepEqual(horasVigentes(["08:00", "09:00:00", "18:30"], true, "09:00"), ["09:00", "18:30"]);
   assert.deepEqual(horasVigentes(["10:00", "08:00"], false, "23:00"), ["08:00", "10:00"]);
 });
+
+import { validarDerivacion } from "../../src/utils/asistenteAtencion.js";
+
+test("derivación: sin derivar siempre es válida; derivada exige laboratorio, tipo y valor", () => {
+  assert.equal(validarDerivacion({ derivado: false }, "Hemograma"), "");
+  assert.match(validarDerivacion({ derivado: true, laboratorio: "", tipo: "monto", valor: 10 }, "Hemograma"), /laboratorio de referencia/);
+  assert.match(validarDerivacion({ derivado: true, laboratorio: "Ref", tipo: "", valor: 10 }, "Hemograma"), /monto fijo o porcentaje/);
+  assert.match(validarDerivacion({ derivado: true, laboratorio: "Ref", tipo: "monto", valor: "" }, "Hemograma"), /valor de derivación/);
+  assert.match(validarDerivacion({ derivado: true, laboratorio: "Ref", tipo: "porcentaje", valor: 120 }, "Hemograma"), /mayor a 100/);
+  assert.equal(validarDerivacion({ derivado: true, laboratorio: "Ref", tipo: "porcentaje", valor: 30 }, "Hemograma"), "");
+});

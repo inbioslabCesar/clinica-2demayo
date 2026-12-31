@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import { BASE_URL, getCachedOrdenLlegada } from "../../config/config";
 import { authFetch } from "../../utils/apiClient";
-import { decidirTipoConsulta, horasVigentes, opcionesDia, ordenarMedicos, pasosConsulta, sumarDias } from "../../utils/asistenteAtencion";
+import { decidirTipoConsulta, horasVigentes, opcionesDia, ordenarMedicos, pasosConsulta, sumarDias, validarDerivacion } from "../../utils/asistenteAtencion";
 import { getLimaDate, getLimaTime, normalizeHourHm } from "../../utils/dateTime";
 import { primeraHoraLibreDesde } from "../../utils/horaRapida";
 
@@ -18,9 +18,9 @@ const SERVICIOS = [
   { id: "ecografia", etiqueta: "Ecografía", icono: "🩺" },
   { id: "rayosx", etiqueta: "Rayos X", icono: "🩻" },
   { id: "procedimiento", etiqueta: "Procedimiento", icono: "🛠️" },
+  { id: "laboratorio", etiqueta: "Laboratorio", icono: "🧪" },
 ];
 const OTROS = [
-  { id: "laboratorio", etiqueta: "Laboratorio", icono: "🧪", ruta: "cotizar-laboratorio" },
   { id: "farmacia", etiqueta: "Farmacia", icono: "💊", ruta: "cotizar-farmacia" },
   { id: "paquetes", etiqueta: "Paquetes / Perfiles", icono: "📦", ruta: "cotizar-paquetes-perfiles" },
   { id: "operacion", etiqueta: "Operaciones", icono: "🩼", ruta: "cotizar-operacion" },
@@ -67,6 +67,11 @@ export default function AsistenteAtencion({
   cartCount,
   onAgregarConsulta,
   onAgregarServicio,
+  examenesLab = [],
+  rankingLab = [],
+  precioExamen = () => 0,
+  examenCubierto = () => false,
+  onAgregarLaboratorio,
   onAbrirServicioClasico,
   onVerCarrito,
   onCerrar,
@@ -92,6 +97,9 @@ export default function AsistenteAtencion({
   const [rapido, setRapido] = useState(null); // camino de un clic
   const [ocupado, setOcupado] = useState(false);
   const [fechaManual, setFechaManual] = useState(false);
+  const [seleccionLab, setSeleccionLab] = useState({}); // { [examenId]: { derivado, laboratorio, tipo, valor } }
+  const [busquedaLab, setBusquedaLab] = useState("");
+  const [categoriaLab, setCategoriaLab] = useState("");
   const opcionesRef = useRef([]);
   const horariosCacheRef = useRef(new Map());
 
@@ -218,6 +226,7 @@ export default function AsistenteAtencion({
 
   const atras = () => {
     if (paso === "que" || paso === "mas") { cerrar(); return; }
+    if (paso === "laboratorio") { irA("mas"); return; }
     if (paso === "medico" || paso === "servicio") { irA(paso === "servicio" ? "mas" : "que"); return; }
     if (paso === "tipo") { irA("medico"); return; }
     if (paso === "cuando") { irA(medicoActual && medicoActual.filas.length > 1 ? "tipo" : "medico"); return; }
@@ -302,6 +311,43 @@ export default function AsistenteAtencion({
       if (ok) {
         setMensaje(`${f.tarifa.descripcion || f.tarifa.nombre} agregado`);
         setBusquedaServicio("");
+        setPaso("mas");
+      }
+    } finally { setOcupado(false); }
+  };
+
+  const abrirServicio = (s) => {
+    if (s.id === "laboratorio") { setPaso("laboratorio"); return; }
+    setTipoServicio(s.id);
+    setBusquedaServicio("");
+    setPaso("servicio");
+  };
+
+  const alternarExamen = (ex) => {
+    setSeleccionLab((prev) => {
+      const sig = { ...prev };
+      if (sig[ex.id]) delete sig[ex.id];
+      else sig[ex.id] = { derivado: false, laboratorio: "", tipo: "", valor: "" };
+      return sig;
+    });
+  };
+  const cambiarDerivacion = (id, cambios) => setSeleccionLab((prev) => ({ ...prev, [id]: { ...prev[id], ...cambios } }));
+
+  const agregarExamenes = async () => {
+    const ids = Object.keys(seleccionLab);
+    if (ids.length === 0 || ocupado) return;
+    const lista = ids.map((id) => ({ examen: examenesLab.find((e) => String(e.id) === String(id)), derivacion: seleccionLab[id] })).filter((x) => x.examen);
+    for (const { examen, derivacion } of lista) {
+      const error = validarDerivacion(derivacion, examen.nombre);
+      if (error) { Swal.fire({ icon: "warning", title: "Falta un dato", text: error }); return; }
+    }
+    setOcupado(true);
+    try {
+      const ok = await onAgregarLaboratorio(lista);
+      if (ok) {
+        setMensaje(`${lista.length} examen(es) de laboratorio agregado(s)`);
+        setSeleccionLab({});
+        setBusquedaLab("");
         setPaso("mas");
       }
     } finally { setOcupado(false); }
@@ -538,7 +584,7 @@ export default function AsistenteAtencion({
   if (paso === "mas") {
     const primeraVez = !mensaje && cartCount === 0;
     titulo = primeraVez ? "¿Qué servicio necesita?" : "¿Qué más agregamos?";
-    SERVICIOS.forEach((s) => acciones.push(() => { setTipoServicio(s.id); setBusquedaServicio(""); setPaso("servicio"); }));
+    SERVICIOS.forEach((s) => acciones.push(() => abrirServicio(s)));
     OTROS.forEach((o) => acciones.push(() => onAbrirServicioClasico(o.ruta)));
     acciones.push(() => { reiniciarDesde("que"); setRama("consulta"); setPaso("medico"); });
     if (cartCount > 0) acciones.push(onVerCarrito);
@@ -548,7 +594,7 @@ export default function AsistenteAtencion({
         {mensaje && <div className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">✓ {mensaje}</div>}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {SERVICIOS.map((s, i) => (
-            <button key={s.id} type="button" className={caja} onClick={() => { setTipoServicio(s.id); setBusquedaServicio(""); setPaso("servicio"); }}>
+            <button key={s.id} type="button" className={caja} onClick={() => abrirServicio(s)}>
               <span className="text-2xl" aria-hidden="true">{s.icono}</span>
               <span><span className="mr-1 text-xs text-slate-400">{i + 1}</span>{s.etiqueta}</span>
             </button>
@@ -556,16 +602,16 @@ export default function AsistenteAtencion({
           {OTROS.map((o, i) => (
             <button key={o.id} type="button" className={caja} onClick={() => onAbrirServicioClasico(o.ruta)}>
               <span className="text-2xl" aria-hidden="true">{o.icono}</span>
-              <span><span className="mr-1 text-xs text-slate-400">{i + 4}</span>{o.etiqueta}</span>
+              <span><span className="mr-1 text-xs text-slate-400">{i + SERVICIOS.length + 1}</span>{o.etiqueta}</span>
             </button>
           ))}
           <button type="button" className={caja} onClick={() => { reiniciarDesde("que"); setRama("consulta"); setPaso("medico"); }}>
             <span className="text-2xl" aria-hidden="true">👨‍⚕️</span>
-            <span><span className="mr-1 text-xs text-slate-400">8</span>Otra consulta</span>
+            <span><span className="mr-1 text-xs text-slate-400">{SERVICIOS.length + OTROS.length + 1}</span>Otra consulta</span>
           </button>
         </div>
         {cartCount > 0 && (
-          <Opcion destacada numero="9" titulo="Listo · ver el carrito y cobrar" detalle={`${cartCount} servicio(s) en el carrito`} onClick={onVerCarrito} />
+          <Opcion destacada numero={String(SERVICIOS.length + OTROS.length + 2)} titulo="Listo · ver el carrito y cobrar" detalle={`${cartCount} servicio(s) en el carrito`} onClick={onVerCarrito} />
         )}
       </div>
     );
@@ -605,6 +651,89 @@ export default function AsistenteAtencion({
             />
           ))}
         </div>
+      </div>
+    );
+  }
+
+  if (paso === "laboratorio") {
+    titulo = "🧪 Laboratorio";
+    subtitulo = "Toca los exámenes que necesita; puedes elegir varios.";
+    const rankIdx = new Map((rankingLab || []).map((r, i) => [Number(r?.id), i]));
+    const q = norm(busquedaLab).split(/\s+/).filter(Boolean);
+    const categorias = Array.from(new Set((examenesLab || []).map((e) => e?.categoria).filter(Boolean))).sort();
+    const lista = (examenesLab || [])
+      .filter((e) => !categoriaLab || e.categoria === categoriaLab)
+      .filter((e) => q.length === 0 || q.every((p) => norm(e.nombre).includes(p)))
+      .sort((a, b) => {
+        const ca = examenCubierto(a); const cb = examenCubierto(b);
+        if (ca !== cb) return ca ? -1 : 1;
+        const ia = rankIdx.has(Number(a.id)) ? rankIdx.get(Number(a.id)) : Infinity;
+        const ib = rankIdx.has(Number(b.id)) ? rankIdx.get(Number(b.id)) : Infinity;
+        if (ia !== ib) return ia - ib;
+        return String(a.nombre || "").localeCompare(String(b.nombre || ""));
+      });
+    lista.slice(0, 9).forEach((e) => acciones.push(() => alternarExamen(e)));
+    const idsSel = Object.keys(seleccionLab);
+    const totalSel = idsSel.reduce((acc, id) => {
+      const ex = (examenesLab || []).find((e) => String(e.id) === String(id));
+      return acc + (ex ? precioExamen(ex) : 0);
+    }, 0);
+    contenido = (
+      <div className="space-y-3">
+        <input type="search" value={busquedaLab} onChange={(e) => setBusquedaLab(e.target.value)} placeholder="Buscar examen…" className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base" autoFocus />
+        {categorias.length > 1 && (
+          <div className="flex flex-wrap gap-1.5">
+            {["", ...categorias].map((c) => (
+              <button key={c || "todas"} type="button" onClick={() => setCategoriaLab(c)} className={`rounded-full border px-3 py-1 text-xs font-semibold ${categoriaLab === c ? "border-transparent text-white" : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"}`} style={categoriaLab === c ? { backgroundColor: "var(--color-primary)" } : undefined}>
+                {c || "Todas"}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="space-y-2 overflow-y-auto pr-1" style={{ maxHeight: "36vh" }}>
+          {lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay exámenes que coincidan.</div>}
+          {lista.slice(0, 80).map((e, i) => {
+            const sel = seleccionLab[e.id];
+            const orden = rankIdx.has(Number(e.id)) && rankIdx.get(Number(e.id)) < 10;
+            return (
+              <div key={e.id} className={`rounded-2xl border ${sel ? "border-emerald-500 bg-emerald-50" : "border-slate-300 bg-white"}`}>
+                <button type="button" onClick={() => alternarExamen(e)} className="flex w-full items-center gap-3 px-4 py-3 text-left">
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-sm font-bold ${sel ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 bg-white text-transparent"}`} aria-hidden="true">✓</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-base font-semibold text-slate-900">{i < 9 ? <span className="mr-2 text-xs text-slate-400">{i + 1}</span> : null}{e.nombre}</span>
+                    <span className="block truncate text-xs text-slate-500">{[e.categoria, orden ? "Más pedido" : "", examenCubierto(e) ? "Cubierto por contrato" : ""].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="shrink-0 text-base font-bold">{examenCubierto(e) ? "Sin costo" : soles(precioExamen(e))}</span>
+                </button>
+                {sel && (
+                  <div className="border-t border-emerald-200 px-4 py-2.5">
+                    <button type="button" onClick={() => cambiarDerivacion(e.id, { derivado: !sel.derivado })} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${sel.derivado ? "border-amber-500 bg-amber-100 text-amber-800" : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"}`}>
+                      {sel.derivado ? "↗ Derivado a laboratorio externo (quitar)" : "↗ Derivar a laboratorio externo"}
+                    </button>
+                    {sel.derivado && (
+                      <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto_110px]">
+                        <input type="text" value={sel.laboratorio} onChange={(ev) => cambiarDerivacion(e.id, { laboratorio: ev.target.value })} placeholder="Laboratorio de referencia" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                        <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 text-sm font-semibold">
+                          {[["monto", "S/ fijo"], ["porcentaje", "%"]].map(([val, et]) => (
+                            <button key={val} type="button" onClick={() => cambiarDerivacion(e.id, { tipo: val })} className={`px-3 py-2 ${sel.tipo === val ? "text-white" : "bg-white text-slate-600"}`} style={sel.tipo === val ? { backgroundColor: "var(--color-primary)" } : undefined}>{et}</button>
+                          ))}
+                        </div>
+                        <input type="number" min="0" step="0.01" value={sel.valor} onChange={(ev) => cambiarDerivacion(e.id, { valor: ev.target.value })} placeholder="Valor" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <Opcion
+          destacada
+          titulo={idsSel.length === 0 ? "Elige al menos un examen" : ocupado ? "Agregando…" : `Agregar ${idsSel.length} examen(es) al carrito`}
+          detalle={idsSel.length > 0 ? `Total ${soles(totalSel)}` : ""}
+          onClick={agregarExamenes}
+          deshabilitada={idsSel.length === 0 || ocupado}
+        />
       </div>
     );
   }
