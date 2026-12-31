@@ -901,6 +901,12 @@ export default function CobrarCotizacionPage() {
         confirmButtonText: "Siguiente paciente",
         denyButtonText: "Ver en Atenciones",
         focusConfirm: true,
+        allowOutsideClick: false,
+        // Evita que un doble Enter (el del cobro) elija "Siguiente paciente" sin haber visto la ventana.
+        didOpen: () => {
+          Swal.disableButtons();
+          window.setTimeout(() => Swal.enableButtons(), 600);
+        },
       });
       navigate(siguiente.isConfirmed ? "/pacientes" : "/cotizaciones");
     } catch (err) {

@@ -22,6 +22,7 @@ try {
         'atendido_antes' => RankingMedicos::atendidoAntes($conn, $pacienteId),
     ]);
 } catch (Throwable $e) {
-    // El ranking es una ayuda: si falla, el asistente ordena por nombre.
+    // El ranking es una ayuda: si falla, el asistente ordena por nombre (el error queda en el log del servidor).
+    error_log('api_mesa_ranking: ' . $e->getMessage());
     echo json_encode(['success' => true, 'ranking' => (object)[], 'atendido_antes' => []]);
 }
