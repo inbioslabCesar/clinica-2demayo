@@ -122,6 +122,7 @@ export default function AsistenteAtencion({
   const [rapido, setRapido] = useState(null); // camino de un clic
   const [ocupado, setOcupado] = useState(false);
   const [fechaManual, setFechaManual] = useState(false);
+  const [fechaBorrador, setFechaBorrador] = useState(""); // fecha escrita a mano: se usa al confirmar, no mientras se teclea el año
   const [seleccionLab, setSeleccionLab] = useState({}); // { [examenId]: { derivado, laboratorio, tipo, valor } }
   const [busquedaLab, setBusquedaLab] = useState("");
   const [categoriaLab, setCategoriaLab] = useState("");
@@ -239,7 +240,7 @@ export default function AsistenteAtencion({
   const reiniciarDesde = (desde) => {
     if (desde === "que") { setRama(""); }
     if (["que", "medico"].includes(desde)) { setMedicoId(0); setFila(null); }
-    if (["que", "medico", "tipo"].includes(desde)) { setFecha(""); setFechaManual(false); }
+    if (["que", "medico", "tipo"].includes(desde)) { setFecha(""); setFechaManual(false); setFechaBorrador(""); }
     setHora("");
     setTipoConsulta("");
     setMensaje("");
@@ -656,7 +657,30 @@ export default function AsistenteAtencion({
           {!fechaManual ? (
             <button type="button" onClick={() => setFechaManual(true)} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">📅 Elegir fecha</button>
           ) : (
-            <input type="date" min={hoy} autoFocus onChange={(e) => e.target.value && elegirFecha(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2.5 text-base" aria-label="Fecha de la cita" />
+            <>
+              <input
+                type="date"
+                min={hoy}
+                value={fechaBorrador}
+                autoFocus
+                onChange={(e) => setFechaBorrador(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && /^\d{4}-\d{2}-\d{2}$/.test(fechaBorrador) && fechaBorrador >= hoy) { e.preventDefault(); elegirFecha(fechaBorrador); } }}
+                className="rounded-xl border border-slate-300 px-3 py-2.5 text-base"
+                aria-label="Fecha de la cita"
+              />
+              <button
+                type="button"
+                onClick={() => elegirFecha(fechaBorrador)}
+                disabled={!(/^\d{4}-\d{2}-\d{2}$/.test(fechaBorrador) && fechaBorrador >= hoy)}
+                className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+                style={{ backgroundColor: "var(--color-primary)" }}
+              >
+                Usar esta fecha
+              </button>
+              {/^\d{4}-\d{2}-\d{2}$/.test(fechaBorrador) && fechaBorrador < hoy && fechaBorrador.slice(0, 4) >= "1900" && (
+                <span className="text-xs text-red-600">La fecha no puede ser anterior a hoy.</span>
+              )}
+            </>
           )}
           {!ordenLlegada && (
             <button type="button" onClick={buscarProximoDia} disabled={ocupado} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
