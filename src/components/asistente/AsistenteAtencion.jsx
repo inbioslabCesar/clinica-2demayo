@@ -88,6 +88,9 @@ export default function AsistenteAtencion({
   onAgregarFarmacia,
   onAbrirServicioClasico,
   onVerCarrito,
+  inicio = null,
+  modoReserva = false,
+  onReservar,
   onCerrar,
 }) {
   const hoy = getLimaDate();
@@ -99,8 +102,10 @@ export default function AsistenteAtencion({
     return id > 0 ? <AvatarMedico medico={medicosPorId[id]} nombre={nombre} tamano={tamano} /> : null;
   };
 
-  const [paso, setPaso] = useState("que");
-  const [rama, setRama] = useState("");
+  const [paso, setPaso] = useState(() => (inicio || modoReserva ? "medico" : "que"));
+  const [rama, setRama] = useState(() => (inicio || modoReserva ? "consulta" : ""));
+  const [canal, setCanal] = useState("whatsapp");
+  const inicioAplicadoRef = useRef({ medico: false, fecha: false });
   const [medicoId, setMedicoId] = useState(0);
   const [fila, setFila] = useState(null);
   const [fecha, setFecha] = useState("");
@@ -240,7 +245,8 @@ export default function AsistenteAtencion({
     setMensaje("");
   };
 
-  const irA = (destino) => {
+  const irA = (destinoPedido) => {
+    const destino = modoReserva && destinoPedido === "que" ? "medico" : destinoPedido;
     if (destino === "que") reiniciarDesde("que");
     else if (destino === "medico") reiniciarDesde("medico");
     else if (destino === "tipo") reiniciarDesde("tipo");
@@ -258,7 +264,7 @@ export default function AsistenteAtencion({
   };
 
   const atras = () => {
-    if (paso === "que" || paso === "mas") { cerrar(); return; }
+    if (paso === "que" || paso === "mas" || (modoReserva && paso === "medico")) { cerrar(); return; }
     if (paso === "laboratorio" || paso === "paquete" || paso === "farmacia") { irA("mas"); return; }
     if (paso === "medicoPaquete") { setPaso("paquete"); return; }
     if (paso === "medico" || paso === "servicio") { irA(paso === "servicio" ? "mas" : "que"); return; }
@@ -351,6 +357,28 @@ export default function AsistenteAtencion({
       }
     } finally { setOcupado(false); }
   };
+
+  // Reservar una cita: no usa el carrito; continúa en "Agendar consulta" con médico, día, hora y canal ya elegidos.
+  const reservarActual = () => {
+    if (!fila || !tipoConsulta || !hora || ocupado) return;
+    onReservar?.({ fila, fecha, hora, tipoConsulta, canal });
+  };
+
+  // Al abrir con un médico y/o un día ya elegidos (desde Recordatorios o la Agenda), el asistente salta esos pasos.
+  useEffect(() => {
+    if (!inicio?.medicoId || inicioAplicadoRef.current.medico || paso !== "medico") return;
+    const m = medicos.find((x) => x.id === Number(inicio.medicoId));
+    if (!m) return;
+    inicioAplicadoRef.current.medico = true;
+    elegirMedico(m);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inicio, medicos, paso]);
+  useEffect(() => {
+    if (!inicio?.fecha || inicioAplicadoRef.current.fecha || paso !== "cuando" || inicio.fecha < hoy) return;
+    inicioAplicadoRef.current.fecha = true;
+    elegirFecha(inicio.fecha);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inicio, paso, hoy]);
 
   const agregarRapido = async () => {
     if (!rapido || ocupado) return;
@@ -545,7 +573,7 @@ export default function AsistenteAtencion({
       const q = norm(busquedaMedico);
       return !q || norm(`${m.nombre} ${m.especialidad}`).includes(q) || m.filas.some((f) => norm(f.tarifa.descripcion).includes(q));
     });
-    const hayRapido = Boolean(rapido) && !busquedaMedico;
+    const hayRapido = Boolean(rapido) && !busquedaMedico && !modoReserva;
     if (hayRapido) acciones.push(agregarRapido);
     lista.forEach((m) => acciones.push(() => elegirMedico(m)));
     contenido = (
@@ -703,8 +731,8 @@ export default function AsistenteAtencion({
   }
 
   if (paso === "confirmar" && fila && medicoActual) {
-    titulo = `Así queda la atención de ${primerNombre}, ¿confirmamos?`;
-    acciones.push(agregarConsultaActual);
+    titulo = modoReserva ? `Reservar la cita de ${primerNombre}, ¿confirmamos?` : `Así queda la atención de ${primerNombre}, ¿confirmamos?`;
+    acciones.push(modoReserva ? reservarActual : agregarConsultaActual);
     const etiquetaTipo = { programada: "Programada (con turno)", espontanea: "Espontánea (sin turno, hoy)", reservada_sin_turno: "Reservada sin turno" }[tipoConsulta] || "";
     const contrato = cubiertoPorContrato("consulta", fila.tarifa);
     contenido = (
@@ -724,7 +752,21 @@ export default function AsistenteAtencion({
             </div>
           ))}
         </dl>
-        <Opcion destacada numero="1" titulo={ocupado ? "Agregando…" : "Agregar al carrito"} detalle="Luego puedes agregar más servicios o cobrar" onClick={agregarConsultaActual} deshabilitada={ocupado} />
+        {modoReserva && (
+          <div className="space-y-2">
+            <div className="text-sm font-semibold text-slate-700">¿Por qué canal llegó la cita?</div>
+            <div className="grid grid-cols-3 gap-2">
+              {[["whatsapp", "WhatsApp"], ["llamada", "Llamada"], ["presencial", "Presencial"]].map(([val, et]) => (
+                <button key={val} type="button" onClick={() => setCanal(val)} className={`rounded-xl border px-3 py-3 text-sm font-semibold ${canal === val ? "border-transparent text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`} style={canal === val ? { backgroundColor: "var(--color-primary)" } : undefined}>{et}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {modoReserva ? (
+          <Opcion destacada numero="1" titulo="Continuar a reservar" detalle="Se abre Agendar consulta con todo ya lleno" onClick={reservarActual} deshabilitada={ocupado} />
+        ) : (
+          <Opcion destacada numero="1" titulo={ocupado ? "Agregando…" : "Agregar al carrito"} detalle="Luego puedes agregar más servicios o cobrar" onClick={agregarConsultaActual} deshabilitada={ocupado} />
+        )}
       </div>
     );
   }
@@ -1101,7 +1143,7 @@ export default function AsistenteAtencion({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-500">
               <AvatarPaciente pacienteId={pacienteId} nombre={nombrePaciente} tamano={28} />
-              <span>Asistente de atención · {nombrePaciente}</span>
+              <span>{modoReserva ? "Reservar cita" : "Asistente de atención"} · {nombrePaciente}</span>
             </div>
             <button type="button" onClick={cerrar} className="rounded-full px-3 py-1 text-sm font-semibold text-slate-500 hover:bg-slate-100" aria-label="Cerrar asistente">✕ Cerrar</button>
           </div>

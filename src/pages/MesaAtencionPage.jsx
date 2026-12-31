@@ -24,6 +24,7 @@ import { getLimaDate, getLimaTime, normalizeAgendaProgramacionModo, normalizeHou
 import { buildPackageComponents, normalizarPaquetesSecuenciales } from "../utils/paquetesCotizacion";
 import { paqueteConMedico } from "../utils/paqueteMedico";
 import { precioLineaCarritoFarmacia } from "../utils/farmaciaCarrito";
+import { leerInicio, urlAgendarConsulta } from "../utils/inicioAtencion";
 import { tipoPermiteCantidad } from "../utils/cantidadCarrito";
 import { precioVentaUnidad, unidadesDe, unidadesPorCajaDe } from "../utils/farmaciaVenta";
 import { primeraHoraLibreDesde } from "../utils/horaRapida";
@@ -105,6 +106,9 @@ export default function MesaAtencionPage({ usuario = null }) {
   });
   const [asistenteAbierto, setAsistenteAbierto] = useState(false);
   const asistenteAutoRef = useRef(false);
+  // Si se abrió desde otra pantalla (Dashboard, Recordatorios, Agenda del día), el asistente arranca en consulta o en reserva de cita.
+  const inicio = useMemo(() => leerInicio(location.search), [location.search]);
+  const modoReserva = inicio?.modo === "reserva";
   const [ordenLlegada, setOrdenLlegada] = useState(() => getCachedOrdenLlegada());
   const buscadorRef = useRef(null);
   const bloqueoRef = useRef(false);
@@ -271,7 +275,13 @@ export default function MesaAtencionPage({ usuario = null }) {
   const nombrePaciente = paciente ? nombreCompletoPaciente(paciente) : (nombreTemporal || "Particular");
 
   const volver = () => {
-    navigate("/pacientes");
+    navigate(inicio?.volverA || "/pacientes");
+  };
+
+  // Reservar una cita: se continúa en "Agendar consulta" (con todas sus validaciones) con médico, día, hora y canal ya elegidos.
+  const reservarDesdeAsistente = ({ fila, fecha: dia, hora: hh, canal }) => {
+    setAsistenteAbierto(false);
+    navigate(urlAgendarConsulta({ pacienteId, medicoId: Number(fila.tarifa.medico_id), fecha: dia, hora: hh, canal, volverA: inicio?.volverA || "/recordatorios-citas" }));
   };
 
   const abrirServicioClasico = (ruta) => {
@@ -828,10 +838,10 @@ export default function MesaAtencionPage({ usuario = null }) {
 
   // Al entrar a la Mesa en modo asistente, se abre solo (una vez, cuando ya cargó el catálogo).
   useEffect(() => {
-    if (modo !== "asistente" || cargando || asistenteAutoRef.current || catalogo.length === 0) return;
+    if ((modo !== "asistente" && !inicio) || cargando || asistenteAutoRef.current || catalogo.length === 0) return;
     asistenteAutoRef.current = true;
     setAsistenteAbierto(true);
-  }, [modo, cargando, catalogo.length]);
+  }, [modo, inicio, cargando, catalogo.length]);
 
   const alEnterBuscador = (e) => {
     if (e.key !== "Enter") return;
@@ -1007,6 +1017,9 @@ export default function MesaAtencionPage({ usuario = null }) {
 
       {asistenteAbierto && (
         <AsistenteAtencion
+          inicio={inicio}
+          modoReserva={modoReserva}
+          onReservar={reservarDesdeAsistente}
           nombrePaciente={nombrePaciente}
           pacienteId={pacienteId}
           consultas={consultasCatalogo}
@@ -1029,7 +1042,7 @@ export default function MesaAtencionPage({ usuario = null }) {
           onAgregarPaquete={(row, medicoId) => agregarDesdeAsistente(() => agregarPaquete(row, medicoId))}
           onAbrirServicioClasico={(ruta) => { setAsistenteAbierto(false); abrirServicioClasico(ruta); }}
           onVerCarrito={() => { setAsistenteAbierto(false); window.dispatchEvent(new CustomEvent(EVENTO_ABRIR_CARRITO)); }}
-          onCerrar={() => setAsistenteAbierto(false)}
+          onCerrar={() => { setAsistenteAbierto(false); if (modoReserva) navigate(inicio?.volverA || "/recordatorios-citas"); }}
         />
       )}
 
