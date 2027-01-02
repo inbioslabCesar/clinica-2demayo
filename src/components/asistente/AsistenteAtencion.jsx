@@ -12,6 +12,8 @@ import { getPackageServiceBadges } from "../../utils/paquetesCotizacion";
 import AvatarMedico from "../medico/AvatarMedico";
 import AvatarPaciente from "../paciente/AvatarPaciente";
 import useMedicosPorId from "../../hooks/useMedicosPorId";
+import useHorarioClinica from "../../hooks/useHorarioClinica";
+import { horarioDelDia, horasReferencia } from "../../utils/horarioAtencion";
 import MiniaturaMedicamento from "../comunes/MiniaturaMedicamento";
 import { precioLineaCarritoFarmacia } from "../../utils/farmaciaCarrito";
 import { cantidadMaxima, precioVentaUnidad, presentacionInicial, stockDe, unidadesPorCajaDe } from "../../utils/farmaciaVenta";
@@ -39,7 +41,6 @@ const OTROS = [
 // Servicios que ocupan la agenda de un médico (los atiende un médico a una hora): imagenología, procedimientos y operaciones.
 const TIPOS_AGENDABLES = new Set(["ecografia", "rayosx", "procedimiento", "operacion"]);
 const esAgendable = (f) => TIPOS_AGENDABLES.has(f?.tipo) && Number(f?.tarifa?.medico_id || 0) > 0;
-const HORAS_SIN_TURNO = ["08:00", "09:00", "10:00", "12:00", "15:00", "17:00"];
 
 const norm = (v) => String(v ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
 const soles = (n) => `S/ ${Number(n || 0).toFixed(2)}`;
@@ -104,6 +105,9 @@ export default function AsistenteAtencion({
   const ordenLlegada = getCachedOrdenLlegada();
   const primerNombre = String(nombrePaciente || "").trim().split(/\s+/)[0] || "el paciente";
   const medicosPorId = useMedicosPorId();
+  const horarioClinica = useHorarioClinica();
+  // Horas de referencia (sin turno) según el horario de atención de la clínica para ese día.
+  const horasSinTurnoDe = (ymd) => horasReferencia(horarioDelDia(horarioClinica, ymd));
   const avatarDe = (medicoId, nombre = "", tamano = 44) => {
     const id = Number(medicoId || 0);
     return id > 0 ? <AvatarMedico medico={medicosPorId[id]} nombre={nombre} tamano={tamano} /> : null;
@@ -850,14 +854,14 @@ export default function AsistenteAtencion({
         </div>
       );
     } else if (decision.tipo === "reservada_sin_turno") {
-      HORAS_SIN_TURNO.forEach((h) => acciones.push(() => elegirSinTurno(h)));
+      horasSinTurnoDe(fecha).forEach((h) => acciones.push(() => elegirSinTurno(h)));
       contenido = (
         <div className="space-y-3">
           <div className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
             {ordenLlegada ? "Se atiende por orden de llegada." : "El médico no tiene turnos ese día: se reserva sin turno y se atiende por orden de llegada."} Elige una hora de referencia.
           </div>
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-            {HORAS_SIN_TURNO.map((h) => (
+            {horasSinTurnoDe(fecha).map((h) => (
               <button key={h} type="button" onClick={() => elegirSinTurno(h)} className="rounded-2xl border border-slate-300 bg-white py-3.5 text-lg font-semibold text-slate-800 hover:border-slate-400 hover:bg-slate-50">{h}</button>
             ))}
           </div>
@@ -1393,7 +1397,7 @@ export default function AsistenteAtencion({
           ? [["Ahora", ahoraHm], ["+15 min", sumarMinutosHm(ahoraHm, 15)], ["+30 min", sumarMinutosHm(ahoraHm, 30)]].map(([et, h], i) => ({ etiqueta: `${et} · ${primeraHoraLibreDesde(h, ocup)}`, detalle: i === 0 ? "Atención sin turno, por orden de llegada" : "", hora: primeraHoraLibreDesde(h, ocup), principal: i === 0 }))
           : []);
       rapidas.forEach((r) => acciones.push(() => confirmarHora(r.hora)));
-      const grilla = op.modo === "turnos" ? op.libres.slice(1) : (esHoySvc ? [] : HORAS_SIN_TURNO);
+      const grilla = op.modo === "turnos" ? op.libres.slice(1) : (esHoySvc ? [] : horasSinTurnoDe(svcFecha));
       contenido = (
         <div className="space-y-3">
           <div className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">

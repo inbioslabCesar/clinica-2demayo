@@ -3,9 +3,14 @@ import Calendar from "react-calendar";
 import Swal from "sweetalert2";
 import "react-calendar/dist/Calendar.css";
 import "./DisponibilidadFormMedico.custom.css";
+import useHorarioClinica from "../../hooks/useHorarioClinica";
+import { horarioDelDia, rangoBloqueDefecto } from "../../utils/horarioAtencion";
 
 // Formulario para que el médico seleccione fechas y agregue uno o varios bloques de horario por fecha
 function DisponibilidadFormMedico({ onSave, bloquesGuardados = [], duracionSlotMin = 30 }) {
+  const horarioClinica = useHorarioClinica();
+  // Bloque nuevo: desde la apertura de la clínica ese día (2 h), no 08:00 fijo.
+  const bloqueNuevo = (fecha) => { const r = rangoBloqueDefecto(horarioDelDia(horarioClinica, fecha), 2); return { hora_inicio: `${r.inicio}:00`, hora_fin: `${r.fin}:00` }; };
   const [selectedDates, setSelectedDates] = useState([]); // array de fechas seleccionadas
   const [bloques, setBloques] = useState({}); // { fecha: [{hora_inicio, hora_fin}, ...] }
   // Modal de edición rápida
@@ -49,7 +54,7 @@ function DisponibilidadFormMedico({ onSave, bloquesGuardados = [], duracionSlotM
     // Inicializar bloques para nuevas fechas
     setBloques(prev => {
       const nuevo = { ...prev };
-      dates.forEach(f => { if (!nuevo[f]) nuevo[f] = [{ hora_inicio: "08:00:00", hora_fin: "10:00:00" }]; });
+      dates.forEach(f => { if (!nuevo[f]) nuevo[f] = [bloqueNuevo(f)]; });
       // Eliminar fechas quitadas
       Object.keys(nuevo).forEach(f => { if (!dates.includes(f)) delete nuevo[f]; });
       return nuevo;
@@ -69,7 +74,7 @@ function DisponibilidadFormMedico({ onSave, bloquesGuardados = [], duracionSlotM
     // Si la fecha no está en selectedDates y no es una fecha pasada, la agregamos
     if (!selectedDates.includes(fecha) && !esFechaPasada(fecha)) {
       setSelectedDates(prev => [...prev, fecha]);
-      setBloques(prev => ({ ...prev, [fecha]: [{ hora_inicio: "08:00:00", hora_fin: "10:00:00" }] }));
+      setBloques(prev => ({ ...prev, [fecha]: [bloqueNuevo(fecha)] }));
     }
   };
 
@@ -86,7 +91,7 @@ function DisponibilidadFormMedico({ onSave, bloquesGuardados = [], duracionSlotM
   const addBloque = (fecha) => {
     setBloques(prev => {
       const nuevo = { ...prev };
-      nuevo[fecha] = [...nuevo[fecha], { hora_inicio: "08:00:00", hora_fin: "10:00:00" }];
+      nuevo[fecha] = [...nuevo[fecha], bloqueNuevo(fecha)];
       return nuevo;
     });
   };

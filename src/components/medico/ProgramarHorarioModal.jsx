@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { authFetch } from "../../utils/apiClient";
 import Swal from "sweetalert2";
 import { formatProfesionalName } from "../../utils/profesionalDisplay";
+import useHorarioClinica from "../../hooks/useHorarioClinica";
+import { DIAS as DIAS_CLINICA, rangoBloqueDefecto } from "../../utils/horarioAtencion";
 import { fetchConfigSingleton, getCachedAgendaSlotMinutes } from "../../config/config";
 
 const DIAS = [
@@ -23,18 +25,26 @@ export default function ProgramarHorarioModal({ medico, onClose, onGuardado }) {
   const hoy = new Date();
   const [anio, setAnio]         = useState(hoy.getFullYear());
   const [mes, setMes]           = useState(hoy.getMonth() + 1); // 1-12
-  const buildWeeklyConfig = (diasActivos = [1, 2, 3, 4, 5], horaInicio = "08:00", horaFin = "12:00") => {
+  const horarioClinica = useHorarioClinica();
+  const claveGuardada = `horario_medico_plantilla_${medico?.id || 0}`;
+  // Rango por defecto de cada día: desde la apertura de la clínica ese día (no 08:00 fijo).
+  const rangoDia = (dia) => rangoBloqueDefecto(horarioClinica[DIAS_CLINICA[(dia + 6) % 7]]);
+  const buildWeeklyConfig = (diasActivos = [1, 2, 3, 4, 5]) => {
     const config = {};
     DIAS.forEach((d) => {
-      config[d.value] = {
-        activo: diasActivos.includes(d.value),
-        hora_inicio: horaInicio,
-        hora_fin: horaFin,
-      };
+      const r = rangoDia(d.value);
+      config[d.value] = { activo: diasActivos.includes(d.value), hora_inicio: r.inicio, hora_fin: r.fin };
     });
     return config;
   };
-  const [bloquesSemana, setBloquesSemana] = useState(() => buildWeeklyConfig());
+  // Si ya se programó a este médico antes, se parte de su última plantilla; si no, del horario de la clínica.
+  const leerGuardada = () => {
+    try { const g = JSON.parse(localStorage.getItem(claveGuardada) || "null"); return g && typeof g === "object" ? g : null; } catch { return null; }
+  };
+  const [bloquesSemana, setBloquesSemana] = useState(() => leerGuardada() || buildWeeklyConfig());
+  const [tocado, setTocado] = useState(() => Boolean(leerGuardada()));
+  // Cuando llega el horario de la clínica (carga asíncrona) y nadie ha editado nada, se reajusta la plantilla.
+  useEffect(() => { if (!tocado) setBloquesSemana(buildWeeklyConfig()); }, [horarioClinica]); // eslint-disable-line react-hooks/exhaustive-deps
   const [loading, setLoading]   = useState(false);
   const [bloques, setBloques]   = useState([]);
   const [loadingBloques, setLoadingBloques] = useState(false);
@@ -82,28 +92,30 @@ export default function ProgramarHorarioModal({ medico, onClose, onGuardado }) {
   }, [medico?.id, mes, anio]);
 
   const setDiaActivo = (dia, activo) => {
+    setTocado(true);
     setBloquesSemana((prev) => ({
       ...prev,
       [dia]: {
-        ...(prev[dia] || { hora_inicio: "08:00", hora_fin: "12:00" }),
+        ...(prev[dia] || { hora_inicio: rangoDia(dia).inicio, hora_fin: rangoDia(dia).fin }),
         activo,
       },
     }));
   };
 
   const setDiaHora = (dia, campo, valor) => {
+    setTocado(true);
     setBloquesSemana((prev) => ({
       ...prev,
       [dia]: {
-        ...(prev[dia] || { activo: true, hora_inicio: "08:00", hora_fin: "12:00" }),
+        ...(prev[dia] || { activo: true, hora_inicio: rangoDia(dia).inicio, hora_fin: rangoDia(dia).fin }),
         [campo]: valor,
       },
     }));
   };
 
-  const seleccionarTodos = () => setBloquesSemana(buildWeeklyConfig([0, 1, 2, 3, 4, 5, 6]));
-  const seleccionarLaborables = () => setBloquesSemana(buildWeeklyConfig([1, 2, 3, 4, 5]));
-  const limpiarDias = () => setBloquesSemana(buildWeeklyConfig([]));
+  const seleccionarTodos = () => { setTocado(true); setBloquesSemana(buildWeeklyConfig([0, 1, 2, 3, 4, 5, 6])); };
+  const seleccionarLaborables = () => { setTocado(true); setBloquesSemana(buildWeeklyConfig([1, 2, 3, 4, 5])); };
+  const limpiarDias = () => { setTocado(true); setBloquesSemana(buildWeeklyConfig([])); };
 
   const handleProgramar = async () => {
     const diasActivos = Object.entries(bloquesSemana)
@@ -147,6 +159,7 @@ export default function ProgramarHorarioModal({ medico, onClose, onGuardado }) {
       });
       const data = await res.json();
       if (data.success) {
+        try { localStorage.setItem(claveGuardada, JSON.stringify(bloquesSemana)); } catch { /* sin almacenamiento */ }
         Swal.fire({ icon: "success", title: data.mensaje || "Horario programado", timer: 2500, showConfirmButton: false });
         // Recargar bloques
         const mesStr = String(mes).padStart(2, "0");
@@ -301,7 +314,7 @@ export default function ProgramarHorarioModal({ medico, onClose, onGuardado }) {
                   <div className="col-span-4 sm:col-span-4">
                     <input
                       type="time"
-                      value={bloquesSemana[d.value]?.hora_inicio || "08:00"}
+                      value={bloquesSemana[d.value]?.hora_inicio || rangoDia(d.value).inicio}
                       onChange={(e) => setDiaHora(d.value, "hora_inicio", e.target.value)}
                       step={stepSeconds}
                       disabled={!bloquesSemana[d.value]?.activo}
@@ -311,7 +324,7 @@ export default function ProgramarHorarioModal({ medico, onClose, onGuardado }) {
                   <div className="col-span-4 sm:col-span-4">
                     <input
                       type="time"
-                      value={bloquesSemana[d.value]?.hora_fin || "12:00"}
+                      value={bloquesSemana[d.value]?.hora_fin || rangoDia(d.value).fin}
                       onChange={(e) => setDiaHora(d.value, "hora_fin", e.target.value)}
                       step={stepSeconds}
                       disabled={!bloquesSemana[d.value]?.activo}
