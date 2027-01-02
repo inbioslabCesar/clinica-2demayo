@@ -4,6 +4,7 @@ import { Icon } from "@fluentui/react";
 import SidebarSection from "./SidebarSection";
 import SidebarSaludOcupacional from "./SidebarSaludOcupacional";
 import EnlacePortalPaciente from "./EnlacePortalPaciente";
+import EnlaceHospitalizacion from "./EnlaceHospitalizacion";
 
 export default function SidebarAdmin({ onClose }) {
   const [openSection, setOpenSection] = useState("finanzas");
@@ -126,6 +127,7 @@ export default function SidebarAdmin({ onClose }) {
           <span>Recordatorios Citas</span>
         </Link>
         <EnlacePortalPaciente can={() => true} onClose={onClose} />
+        <EnlaceHospitalizacion onClose={onClose} />
       </SidebarSection>
 
       <SidebarSection

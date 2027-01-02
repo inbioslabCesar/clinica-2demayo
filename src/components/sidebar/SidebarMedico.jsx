@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { Icon } from '@fluentui/react';
 import useModulos from "../../hooks/useModulos";
+import EnlaceHospitalizacion from "./EnlaceHospitalizacion";
 
 export default function SidebarMedico({ onClose }) {
   const { tiene } = useModulos();
@@ -30,6 +31,7 @@ export default function SidebarMedico({ onClose }) {
         <Icon iconName="Health" className="text-xl" />
         Mis Operaciones
       </Link>
+      <EnlaceHospitalizacion variante="simple" onClose={onClose} style={itemStyle} />
       {tiene("ocupacional") && (
         <Link to="/mis-evaluaciones-ocupacionales" className="py-2 px-3 rounded-lg hover:bg-white/70 font-medium flex items-center gap-2" style={itemStyle} onClick={onClose}>
           <Icon iconName="ClipboardList" className="text-xl" />

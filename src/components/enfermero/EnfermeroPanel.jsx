@@ -3,9 +3,13 @@ import { useEffect, useState } from "react";
 import TriageList from "./TriageList";
 import { Icon } from '@fluentui/react';
 import TratamientosList from "./TratamientosList";
+import TableroCamas from "../hospitalizacion/TableroCamas";
+import useModulos from "../../hooks/useModulos";
 
 // Panel principal para enfermero: navegación entre Triage, Tratamientos y Hospitalización
 function EnfermeroPanel() {
+  const { tiene } = useModulos();
+  const tieneHospitalizacion = tiene("hospitalizacion");
   const [tab, setTab] = useState("triage");
   const STORAGE_KEY = "enfermero_panel_tab";
 
@@ -195,13 +199,15 @@ function EnfermeroPanel() {
               </div>
             </div>
             <div className="p-6">
-              <div className="text-center py-12">
-                <div className="flex items-center justify-center w-20 h-20 bg-purple-100 rounded-full mx-auto mb-4">
-                  <Icon iconName="Hospital" className="text-4xl text-purple-600" />
+              {tieneHospitalizacion ? <TableroCamas /> : (
+                <div className="text-center py-12">
+                  <div className="flex items-center justify-center w-20 h-20 bg-purple-100 rounded-full mx-auto mb-4">
+                    <Icon iconName="Hospital" className="text-4xl text-purple-600" />
+                  </div>
+                  <h3 className="text-xl font-semibold text-gray-800 mb-2">Módulo en Desarrollo</h3>
+                  <p className="text-gray-600">El control de hospitalización estará disponible próximamente</p>
                 </div>
-                <h3 className="text-xl font-semibold text-gray-800 mb-2">Módulo en Desarrollo</h3>
-                <p className="text-gray-600">El control de hospitalización estará disponible próximamente</p>
-              </div>
+              )}
             </div>
           </div>
         )}

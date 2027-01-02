@@ -31,6 +31,7 @@ require_once $root . '/modules/OcupacionalSesion.php';
 require_once $root . '/modules/LimiteIntentos.php';
 require_once $root . '/modules/PermisoAnulacion.php';
 require_once $root . '/modules/PermisoOperaciones.php';
+require_once $root . '/modules/Hospitalizacion.php';
 require_once $root . '/modules/PortalPaciente.php';
 require_once $root . '/modules/RecetaProtocolos.php';
 require_once $root . '/modules/SeguimientoClinico.php';
@@ -178,6 +179,62 @@ prueba('ver operaciones de todos: administrador sí; recepcionista solo con el p
     $_SESSION = [];
     iguales(false, PermisoOperaciones::permitido());
 });
+
+prueba('hospitalizacion: validar cama y contar dias de estancia por fecha de calendario', function () {
+    $v = Hospitalizacion::validarCama(['codigo' => ' h-01 ', 'nombre' => 'Habitación 1', 'tipo' => '', 'precio_dia' => '120.5']);
+    iguales(['H-01', 'general', 120.5, 1], [$v['codigo'], $v['tipo'], $v['precio_dia'], $v['activa']]);
+    iguales(0, Hospitalizacion::validarCama(['codigo' => 'UCI2', 'activa' => false])['activa']);
+    foreach ([['codigo' => ''], ['codigo' => str_repeat('A', 21)], ['codigo' => 'A1', 'precio_dia' => -1], ['codigo' => 'A1', 'precio_dia' => 'x'], ['codigo' => '@@']] as $malo) {
+        $fallo = false;
+        try { Hospitalizacion::validarCama($malo); } catch (InvalidArgumentException $e) { $fallo = true; }
+        verdadero($fallo, 'debe rechazar ' . json_encode($malo));
+    }
+    iguales(1, Hospitalizacion::diasEstancia('2027-01-05 23:50:00', '2027-01-05 23:59:00'), 'mismo día = 1');
+    iguales(2, Hospitalizacion::diasEstancia('2027-01-05 23:50:00', '2027-01-06 00:10:00'), 'cambia la fecha = 2');
+    iguales(4, Hospitalizacion::diasEstancia('2027-01-05 08:00:00', '2027-01-08 07:00:00'));
+    iguales(1, Hospitalizacion::diasEstancia('2027-01-05 08:00:00', '2027-01-01 07:00:00'), 'fecha anterior = 1');
+});
+
+prueba('hospitalizacion (BD): ingresar, cama ocupada, paciente ya hospitalizado, traslado, alta y desactivar', function () {
+    global $mysqli;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli), 'tablas listas');
+    $dni = 'T9999951';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('HOSP', 'PHPTEST', 'HCHOSPPHP1', '$dni', 'F')");
+    $pacienteId = (int)$mysqli->insert_id;
+    $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTH%'");
+    $falla = function (callable $f, string $trozo) {
+        try { $f(); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    try {
+        $c1 = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTH1', 'precio_dia' => 100]);
+        $c2 = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTH2']);
+        $c3 = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTH3', 'activa' => false]);
+        $falla(fn () => Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTH1']), 'ya existe');
+        $hid = Hospitalizacion::ingresar($mysqli, $pacienteId, $c1, null, 'Post operatorio', 1);
+        verdadero($hid > 0);
+        $falla(fn () => Hospitalizacion::ingresar($mysqli, $pacienteId, $c2, null, '', 1), 'ya está hospitalizado');
+        $falla(fn () => Hospitalizacion::ingresar($mysqli, $pacienteId + 0, $c1, null, '', 1), 'ocupada');
+        $falla(fn () => Hospitalizacion::ingresar($mysqli, $pacienteId, $c3, null, '', 1), 'desactivada');
+        $fila = null;
+        foreach (Hospitalizacion::tablero($mysqli) as $c) { if ($c['id'] === $c1) { $fila = $c; } }
+        iguales([true, 1, 'HOSP PHPTEST'], [$fila['ocupada'], $fila['hospitalizacion']['dias'], $fila['hospitalizacion']['paciente']]);
+        verdadero(Hospitalizacion::camaOcupada($mysqli, $c1));
+        $falla(fn () => Hospitalizacion::trasladar($mysqli, $hid, $c3), 'desactivada');
+        Hospitalizacion::trasladar($mysqli, $hid, $c2);
+        verdadero(!Hospitalizacion::camaOcupada($mysqli, $c1) && Hospitalizacion::camaOcupada($mysqli, $c2), 'el traslado libera una y ocupa la otra');
+        Hospitalizacion::darAlta($mysqli, $hid, 'Evolución favorable', 1);
+        verdadero(!Hospitalizacion::camaOcupada($mysqli, $c2), 'el alta libera la cama');
+        $falla(fn () => Hospitalizacion::darAlta($mysqli, $hid, '', 1), 'ya tiene el alta');
+        // Tras el alta el paciente puede volver a ingresar.
+        verdadero(Hospitalizacion::ingresar($mysqli, $pacienteId, $c1, null, '', 1) > 0);
+    } finally {
+        $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pacienteId");
+        $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTH%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    }
+}, true);
 
 prueba('portal del paciente: estado de un resultado según modo, retención y deuda', function () {
     $auto = PortalPaciente::MODO_AUTOMATICO;

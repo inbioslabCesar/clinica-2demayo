@@ -18,6 +18,7 @@ const NOMBRES = {
   portal_empresas: "Portal de empresas",
   portal_pacientes: "Portal del paciente",
   seguimiento_clinico: "Seguimiento clínico",
+  hospitalizacion: "Hospitalización y camas",
 };
 
 const ESTADO_EFECTIVO = {

@@ -15,6 +15,7 @@ export const RECEPCION_PERMISOS = [
   { key: "ver_contratos", label: "Contratos" },
   { key: "ver_lista_consultas", label: "Lista de Consultas" },
   { key: "ver_operaciones", label: "Operaciones (ver las de todos los médicos)" },
+  { key: "ver_hospitalizacion", label: "Hospitalización y camas (ingresar, trasladar, alta)", modulo: "hospitalizacion" },
   { key: "ver_recordatorios_citas", label: "Recordatorios de Citas" },
   { key: "ver_web_servicios", label: "Web servicios" },
   { key: "ver_web_ofertas", label: "Web ofertas" },

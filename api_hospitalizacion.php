@@ -1,0 +1,120 @@
+<?php
+/**
+ * Hospitalización (módulo opcional 'hospitalizacion'): tablero de camas, ingreso, traslado y alta.
+ *   GET  ?accion=tablero                 -> camas con su ocupante + médicos para elegir (administrador, recepción, enfermería, médico)
+ *   GET  ?accion=buscar_paciente&q=...   -> pacientes por DNI, HC o nombre (para ingresar)
+ *   POST accion=guardar_cama             -> solo administrador (crear/editar cama: id opcional)
+ *   POST accion=ingresar | trasladar | alta -> administrador, recepción (con privilegio) y enfermería
+ * Protegido en el servidor por el módulo (ModulosInstalacion::exigir).
+ */
+require_once __DIR__ . '/init_api.php';
+require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/modules/ModulosInstalacion.php';
+require_once __DIR__ . '/modules/Hospitalizacion.php';
+
+function hosp_resp(int $codigo, array $cuerpo): void {
+    http_response_code($codigo);
+    echo json_encode($cuerpo, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+$usuario = $_SESSION['usuario'] ?? null;
+if (!is_array($usuario)) {
+    hosp_resp(401, ['success' => false, 'error' => 'No autenticado']);
+}
+$rol = strtolower(trim((string)($usuario['rol'] ?? '')));
+if (!in_array($rol, ['administrador', 'recepcionista', 'enfermero', 'medico'], true)) {
+    hosp_resp(403, ['success' => false, 'error' => 'No autorizado']);
+}
+ModulosInstalacion::exigir($conn, 'hospitalizacion');
+
+// La recepcionista necesita el privilegio 'ver_hospitalizacion' (el administrador lo tiene siempre).
+if ($rol === 'recepcionista') {
+    require_once __DIR__ . '/modules/PermisoAnulacion.php';
+    PermisoAnulacion::refrescarSesion($conn);
+    $permisos = $_SESSION['usuario']['permisos'] ?? [];
+    if (is_string($permisos)) {
+        $dec = json_decode($permisos, true);
+        $permisos = is_array($dec) ? $dec : explode(',', $permisos);
+    }
+    if (!in_array('ver_hospitalizacion', array_map('trim', (array)$permisos), true)) {
+        hosp_resp(403, ['success' => false, 'error' => 'No autorizado']);
+    }
+}
+
+if (!Hospitalizacion::asegurarEsquema($conn)) {
+    hosp_resp(500, ['success' => false, 'error' => 'No se pudo preparar el módulo de hospitalización']);
+}
+
+$metodo = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$usuarioId = (int)($usuario['id'] ?? 0);
+$puedeOperar = in_array($rol, ['administrador', 'recepcionista', 'enfermero'], true);
+
+try {
+    if ($metodo === 'GET') {
+        $accion = (string)($_GET['accion'] ?? 'tablero');
+        if ($accion === 'buscar_paciente') {
+            if (!$puedeOperar) {
+                hosp_resp(403, ['success' => false, 'error' => 'No autorizado']);
+            }
+            $q = trim((string)($_GET['q'] ?? ''));
+            if (mb_strlen($q) < 2) {
+                hosp_resp(200, ['success' => true, 'pacientes' => []]);
+            }
+            $like = '%' . $q . '%';
+            $st = $conn->prepare('SELECT id, nombre, apellido, dni, historia_clinica FROM pacientes WHERE dni LIKE ? OR historia_clinica LIKE ? OR nombre LIKE ? OR apellido LIKE ? OR CONCAT(nombre, " ", apellido) LIKE ? ORDER BY apellido, nombre LIMIT 8');
+            $st->bind_param('sssss', $like, $like, $like, $like, $like);
+            $st->execute();
+            hosp_resp(200, ['success' => true, 'pacientes' => $st->get_result()->fetch_all(MYSQLI_ASSOC)]);
+        }
+        $medicos = [];
+        $rm = $conn->query('SELECT id, nombre, apellido, especialidad FROM medicos ORDER BY apellido, nombre');
+        while ($rm && ($m = $rm->fetch_assoc())) {
+            $medicos[] = ['id' => (int)$m['id'], 'nombre' => trim($m['nombre'] . ' ' . $m['apellido']), 'especialidad' => (string)($m['especialidad'] ?? '')];
+        }
+        hosp_resp(200, ['success' => true, 'camas' => Hospitalizacion::tablero($conn), 'medicos' => $medicos, 'puede_operar' => $puedeOperar, 'es_admin' => $rol === 'administrador']);
+    }
+
+    if ($metodo !== 'POST') {
+        hosp_resp(405, ['success' => false, 'error' => 'Método no permitido']);
+    }
+    $p = json_decode(file_get_contents('php://input'), true);
+    if (!is_array($p)) {
+        hosp_resp(400, ['success' => false, 'error' => 'Datos inválidos']);
+    }
+    $accion = (string)($p['accion'] ?? '');
+
+    if ($accion === 'guardar_cama') {
+        if ($rol !== 'administrador') {
+            hosp_resp(403, ['success' => false, 'error' => 'Solo el administrador puede configurar las camas']);
+        }
+        $id = (int)($p['id'] ?? 0);
+        if ($id > 0 && empty($p['activa']) && Hospitalizacion::camaOcupada($conn, $id)) {
+            hosp_resp(409, ['success' => false, 'error' => 'No se puede desactivar una cama con un paciente dentro']);
+        }
+        $nuevoId = Hospitalizacion::guardarCama($conn, $p, $id);
+        hosp_resp(200, ['success' => true, 'id' => $nuevoId]);
+    }
+
+    if (!$puedeOperar) {
+        hosp_resp(403, ['success' => false, 'error' => 'No autorizado']);
+    }
+    if ($accion === 'ingresar') {
+        $id = Hospitalizacion::ingresar($conn, (int)($p['paciente_id'] ?? 0), (int)($p['cama_id'] ?? 0), (int)($p['medico_id'] ?? 0) ?: null, (string)($p['motivo'] ?? ''), $usuarioId);
+        hosp_resp(200, ['success' => true, 'id' => $id]);
+    }
+    if ($accion === 'trasladar') {
+        Hospitalizacion::trasladar($conn, (int)($p['hospitalizacion_id'] ?? 0), (int)($p['cama_id'] ?? 0));
+        hosp_resp(200, ['success' => true]);
+    }
+    if ($accion === 'alta') {
+        Hospitalizacion::darAlta($conn, (int)($p['hospitalizacion_id'] ?? 0), (string)($p['observacion'] ?? ''), $usuarioId);
+        hosp_resp(200, ['success' => true]);
+    }
+    hosp_resp(400, ['success' => false, 'error' => 'Acción desconocida']);
+} catch (InvalidArgumentException $e) {
+    hosp_resp(400, ['success' => false, 'error' => $e->getMessage()]);
+} catch (Throwable $e) {
+    error_log('api_hospitalizacion: ' . $e->getMessage());
+    hosp_resp(500, ['success' => false, 'error' => 'Error interno']);
+}

@@ -58,6 +58,7 @@ const MisInformesImagenologiaPage = lazy(() =>
 const MisProcedimientosPage = lazy(() =>
   import("./pages/MisProcedimientosPage.jsx")
 );
+const HospitalizacionPage = lazy(() => import("./pages/HospitalizacionPage.jsx"));
 const SeguimientoClinicoPage = lazy(() => import("./pages/SeguimientoClinicoPage.jsx"));
 const MedicosPage = lazy(() => import("./pages/MedicosPage.jsx"));
 const PanelMedicoPage = lazy(() => import("./pages/PanelMedicoPage.jsx"));
@@ -1864,6 +1865,22 @@ function App() {
                       permisosRequeridos={["ver_inventario_laboratorio"]}
                     >
                       <InventarioLaboratorioPage />
+                    </ProtectedRoute>
+                  }
+                />
+              )}
+              {usuario && (
+                <Route
+                  path="/hospitalizacion"
+                  element={
+                    <ProtectedRoute
+                      usuario={usuario}
+                      rolesPermitidos={["administrador", "recepcionista", "enfermero", "medico"]}
+                      permisosRequeridos={["ver_hospitalizacion"]}
+                    >
+                      <RutaModulo modulo="hospitalizacion" modulos={modulos} cargando={cargandoModulos} redirigirA="/">
+                        <HospitalizacionPage usuario={usuario} />
+                      </RutaModulo>
                     </ProtectedRoute>
                   }
                 />
