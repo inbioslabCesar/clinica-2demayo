@@ -29,6 +29,45 @@ class RankingMedicos
         return $out;
     }
 
+    /**
+     * Médicos más usados por tipo de servicio (para sugerir a quién asignar una ecografía, rayos X, procedimiento u operación de tarifa general).
+     * Cuenta los servicios cotizados con médico en los últimos días, sin anulados ni eliminados.
+     * @return array<string,array<int,int>> tipo normalizado => [medico_id => cantidad]
+     */
+    public static function porServicio(mysqli $conn, int $dias = self::DIAS): array
+    {
+        $dias = max(7, min(365, $dias));
+        $stmt = $conn->prepare(
+            "SELECT d.servicio_tipo, d.medico_id, COUNT(*) AS n
+             FROM cotizaciones_detalle d
+             JOIN cotizaciones c ON c.id = d.cotizacion_id
+             WHERE d.medico_id > 0 AND d.estado_item <> 'eliminado' AND c.estado <> 'anulada'
+               AND c.fecha >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+               AND d.servicio_tipo IN ('ecografia','rayosx','rayos_x','procedimiento','procedimientos','operacion','operaciones')
+             GROUP BY d.servicio_tipo, d.medico_id"
+        );
+        $stmt->bind_param('i', $dias);
+        $stmt->execute();
+        $out = [];
+        $res = $stmt->get_result();
+        while ($fila = $res->fetch_assoc()) {
+            $tipo = self::tipoNormalizado((string)$fila['servicio_tipo']);
+            $mid = (int)$fila['medico_id'];
+            $out[$tipo][$mid] = ($out[$tipo][$mid] ?? 0) + (int)$fila['n'];
+        }
+        $stmt->close();
+        return $out;
+    }
+
+    public static function tipoNormalizado(string $tipo): string
+    {
+        $t = strtolower(trim($tipo));
+        if ($t === 'rayos_x') return 'rayosx';
+        if ($t === 'procedimientos') return 'procedimiento';
+        if ($t === 'operaciones') return 'operacion';
+        return $t;
+    }
+
     /** @return int[] ids de los médicos con quienes se atendió el paciente (el más reciente primero) */
     public static function atendidoAntes(mysqli $conn, int $pacienteId): array
     {

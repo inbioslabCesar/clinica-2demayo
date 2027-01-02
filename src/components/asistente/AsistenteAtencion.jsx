@@ -6,6 +6,7 @@ import { decidirTipoConsulta, horasVigentes, opcionesDia, ordenarMedicos, pasosC
 import { getLimaDate, getLimaTime, normalizeHourHm } from "../../utils/dateTime";
 import { primeraHoraLibreDesde, sumarMinutosHm } from "../../utils/horaRapida";
 import { opcionesHoraServicios } from "../../utils/horasServicios";
+import { esTarifaGeneral, filaConMedico, medicosElegiblesParaServicio } from "../../utils/medicoServicio";
 import { getPackageServiceBadges } from "../../utils/paquetesCotizacion";
 import AvatarMedico from "../medico/AvatarMedico";
 import AvatarPaciente from "../paciente/AvatarPaciente";
@@ -122,6 +123,10 @@ export default function AsistenteAtencion({
   const [busquedaServicio, setBusquedaServicio] = useState("");
   const [seleccionServ, setSeleccionServ] = useState({}); // { [clave]: fila }
   const [ranking, setRanking] = useState({});
+  const [porServicio, setPorServicio] = useState({}); // médicos más usados por tipo de servicio
+  const [medicoServ, setMedicoServ] = useState({}); // { [clave del servicio]: id del médico elegido (tarifa general) }
+  const [verTodosMedicos, setVerTodosMedicos] = useState({});
+  const [buscarMedicoServ, setBuscarMedicoServ] = useState("");
   const [atendidoAntes, setAtendidoAntes] = useState([]);
   const [horarios, setHorarios] = useState(null); // { clave, cargando, disponibles, ocupadas }
   const [rapido, setRapido] = useState(null); // camino de un clic
@@ -158,6 +163,7 @@ export default function AsistenteAtencion({
       .then((d) => {
         if (cancelado || !d?.success) return;
         setRanking(d.ranking || {});
+        setPorServicio(d.por_servicio || {});
         setAtendidoAntes(Array.isArray(d.atendido_antes) ? d.atendido_antes : []);
       })
       .catch(() => {});
@@ -332,14 +338,15 @@ export default function AsistenteAtencion({
   // Horarios de los médicos de los servicios elegidos para el día escogido.
   useEffect(() => {
     if (paso !== "svcHora" || !svcFecha) return undefined;
-    const ids = Array.from(new Set(Object.values(seleccionServ).filter(esAgendable).map((f) => Number(f.tarifa.medico_id))));
+    const ids = Array.from(new Set(filasEfectivas().filter(esAgendable).map((f) => Number(f.tarifa.medico_id))));
     let cancelado = false;
     setSvcDatos({ cargando: true, porMedico: {} });
     Promise.all(ids.map(async (id) => [id, await consultarHorarios(id, svcFecha)])).then((pares) => {
       if (!cancelado) setSvcDatos({ cargando: false, porMedico: Object.fromEntries(pares) });
     });
     return () => { cancelado = true; };
-  }, [paso, svcFecha, seleccionServ, consultarHorarios]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paso, svcFecha, seleccionServ, medicoServ, consultarHorarios]);
 
   // ---- Acciones -----------------------------------------------------------------------------------------------------------
   const elegirMedico = (m) => {
@@ -423,14 +430,21 @@ export default function AsistenteAtencion({
     setBusquedaServicio("");
     window.setTimeout(() => buscadorServRef.current?.focus(), 0);
   };
-  const quitarServicio = (clave) => setSeleccionServ((prev) => {
-    const sig = { ...prev };
-    delete sig[clave];
-    return sig;
-  });
+  const quitarServicio = (clave) => {
+    setSeleccionServ((prev) => {
+      const sig = { ...prev };
+      delete sig[clave];
+      return sig;
+    });
+    setMedicoServ((prev) => { const sig = { ...prev }; delete sig[clave]; return sig; });
+  };
+  // Servicios elegidos con el médico que se les asignó al cotizar (tarifa general); sin elección, igual que la fila original.
+  const filasEfectivas = () => Object.values(seleccionServ).map((f) => filaConMedico(f, medicoServ[f.clave]));
+  const elegirMedicoDeServicio = (clave, medicoId) => setMedicoServ((prev) => ({ ...prev, [clave]: Number(medicoId) || 0 }));
+
   // Agrega los servicios elegidos. `opciones` = { fecha, hora } cuando se eligió el día y la hora; sin ellas se hereda la atención del carrito.
   const confirmarServicios = async (opciones) => {
-    const filas = Object.values(seleccionServ);
+    const filas = filasEfectivas();
     if (filas.length === 0 || ocupado) return;
     setOcupado(true);
     try {
@@ -438,6 +452,8 @@ export default function AsistenteAtencion({
       if (ok) {
         setMensaje(filas.length === 1 ? `${filas[0].tarifa.descripcion || filas[0].tarifa.nombre} agregado` : `${filas.length} servicios agregados`);
         setSeleccionServ({});
+        setMedicoServ({});
+        setVerTodosMedicos({});
         setBusquedaServicio("");
         setSvcFecha("");
         setHoraBorrador("");
@@ -448,7 +464,7 @@ export default function AsistenteAtencion({
 
   // Con servicios de un médico (imagenología, procedimientos, operaciones) se pregunta "¿Para cuándo?" igual que en la consulta.
   const agregarServiciosElegidos = () => {
-    const filas = Object.values(seleccionServ);
+    const filas = filasEfectivas();
     if (filas.length === 0 || ocupado) return;
     if (!filas.some(esAgendable)) { confirmarServicios(null); return; }
     setHoraBorrador("");
@@ -523,6 +539,8 @@ export default function AsistenteAtencion({
     setTipoServicio(s.id);
     setBusquedaServicio("");
     setSeleccionServ({});
+    setMedicoServ({});
+    setVerTodosMedicos({});
     setPaso("servicio");
   };
 
@@ -897,7 +915,7 @@ export default function AsistenteAtencion({
     const elegidas = Object.values(seleccionServ);
     const totalSel = elegidas.reduce((acc, f) => acc + precioDe(f.tipo, f.tarifa), 0);
     accionPie = {
-      titulo: elegidas.length === 0 ? "Elige al menos un servicio" : ocupado ? "Agregando…" : (elegidas.some(esAgendable) ? `Continuar con ${elegidas.length} · elegir día y hora` : `Agregar ${elegidas.length} al carrito`),
+      titulo: elegidas.length === 0 ? "Elige al menos un servicio" : ocupado ? "Agregando…" : (filasEfectivas().some(esAgendable) ? `Continuar con ${elegidas.length} · elegir día y hora` : `Agregar ${elegidas.length} al carrito`),
       detalle: elegidas.length > 0 ? `Total ${soles(totalSel)}` : "",
       onClick: agregarServiciosElegidos,
       deshabilitada: elegidas.length === 0 || ocupado,
@@ -915,12 +933,48 @@ export default function AsistenteAtencion({
           autoFocus
         />
         {elegidas.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {elegidas.map((f) => (
-              <button key={f.clave} type="button" onClick={() => quitarServicio(f.clave)} className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-200" title="Quitar">
-                {f.tarifa.descripcion || f.tarifa.nombre} ✕
-              </button>
-            ))}
+          <div className="space-y-2 rounded-2xl border border-emerald-300 bg-emerald-50 p-2">
+            <div className="px-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">Elegidos ({elegidas.length})</div>
+            {elegidas.map((f) => {
+              const general = esTarifaGeneral(f.tarifa);
+              const elegido = Number(medicoServ[f.clave] || 0);
+              const elegibles = general ? medicosElegiblesParaServicio(f.tarifa, medicosLista, porServicio[f.tipo] || {}) : [];
+              const ver = Boolean(verTodosMedicos[f.clave]);
+              const q = norm(buscarMedicoServ);
+              const visibles = ver ? elegibles.filter((m) => !q || norm(`${m.nombre} ${m.apellido} ${m.especialidad}`).includes(q)) : elegibles.slice(0, 6);
+              const nombreCorto = (m) => `${m.nombres || m.nombre || ""} ${m.apellidos || m.apellido || ""}`.trim();
+              return (
+                <div key={f.clave} className="rounded-xl bg-white px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-sm font-semibold text-slate-900">{f.tarifa.descripcion || f.tarifa.nombre}</span>
+                    <button type="button" onClick={() => quitarServicio(f.clave)} className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold text-slate-500 hover:bg-slate-100" aria-label="Quitar">✕ Quitar</button>
+                  </div>
+                  {general ? (
+                    <div className="mt-2">
+                      <div className="mb-1 text-xs text-slate-500">¿Quién lo atiende? (opcional)</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button type="button" onClick={() => elegirMedicoDeServicio(f.clave, 0)} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${elegido === 0 ? "border-transparent text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`} style={elegido === 0 ? { backgroundColor: "var(--color-primary)" } : undefined}>Asignar después</button>
+                        {visibles.map((m) => (
+                          <button key={m.id} type="button" onClick={() => elegirMedicoDeServicio(f.clave, m.id)} className={`inline-flex items-center gap-1.5 rounded-full border py-1 pl-1 pr-3 text-xs font-semibold ${elegido === Number(m.id) ? "border-transparent text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`} style={elegido === Number(m.id) ? { backgroundColor: "var(--color-primary)" } : undefined}>
+                            <AvatarMedico medico={medicosPorId[Number(m.id)] || m} tamano={22} />
+                            {nombreCorto(m)}
+                          </button>
+                        ))}
+                        {elegibles.length > 6 && (
+                          <button type="button" onClick={() => setVerTodosMedicos((prev) => ({ ...prev, [f.clave]: !ver }))} className="rounded-full border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100">{ver ? "Ver menos" : `Ver todos (${elegibles.length})`}</button>
+                        )}
+                      </div>
+                      {ver && elegibles.length > 8 && (
+                        <input type="search" value={buscarMedicoServ} onChange={(e) => setBuscarMedicoServ(e.target.value)} placeholder="Buscar médico…" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                      )}
+                      {elegido > 0 && elegidas.filter((x) => esTarifaGeneral(x.tarifa)).length > 1 && (
+                        <button type="button" onClick={() => setMedicoServ((prev) => { const sig = { ...prev }; elegidas.filter((x) => esTarifaGeneral(x.tarifa)).forEach((x) => { sig[x.clave] = elegido; }); return sig; })} className="mt-2 text-xs font-semibold text-emerald-700 underline hover:text-emerald-900">Usar este médico para todos</button>
+                      )}
+                    </div>
+                  ) : (medicoDe(f.tarifa) ? <div className="mt-1 text-xs text-slate-500">{medicoDe(f.tarifa)}</div> : null)}
+                </div>
+              );
+            })}
           </div>
         )}
         <div className="space-y-2">
@@ -1258,7 +1312,7 @@ export default function AsistenteAtencion({
   if (paso === "svcHora") {
     const esHoySvc = svcFecha === hoy;
     titulo = esHoySvc ? "¿A qué hora lo atendemos hoy?" : `¿A qué hora el ${etiquetaFecha(svcFecha, hoy)}?`;
-    const idsMedicos = Array.from(new Set(Object.values(seleccionServ).filter(esAgendable).map((f) => Number(f.tarifa.medico_id))));
+    const idsMedicos = Array.from(new Set(filasEfectivas().filter(esAgendable).map((f) => Number(f.tarifa.medico_id))));
     const confirmarHora = (h) => confirmarServicios({ fecha: svcFecha, hora: h });
     if (svcDatos.cargando) {
       contenido = (

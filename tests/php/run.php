@@ -5263,6 +5263,22 @@ prueba('orden de llegada: la hora de registro lleva segundos solo si es el minut
     iguales('18:30:00', ConfiguracionFlujo::horaDeRegistro('18:30:00', '16:14:37'));
 });
 
+prueba('ranking por servicio: normaliza tipos y cuenta servicios cotizados con medico (BD)', function () {
+    global $mysqli;
+    require_once __DIR__ . '/../../modules/RankingMedicos.php';
+    iguales('rayosx', RankingMedicos::tipoNormalizado('rayos_x'));
+    iguales('procedimiento', RankingMedicos::tipoNormalizado('Procedimientos'));
+    iguales('operacion', RankingMedicos::tipoNormalizado('operaciones'));
+    $r = RankingMedicos::porServicio($mysqli);
+    verdadero(is_array($r), 'devuelve un mapa');
+    foreach ($r as $tipo => $porMedico) {
+        verdadero(in_array($tipo, ['ecografia', 'rayosx', 'procedimiento', 'operacion'], true), "solo tipos agendables: $tipo");
+        foreach ($porMedico as $mid => $n) {
+            verdadero((int)$mid > 0 && (int)$n > 0, 'medico y cantidad validos');
+        }
+    }
+}, true);
+
 prueba('ranking de medicos: cuenta consultas no canceladas y lista con quien se atendio el paciente (BD)', function () {
     global $mysqli;
     require_once __DIR__ . '/../../modules/RankingMedicos.php';
