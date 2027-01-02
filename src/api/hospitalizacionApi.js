@@ -13,3 +13,5 @@ export const buscarPaciente = (q) => authFetch(`${API}?accion=buscar_paciente&q=
 export const enviarAccion = (cuerpo) => authFetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }).then(leer);
 export const cargarCuenta = (id) => authFetch(`${API}?accion=cuenta&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
 export const lineasParaCotizar = (id) => authFetch(`${API}?accion=para_cotizar&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
+export const estadoPaciente = (pacienteId) => authFetch(`${API}?accion=estado_paciente&paciente_id=${pacienteId}`, { cache: "no-store" }).then(leer);
+export const saldosAntesDelAlta = (id) => authFetch(`${API}?accion=saldos&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
