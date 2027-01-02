@@ -1291,6 +1291,18 @@ function App() {
                   }
 
                   <Route
+                    path="/operaciones"
+                    element={
+                      <ProtectedRoute
+                        usuario={usuario}
+                        rolesPermitidos={["administrador", "recepcionista"]}
+                        permisosRequeridos={["ver_operaciones"]}
+                      >
+                        <MisProcedimientosPage soloOperaciones todosMedicos />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
                     path="/lista-consultas"
                     element={
                       <ProtectedRoute
