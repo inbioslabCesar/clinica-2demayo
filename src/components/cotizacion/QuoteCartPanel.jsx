@@ -1052,6 +1052,15 @@ export default function QuoteCartPanel({ onDesktopVisibilityChange }) {
                 </div>
                 <div className="text-xs text-gray-500">S/ {Number(it.unitPrice || 0).toFixed(2)} c/u</div>
                 {(() => {
+                  // Nombre del médico del servicio (no solo su foto): se ve quién atiende cada línea del carrito.
+                  const mid = Number(it.medicoId || it.consultaMedicoId || 0);
+                  if (mid <= 0) return null;
+                  const m = medicosPorId[mid];
+                  const nombre = `${m?.nombre || ""} ${m?.apellido || ""}`.trim() || String(it.medicoNombre || "").trim();
+                  if (!nombre) return null;
+                  return <div className="truncate text-[11px] font-medium text-slate-600" title={nombre}>👨‍⚕️ {nombre}</div>;
+                })()}
+                {(() => {
                   const slot = getProgramacionItem(it);
                   const label = formatProgramacionItem(slot.fecha, slot.hora);
                   if (!label) return null;
