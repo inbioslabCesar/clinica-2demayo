@@ -63,3 +63,27 @@ export function aplicarPreset(horario, clave, inicio = INICIO_DEFECTO, fin = FIN
   }
   return base;
 }
+
+const aMin = (hm) => { const [h, m] = String(hm).split(":").map(Number); return h * 60 + m; };
+const deMin = (n) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+
+/** Hasta `max` horas de referencia repartidas a lo largo del horario del día (cada 60 min desde la apertura). Siempre al menos una. */
+export function horasReferencia(dia, max = 6) {
+  const d = dia && dia.inicio && dia.fin && dia.inicio < dia.fin ? dia : { inicio: INICIO_DEFECTO, fin: FIN_DEFECTO };
+  const desde = aMin(d.inicio);
+  const hasta = aMin(d.fin) - 60;
+  const todas = [];
+  for (let t = desde; t <= hasta; t += 60) todas.push(t);
+  if (todas.length === 0) return [d.inicio];
+  if (todas.length <= max) return todas.map(deMin);
+  const idx = new Set();
+  for (let i = 0; i < max; i++) idx.add(Math.round((i * (todas.length - 1)) / (max - 1)));
+  return [...idx].map((i) => deMin(todas[i]));
+}
+
+/** Rango por defecto de un bloque de médico: desde la apertura del día, `horas` de duración (sin pasar del cierre). */
+export function rangoBloqueDefecto(dia, horas = 4) {
+  const d = dia && dia.inicio && dia.fin && dia.inicio < dia.fin ? dia : { inicio: INICIO_DEFECTO, fin: FIN_DEFECTO };
+  const fin = Math.min(aMin(d.inicio) + horas * 60, aMin(d.fin));
+  return { inicio: d.inicio, fin: deMin(fin) };
+}

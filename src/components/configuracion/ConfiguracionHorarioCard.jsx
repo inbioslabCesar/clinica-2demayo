@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Swal from "sweetalert2";
 import { authFetch } from "../../utils/apiClient";
+import { actualizarHorarioClinica } from "../../hooks/useHorarioClinica";
 import { DIAS, ETIQUETA_DIA, PRESETS, aplicarPreset, horarioPorDefecto, normalizarHorario } from "../../utils/horarioAtencion";
 
 /** Horario de atención de la clínica por día. No bloquea nada: solo sirve para sugerir horas al cotizar y reservar. */
@@ -28,6 +29,7 @@ export default function ConfiguracionHorarioCard() {
       const json = await res.json();
       if (!json?.success) throw new Error(json?.error || "No se pudo guardar");
       setHorario(normalizarHorario(json.horario));
+      actualizarHorarioClinica(json.horario);
       setSucio(false);
       Swal.fire({ toast: true, position: "top-end", icon: "success", title: "Horario de atención guardado", showConfirmButton: false, timer: 2200 });
     } catch (err) {
