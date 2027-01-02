@@ -829,6 +829,44 @@ prueba('hospitalizacion (BD): el medico solicitante del laboratorio completa fil
     }
 }, true);
 
+prueba('hospitalizacion (BD): el pedido de laboratorio hospitalario no vence, se rotula en el alta y no pierde la carga anticipada', function () {
+    global $mysqli, $marcador;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli));
+    require_once $GLOBALS['root'] . '/modules/VencimientoCotizaciones.php';
+    $dni = 'T9999964';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('COBRO', 'PHPTEST', 'HCHOSPPHP8', '$dni', 'F')");
+    $pid = (int)$mysqli->insert_id;
+    $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTV%'");
+    $medicoId = (int)($mysqli->query('SELECT id FROM medicos ORDER BY id LIMIT 1')->fetch_assoc()['id'] ?? 0);
+    $hid = 0;
+    try {
+        $cama = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTV1', 'precio_dia' => 100]);
+        $mysqli->query("INSERT INTO hospitalizaciones (paciente_id, cama_id, medico_id, estado, motivo, ingreso_en) VALUES ($pid, $cama, $medicoId, 'ingresado', 'prueba', NOW())");
+        $hid = (int)$mysqli->insert_id;
+        $ex = $mysqli->query("SELECT id FROM examenes_laboratorio WHERE activo = 1 ORDER BY id LIMIT 1")->fetch_assoc();
+        verdadero($ex !== null, 'se necesita un examen en la BD de pruebas');
+        $r = ejecutarApi('api_ordenes_laboratorio.php', 'POST', json_encode(['action' => 'solicitar_hospitalizacion', 'hospitalizacion_id' => $hid, 'examenes' => [(int)$ex['id']], 'prioridad' => 'rutina', 'diagnostico_presuntivo' => 'Dx ' . $marcador]));
+        $cot = (int)($r['body']['cotizacion_id'] ?? $r['cotizacion_id'] ?? 0);
+        verdadero($cot > 0, 'el pedido crea su cotización');
+        verdadero(in_array('hospitalizacion_en_curso', VencimientoCotizaciones::motivosNoSegura($mysqli, $cot), true), 'no vence mientras el paciente está internado');
+        $rev = Hospitalizacion::revisarSaldos($mysqli, $hid);
+        $imp = array_values(array_filter($rev['cotizaciones_impagas'], fn($c) => $c['id'] === $cot));
+        iguales('laboratorio', $imp[0]['origen'] ?? null, 'el alta rotula el laboratorio pedido en la hospitalización');
+        $d = ejecutarApi('api_ordenes_laboratorio.php', 'POST', json_encode(['action' => 'desactivar_carga_anticipada', 'cotizacion_id' => $cot]));
+        verdadero(!(($d['body']['success'] ?? $d['success'] ?? false) === true), 'no se puede quitar la carga anticipada a un pedido hospitalario');
+        $mysqli->query("UPDATE hospitalizaciones SET estado = 'alta' WHERE id = $hid");
+        verdadero(!in_array('hospitalizacion_en_curso', VencimientoCotizaciones::motivosNoSegura($mysqli, $cot), true), 'con alta deja de estar protegido');
+    } finally {
+        limpiarDatosDePrueba($mysqli);
+        $mysqli->query("DELETE FROM ordenes_laboratorio WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTV%'");
+        $mysqli->query("DELETE FROM pacientes WHERE id = $pid");
+    }
+}, true);
+
 prueba('hospitalizacion (BD): indicar la hospitalizacion desde una operacion cotizada', function () {
     global $mysqli, $marcador;
     verdadero(Hospitalizacion::asegurarEsquema($mysqli));

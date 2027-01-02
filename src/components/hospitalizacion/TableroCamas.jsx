@@ -52,7 +52,7 @@ export default function TableroCamas() {
     if (saldos?.hay_pendientes) {
       html = `<div style="text-align:left;font-size:14px"><b>Revise los saldos pendientes:</b><br/>` +
         (saldos.cargos_sin_cotizar > 0 ? `• Cargos de la cuenta sin cotizar: S/ ${Number(saldos.cargos_sin_cotizar).toFixed(2)}<br/>` : "") +
-        (saldos.cotizaciones_impagas || []).map((c) => `• Cotización #${c.id}: saldo S/ ${Number(c.saldo).toFixed(2)}`).join("<br/>") +
+        (saldos.cotizaciones_impagas || []).map((c) => `• Cotización #${c.id}${c.origen === "laboratorio" ? " (laboratorio pedido en la hospitalización)" : ""}: saldo S/ ${Number(c.saldo).toFixed(2)}`).join("<br/>") +
         `<br/><br/>El alta no se bloquea, pero quedará constancia de que se dio con saldo pendiente.</div>`;
     }
     const r = await Swal.fire({ title: `Ejecutar el alta de ${paciente}`, html: html || "No hay saldos pendientes.", icon: saldos?.hay_pendientes ? "warning" : "question", input: "text", inputPlaceholder: "Observación (opcional)", showCancelButton: true, confirmButtonText: saldos?.hay_pendientes ? "Dar el alta con saldo" : "Dar el alta", cancelButtonText: "Cancelar" });

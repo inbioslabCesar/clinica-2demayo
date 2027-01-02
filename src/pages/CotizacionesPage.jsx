@@ -1181,7 +1181,15 @@ const CotizacionRow = memo(function CotizacionRow({ row, canAnular, onCobrar, on
               {vencimientoMeta.label}
             </span>
           )}
-          {Number(row.lab_carga_anticipada || 0) === 1 && (estadoRow === 'pendiente' || estadoRow === 'parcial') && (
+          {Number(row.lab_hospitalizacion_id || 0) > 0 && (estadoRow === 'pendiente' || estadoRow === 'parcial') && (
+            <span
+              className="px-2 py-1 rounded text-xs font-semibold bg-indigo-50 text-indigo-800 border border-indigo-300"
+              title="Pedido del médico desde la hospitalización: el laboratorio lo procesa sin esperar el pago y se cobra con la cuenta del paciente al darle el alta. También se puede cobrar aquí."
+            >
+              🏥 Se cobra en la cuenta de hospitalización
+            </span>
+          )}
+          {Number(row.lab_carga_anticipada || 0) === 1 && Number(row.lab_hospitalizacion_id || 0) === 0 && (estadoRow === 'pendiente' || estadoRow === 'parcial') && (
             <div className="flex flex-wrap items-center gap-1">
               <span
                 className="px-2 py-1 rounded text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300"

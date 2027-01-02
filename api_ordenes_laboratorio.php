@@ -2013,6 +2013,16 @@ switch ($method) {
             $stmtOrdenDes->execute();
             $ordenesDes = $stmtOrdenDes->get_result()->fetch_all(MYSQLI_ASSOC);
             $stmtOrdenDes->close();
+            // Los pedidos de hospitalización se procesan sin pago y se cobran con la cuenta: no se les quita la carga anticipada mientras el paciente siga internado.
+            if (!empty($ordenesDes) && ol_column_exists($conn, 'ordenes_laboratorio', 'hospitalizacion_id') && ol_table_exists($conn, 'hospitalizaciones')) {
+                $idsDes = implode(',', array_map(static fn($o) => (int)$o['id'], $ordenesDes));
+                $rh = $conn->query("SELECT COUNT(*) n FROM ordenes_laboratorio o JOIN hospitalizaciones h ON h.id = o.hospitalizacion_id WHERE o.id IN ($idsDes) AND h.estado IN ('indicada','ingresado','alta_medica')");
+                if ($rh && (int)$rh->fetch_assoc()['n'] > 0) {
+                    http_response_code(409);
+                    echo json_encode(['success' => false, 'error' => 'Este pedido es de un paciente hospitalizado: se cobra con su cuenta y no se le quita la carga anticipada.'], JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+            }
 
             if (empty($ordenesDes)) {
                 http_response_code(404);
