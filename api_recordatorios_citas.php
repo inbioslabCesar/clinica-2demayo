@@ -10,6 +10,7 @@ require_once __DIR__ . '/modules/ReevaluacionModule.php';
 require_once __DIR__ . '/modules/SeguimientoClinico.php';
 require_once __DIR__ . '/modules/LlegadasPaciente.php';
 require_once __DIR__ . '/modules/HospitalizadoMarca.php';
+require_once __DIR__ . '/modules/SolicitanteLaboratorio.php';
 require_once __DIR__ . '/modules/PromesasPago.php';
 api_liberar_sesion_lectura();
 
@@ -2327,7 +2328,7 @@ if ($method === 'GET') {
             ];
         }
 
-        HospitalizadoMarca::adjuntar($conn, $response['items']);
+        SolicitanteLaboratorio::completar($conn, $response['items']);
         HospitalizadoMarca::adjuntar($conn, $response['items']);
     LlegadasPaciente::adjuntar($conn, $response['items'], function ($it) {
         // Solo las citas reales tienen llegada: consultas y servicios agendados (no faltas por cancelar ni reevaluaciones).
@@ -2894,6 +2895,8 @@ if ($method === 'GET') {
         ];
     }
 
+    SolicitanteLaboratorio::completar($conn, $response['items']);
+    HospitalizadoMarca::adjuntar($conn, $response['items']);
     LlegadasPaciente::adjuntar($conn, $response['items'], function ($it) {
         // Solo las citas reales tienen llegada: consultas y servicios agendados (no faltas por cancelar ni reevaluaciones).
         $tipoRec = (string)($it['recordatorio_tipo'] ?? '');

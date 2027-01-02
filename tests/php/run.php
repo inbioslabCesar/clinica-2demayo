@@ -44,6 +44,7 @@ require_once $root . '/modules/HospitalizacionAccesos.php';
 require_once $root . '/modules/HospitalizacionLaboratorio.php';
 require_once $root . '/modules/HospitalizacionOperaciones.php';
 require_once $root . '/modules/HospitalizadoMarca.php';
+require_once $root . '/modules/SolicitanteLaboratorio.php';
 require_once $root . '/modules/PortalPaciente.php';
 require_once $root . '/modules/RecetaProtocolos.php';
 require_once $root . '/modules/SeguimientoClinico.php';
@@ -808,6 +809,23 @@ prueba('hospitalizacion (BD): los listados marcan al paciente hospitalizado con 
         $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
         $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTM%'");
         $mysqli->query("DELETE FROM pacientes WHERE id = $pid");
+    }
+}, true);
+
+prueba('hospitalizacion (BD): el medico solicitante del laboratorio completa filas sin medico (recordatorios)', function () {
+    global $mysqli;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli));
+    $cot = 987654321;
+    $mysqli->query("DELETE FROM ordenes_laboratorio WHERE cotizacion_id = $cot");
+    try {
+        $mysqli->query("INSERT INTO ordenes_laboratorio (cotizacion_id, examenes, estado, solicitante_nombre) VALUES ($cot, '[]', 'pendiente', 'DR. SOLICITANTE PRUEBA')");
+        $filas = [['cotizacion_id' => $cot, 'medico_nombre' => ''], ['cotizacion_id' => $cot, 'medico_nombre' => 'DRA. PROPIA'], ['cotizacion_id' => 0, 'medico_nombre' => '']];
+        SolicitanteLaboratorio::completar($mysqli, $filas);
+        iguales('DR. SOLICITANTE PRUEBA', $filas[0]['medico_nombre']);
+        iguales('DRA. PROPIA', $filas[1]['medico_nombre'], 'no pisa al médico que ya tiene la fila');
+        iguales('', $filas[2]['medico_nombre']);
+    } finally {
+        $mysqli->query("DELETE FROM ordenes_laboratorio WHERE cotizacion_id = $cot");
     }
 }, true);
 
