@@ -24,6 +24,8 @@
  *   POST accion=indicar_medicamento | suspender_medicamento (médico/administrador); registrar_administracion | registrar_nota | anular_nota (enfermería/administrador)
  *   GET  ?accion=consentimientos&hospitalizacion_id=N (médico, enfermería, administrador) | accesos&hospitalizacion_id=N (solo administrador)
  *   POST accion=emitir_consentimiento | anular_consentimiento (médico/administrador); registrar_decision_consentimiento (médico, enfermería, administrador)
+ *   GET  ?accion=estado_operaciones&ids=1,2,3    -> estado de la hospitalización vinculada a cada operación cotizada
+ *   POST accion=indicar_desde_operacion          -> el médico de la operación (o el administrador) indica la hospitalización ya vinculada a ella
  * Los accesos a datos clínicos quedan registrados (quién, qué, cuándo). Recepción no ve diagnósticos.
  * Protegido en el servidor por el módulo (ModulosInstalacion::exigir).
  */
@@ -140,6 +142,10 @@ try {
         if ($accion === 'controles') {
             hosp_resp(200, ['success' => true] + HospitalizacionControles::hoja($conn, (int)($_GET['hospitalizacion_id'] ?? 0)) + ['puede_indicar' => $puedeIndicar, 'indicaciones_vigentes' => HospitalizacionEvoluciones::indicacionesVigentes($conn, (int)($_GET['hospitalizacion_id'] ?? 0))]);
         }
+        if ($accion === 'estado_operaciones') {
+            $ids = array_map('intval', explode(',', (string)($_GET['ids'] ?? '')));
+            hosp_resp(200, ['success' => true, 'estados' => (object)HospitalizacionOperaciones::estadoPorOperacion($conn, $ids), 'puede_indicar' => $puedeIndicar]);
+        }
         if ($accion === 'estado_paciente') {
             hosp_resp(200, ['success' => true, 'hospitalizacion' => Hospitalizacion::estadoDePaciente($conn, (int)($_GET['paciente_id'] ?? 0)), 'puede_indicar' => $puedeIndicar]);
         }
@@ -215,6 +221,13 @@ try {
         }
         Hospitalizacion::indicarAlta($conn, (int)($p['hospitalizacion_id'] ?? 0), $medicoSesionId ?: null, (string)($p['diagnostico_egreso'] ?? ''), (string)($p['indicaciones'] ?? ''), (string)($p['tipo_egreso'] ?? 'alta'), (string)($p['condicion_egreso'] ?? ''), (string)($p['destino'] ?? ''));
         hosp_resp(200, ['success' => true]);
+    }
+    if ($accion === 'indicar_desde_operacion') {
+        if (!$puedeIndicar) {
+            hosp_resp(403, ['success' => false, 'error' => 'Solo el médico de la operación indica la hospitalización']);
+        }
+        $id = HospitalizacionOperaciones::indicarDesdeOperacion($conn, (int)($p['detalle_id'] ?? 0), $rol === 'medico' ? (int)$medicoSesionId : 0, (string)($p['prioridad'] ?? 'programada'), (string)($p['tipo_cama'] ?? ''), (string)($p['motivo'] ?? ''));
+        hosp_resp(200, ['success' => true, 'id' => $id]);
     }
     if (in_array($accion, ['emitir_consentimiento', 'anular_consentimiento', 'registrar_decision_consentimiento'], true)) {
         $actor = HospitalizacionActor::resolver($conn, $usuario, $rol, $medicoSesionId);
