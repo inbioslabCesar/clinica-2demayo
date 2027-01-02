@@ -17,6 +17,9 @@
  *   GET  ?accion=evoluciones&hospitalizacion_id=N -> evoluciones médicas + indicaciones vigentes (médico, enfermería, administrador)
  *   GET  ?accion=mis_hospitalizados              -> hospitalizados en curso del médico (el administrador ve todos)
  *   POST accion=registrar_evolucion | anular_evolucion -> el médico (y el administrador)
+ *   GET  ?accion=epicrisis&hospitalizacion_id=N  -> epicrisis vigente (médico, enfermería, administrador)
+ *   GET  ?accion=egresos_recientes               -> egresos de los últimos 60 días (el médico ve los suyos)
+ *   POST accion=guardar_epicrisis (médico/administrador; cada cambio crea una versión) | registrar_fuga (enfermería, administración)
  * Protegido en el servidor por el módulo (ModulosInstalacion::exigir).
  */
 require_once __DIR__ . '/init_api.php';
@@ -90,8 +93,16 @@ try {
             $st->execute();
             hosp_resp(200, ['success' => true, 'pacientes' => $st->get_result()->fetch_all(MYSQLI_ASSOC)]);
         }
-        if (in_array($accion, ['controles', 'evoluciones', 'mis_hospitalizados'], true) && $rol === 'recepcionista') {
+        if (in_array($accion, ['controles', 'evoluciones', 'mis_hospitalizados', 'epicrisis', 'egresos_recientes'], true) && $rol === 'recepcionista') {
             hosp_resp(403, ['success' => false, 'error' => 'Los datos clínicos no están disponibles para este rol']);
+        }
+        if ($accion === 'epicrisis') {
+            $hid = (int)($_GET['hospitalizacion_id'] ?? 0);
+            $d = HospitalizacionEgreso::datosDocumento($conn, $hid);
+            hosp_resp(200, ['success' => true, 'epicrisis' => $d['epicrisis'], 'hospitalizacion' => ['id' => (int)$d['hospitalizacion']['id'], 'estado' => $d['hospitalizacion']['estado'], 'tipo_egreso' => $d['hospitalizacion']['tipo_egreso'], 'diagnostico' => (string)$d['hospitalizacion']['diagnostico'], 'alta_diagnostico' => (string)$d['hospitalizacion']['alta_diagnostico'], 'alta_indicaciones' => (string)$d['hospitalizacion']['alta_indicaciones'], 'condicion_egreso' => (string)$d['hospitalizacion']['condicion_egreso'], 'dias' => $d['dias']], 'puede_indicar' => $puedeIndicar]);
+        }
+        if ($accion === 'egresos_recientes') {
+            hosp_resp(200, ['success' => true, 'egresos' => HospitalizacionEgreso::egresosRecientes($conn, $rol === 'medico' ? $medicoSesionId : null), 'puede_indicar' => $puedeIndicar]);
         }
         if ($accion === 'evoluciones') {
             $hid = (int)($_GET['hospitalizacion_id'] ?? 0);
@@ -127,7 +138,7 @@ try {
         while ($rm && ($m = $rm->fetch_assoc())) {
             $medicos[] = ['id' => (int)$m['id'], 'nombre' => trim($m['nombre'] . ' ' . $m['apellido']), 'especialidad' => (string)($m['especialidad'] ?? '')];
         }
-        hosp_resp(200, ['success' => true, 'camas' => Hospitalizacion::tablero($conn), 'medicos' => $medicos, 'puede_operar' => $puedeOperar, 'puede_cobrar' => $puedeCobrar, 'es_admin' => $rol === 'administrador', 'puede_indicar' => $puedeIndicar, 'por_ingresar' => Hospitalizacion::colaPorIngresar($conn), 'altas_por_ejecutar' => Hospitalizacion::altasPorEjecutar($conn), 'altas_pendientes' => $puedeCobrar ? Hospitalizacion::altasConCuentaPendiente($conn) : []]);
+        hosp_resp(200, ['success' => true, 'camas' => Hospitalizacion::tablero($conn), 'medicos' => $medicos, 'puede_operar' => $puedeOperar, 'puede_cobrar' => $puedeCobrar, 'puede_fuga' => in_array($rol, ['administrador', 'enfermero'], true), 'es_admin' => $rol === 'administrador', 'puede_indicar' => $puedeIndicar, 'por_ingresar' => Hospitalizacion::colaPorIngresar($conn), 'altas_por_ejecutar' => Hospitalizacion::altasPorEjecutar($conn), 'altas_pendientes' => $puedeCobrar ? Hospitalizacion::altasConCuentaPendiente($conn) : []]);
     }
 
     if ($metodo !== 'POST') {
@@ -160,7 +171,22 @@ try {
                 (string)($p['diagnostico'] ?? ''), (string)($p['prioridad'] ?? 'programada'), (string)($p['tipo_cama'] ?? ''), (string)($p['motivo'] ?? ''));
             hosp_resp(200, ['success' => true, 'id' => $id]);
         }
-        Hospitalizacion::indicarAlta($conn, (int)($p['hospitalizacion_id'] ?? 0), $medicoSesionId ?: null, (string)($p['diagnostico_egreso'] ?? ''), (string)($p['indicaciones'] ?? ''));
+        Hospitalizacion::indicarAlta($conn, (int)($p['hospitalizacion_id'] ?? 0), $medicoSesionId ?: null, (string)($p['diagnostico_egreso'] ?? ''), (string)($p['indicaciones'] ?? ''), (string)($p['tipo_egreso'] ?? 'alta'), (string)($p['condicion_egreso'] ?? ''), (string)($p['destino'] ?? ''));
+        hosp_resp(200, ['success' => true]);
+    }
+    if ($accion === 'guardar_epicrisis') {
+        if (!$puedeIndicar) {
+            hosp_resp(403, ['success' => false, 'error' => 'Solo el médico tratante elabora la epicrisis']);
+        }
+        $actor = HospitalizacionActor::resolver($conn, $usuario, $rol, $medicoSesionId);
+        $id = HospitalizacionEgreso::guardarEpicrisis($conn, (int)($p['hospitalizacion_id'] ?? 0), (array)($p['epicrisis'] ?? []), $actor);
+        hosp_resp(200, ['success' => true, 'id' => $id]);
+    }
+    if ($accion === 'registrar_fuga') {
+        if (!$puedeOperar || $rol === 'recepcionista') {
+            hosp_resp(403, ['success' => false, 'error' => 'Solo enfermería o administración registran una fuga']);
+        }
+        HospitalizacionEgreso::registrarFuga($conn, (int)($p['hospitalizacion_id'] ?? 0), (string)($p['observacion'] ?? ''), $usuarioId);
         hosp_resp(200, ['success' => true]);
     }
     if (in_array($accion, ['registrar_evolucion', 'anular_evolucion'], true)) {

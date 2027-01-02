@@ -18,3 +18,6 @@ export const saldosAntesDelAlta = (id) => authFetch(`${API}?accion=saldos&hospit
 export const cargarControles = (id) => authFetch(`${API}?accion=controles&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
 export const cargarEvoluciones = (id) => authFetch(`${API}?accion=evoluciones&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
 export const misHospitalizados = () => authFetch(`${API}?accion=mis_hospitalizados`, { cache: "no-store" }).then(leer);
+export const cargarEpicrisis = (id) => authFetch(`${API}?accion=epicrisis&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
+export const egresosRecientes = () => authFetch(`${API}?accion=egresos_recientes`, { cache: "no-store" }).then(leer);
+export const urlDocumento = (tipo, id) => `api_hospitalizacion_pdf.php?tipo=${tipo}&hospitalizacion_id=${id}`;

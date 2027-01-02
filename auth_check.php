@@ -60,7 +60,7 @@ if (isset($_SESSION['usuario'])) {
     
     $rolesPermitidos = ['administrador', 'quimico', 'laboratorio', 'laboratorista', 'recepcionista'];
     // Hospitalización: enfermería y médico entran; el propio endpoint valida módulo, rol y privilegios por acción.
-    if (strpos($_SERVER['SCRIPT_NAME'], 'api_hospitalizacion.php') !== false) {
+    if (strpos($_SERVER['SCRIPT_NAME'], 'api_hospitalizacion') !== false) {
         $rolesPermitidos[] = 'enfermero';
         $rolesPermitidos[] = 'medico';
     }
