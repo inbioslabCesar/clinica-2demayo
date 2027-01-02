@@ -236,6 +236,59 @@ prueba('hospitalizacion (BD): ingresar, cama ocupada, paciente ya hospitalizado,
     }
 }, true);
 
+prueba('hospitalizacion (BD): cuenta por dia (idempotente), cargos adicionales, cotizacion real y marcado', function () {
+    global $mysqli, $marcador;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli));
+    $dni = 'T9999952';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('CUENTA', 'PHPTEST', 'HCHOSPPHP2', '$dni', 'F')");
+    $pacienteId = (int)$mysqli->insert_id;
+    $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTC%'");
+    $hid = 0;
+    try {
+        $cama = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTC1', 'precio_dia' => 150]);
+        $hace3 = date('Y-m-d 09:00:00', strtotime('-3 days'));
+        $mysqli->query("INSERT INTO hospitalizaciones (paciente_id, cama_id, estado, motivo, ingreso_en) VALUES ($pacienteId, $cama, 'ingresado', 'prueba', '$hace3')");
+        $hid = (int)$mysqli->insert_id;
+        $c = Hospitalizacion::cuenta($mysqli, $hid);
+        iguales([4, 4, 600.0], [$c['hospitalizacion']['dias'], count($c['cargos']), $c['total_pendiente']], 'cuatro días de cama');
+        $c = Hospitalizacion::cuenta($mysqli, $hid);
+        iguales(4, count($c['cargos']), 'volver a leer no duplica los días');
+        Hospitalizacion::agregarCargo($mysqli, $hid, 'Curación', 2, 25.5, 1);
+        $falla = function (callable $f) { try { $f(); } catch (InvalidArgumentException $e) { return; } throw new RuntimeException('debía fallar'); };
+        $falla(fn () => Hospitalizacion::agregarCargo($mysqli, $hid, '', 1, 10, 1));
+        $falla(fn () => Hospitalizacion::agregarCargo($mysqli, $hid, 'X', 0, 10, 1));
+        $falla(fn () => Hospitalizacion::agregarCargo($mysqli, $hid, 'X', 1, -5, 1));
+        $l = Hospitalizacion::lineasParaCotizar($mysqli, $hid);
+        iguales(651.0, $l['total'], 'cama 600 + curación 51');
+        iguales(['Cama TSTC1 (4 días)', 'Curación'], array_column($l['detalles'], 'descripcion'));
+        iguales($l['client_request_id'], Hospitalizacion::lineasParaCotizar($mysqli, $hid)['client_request_id'], 'clave estable para el mismo conjunto');
+        // Cotización real por la misma API que usan los cotizadores.
+        $r = ejecutarApi('api_cotizaciones.php', 'POST', json_encode([
+            'client_request_id' => $l['client_request_id'], 'paciente_id' => $pacienteId, 'total' => $l['total'],
+            'detalles' => $l['detalles'], 'observaciones' => 'Cuenta de hospitalización ' . $marcador,
+        ]));
+        verdadero(($r['success'] ?? false) === true, 'cotización: ' . json_encode($r));
+        $cotId = (int)$r['cotizacion_id'];
+        $det = $mysqli->query("SELECT servicio_tipo, descripcion, subtotal FROM cotizaciones_detalle WHERE cotizacion_id = $cotId ORDER BY id")->fetch_all(MYSQLI_ASSOC);
+        iguales(['hospitalizacion', 'hospitalizacion'], array_column($det, 'servicio_tipo'));
+        iguales(5, Hospitalizacion::marcarCotizado($mysqli, $hid, $l['cargo_ids'], $cotId));
+        iguales(0, Hospitalizacion::marcarCotizado($mysqli, $hid, $l['cargo_ids'], $cotId), 'no se marca dos veces');
+        $c = Hospitalizacion::cuenta($mysqli, $hid);
+        iguales([0.0, 651.0], [$c['total_pendiente'], $c['total_cotizado']]);
+        $falla(fn () => Hospitalizacion::eliminarCargo($mysqli, $c['cargos'][0]['id']));
+        Hospitalizacion::darAlta($mysqli, $hid, 'ok', 1);
+        // Tras el alta solo se añade lo nuevo (el día de hoy ya estaba).
+        iguales(0.0, Hospitalizacion::cuenta($mysqli, $hid)['total_pendiente']);
+    } finally {
+        limpiarDatosDePrueba($mysqli);
+        $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id = $hid");
+        $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pacienteId");
+        $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTC%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    }
+}, true);
+
 prueba('portal del paciente: estado de un resultado según modo, retención y deuda', function () {
     $auto = PortalPaciente::MODO_AUTOMATICO;
     $manual = PortalPaciente::MODO_MANUAL;

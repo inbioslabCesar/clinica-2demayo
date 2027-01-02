@@ -42,7 +42,24 @@ final class Hospitalizacion {
             KEY idx_hosp_cama_estado (cama_id, estado),
             KEY idx_hosp_paciente_estado (paciente_id, estado)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-        return $ok = ($a && $b);
+        $c = (bool)@$conn->query("CREATE TABLE IF NOT EXISTS hospitalizacion_cargos (
+            id INT NOT NULL AUTO_INCREMENT,
+            hospitalizacion_id INT NOT NULL,
+            tipo VARCHAR(10) NOT NULL DEFAULT 'extra',
+            clave VARCHAR(30) NULL,
+            fecha DATE NOT NULL,
+            descripcion VARCHAR(160) NOT NULL,
+            cantidad INT NOT NULL DEFAULT 1,
+            precio_unitario DECIMAL(10,2) NOT NULL DEFAULT 0,
+            subtotal DECIMAL(10,2) NOT NULL DEFAULT 0,
+            cotizacion_id INT NULL,
+            creado_por INT NULL,
+            creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_hosp_cargo_clave (hospitalizacion_id, clave),
+            KEY idx_hosp_cargo_cot (hospitalizacion_id, cotizacion_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        return $ok = ($a && $b && $c);
     }
 
     /**
@@ -181,6 +198,7 @@ final class Hospitalizacion {
     public static function darAlta(\mysqli $conn, int $hospId, string $observacion, int $usuarioId): void {
         $observacion = mb_substr(trim($observacion), 0, 255);
         $ahora = date('Y-m-d H:i:s');
+        self::sincronizarCamas($conn, $hospId, $ahora);
         $st = $conn->prepare("UPDATE hospitalizaciones SET estado='alta', alta_en=?, alta_por=?, observacion_alta=? WHERE id=? AND estado='ingresado'");
         $st->bind_param('sisi', $ahora, $usuarioId, $observacion, $hospId);
         $st->execute();
@@ -216,5 +234,187 @@ final class Hospitalizacion {
     /** No se puede desactivar ni cambiar de código una cama con un paciente dentro. */
     public static function camaOcupada(\mysqli $conn, int $camaId): bool {
         return (int)$conn->query("SELECT COUNT(*) n FROM hospitalizaciones WHERE cama_id = $camaId AND estado = 'ingresado'")->fetch_assoc()['n'] > 0;
+    }
+
+    // ---------------- Cuenta del paciente hospitalizado (fase 3) ----------------
+
+    /** Lista de fechas (Y-m-d) del calendario desde el ingreso hasta `$hasta`, ambas incluidas. */
+    public static function fechasEstancia(string $ingreso, string $hasta): array {
+        $i = strtotime(substr($ingreso, 0, 10));
+        $f = strtotime(substr($hasta, 0, 10));
+        if ($i === false || $f === false || $f < $i) {
+            return $i === false ? [] : [date('Y-m-d', $i)];
+        }
+        $fechas = [];
+        for ($t = $i; $t <= $f && count($fechas) < 1000; $t = strtotime('+1 day', $t)) {
+            $fechas[] = date('Y-m-d', $t);
+        }
+        return $fechas;
+    }
+
+    /**
+     * Genera el cargo de cama de cada día de la estancia (hasta hoy, o hasta el alta). Es idempotente: cada día se crea una sola vez
+     * (clave única), así que puede llamarse cuantas veces haga falta. El precio queda fijado al generarse cada día.
+     */
+    public static function sincronizarCamas(\mysqli $conn, int $hospId, ?string $hasta = null): void {
+        $st = $conn->prepare("SELECT h.ingreso_en, h.alta_en, h.estado, c.codigo, c.precio_dia FROM hospitalizaciones h JOIN hospitalizacion_camas c ON c.id = h.cama_id WHERE h.id = ? LIMIT 1");
+        $st->bind_param('i', $hospId);
+        $st->execute();
+        $h = $st->get_result()->fetch_assoc();
+        if (!$h) {
+            return;
+        }
+        $fin = $h['alta_en'] ?: ($hasta ?? date('Y-m-d H:i:s'));
+        $desc = 'Cama ' . $h['codigo'];
+        $precio = (float)$h['precio_dia'];
+        $ins = $conn->prepare("INSERT IGNORE INTO hospitalizacion_cargos (hospitalizacion_id, tipo, clave, fecha, descripcion, cantidad, precio_unitario, subtotal) VALUES (?, 'cama', ?, ?, ?, 1, ?, ?)");
+        foreach (self::fechasEstancia((string)$h['ingreso_en'], (string)$fin) as $fecha) {
+            $clave = 'cama:' . $fecha;
+            $ins->bind_param('isssdd', $hospId, $clave, $fecha, $desc, $precio, $precio);
+            $ins->execute();
+        }
+    }
+
+    public static function agregarCargo(\mysqli $conn, int $hospId, string $descripcion, int $cantidad, $precio, int $usuarioId): int {
+        $descripcion = trim($descripcion);
+        if ($descripcion === '' || mb_strlen($descripcion) > 160) {
+            throw new InvalidArgumentException('La descripción es obligatoria (máximo 160 caracteres)');
+        }
+        if ($cantidad < 1 || $cantidad > 9999) {
+            throw new InvalidArgumentException('La cantidad no es válida');
+        }
+        if (!is_numeric($precio) || (float)$precio < 0 || (float)$precio > 99999999.99) {
+            throw new InvalidArgumentException('El precio no es válido');
+        }
+        if ((int)$conn->query('SELECT COUNT(*) n FROM hospitalizaciones WHERE id = ' . $hospId)->fetch_assoc()['n'] === 0) {
+            throw new InvalidArgumentException('La hospitalización no existe');
+        }
+        $precio = round((float)$precio, 2);
+        $sub = round($precio * $cantidad, 2);
+        $hoy = date('Y-m-d');
+        $st = $conn->prepare("INSERT INTO hospitalizacion_cargos (hospitalizacion_id, tipo, fecha, descripcion, cantidad, precio_unitario, subtotal, creado_por) VALUES (?, 'extra', ?, ?, ?, ?, ?, ?)");
+        $st->bind_param('issiddi', $hospId, $hoy, $descripcion, $cantidad, $precio, $sub, $usuarioId);
+        $st->execute();
+        return (int)$conn->insert_id;
+    }
+
+    /** Solo se quitan cargos adicionales que aún no se han cotizado. Los días de cama no se quitan. */
+    public static function eliminarCargo(\mysqli $conn, int $cargoId): void {
+        $st = $conn->prepare("DELETE FROM hospitalizacion_cargos WHERE id = ? AND tipo = 'extra' AND cotizacion_id IS NULL");
+        $st->bind_param('i', $cargoId);
+        $st->execute();
+        if ($st->affected_rows < 1) {
+            throw new InvalidArgumentException('Solo se pueden quitar cargos adicionales que aún no se cotizaron');
+        }
+    }
+
+    /** La cuenta: datos de la estancia, cargos (con su estado) y totales. Genera los días de cama pendientes antes de leer. */
+    public static function cuenta(\mysqli $conn, int $hospId): array {
+        self::sincronizarCamas($conn, $hospId);
+        $st = $conn->prepare("SELECT h.id, h.paciente_id, h.cama_id, h.estado, h.motivo, h.ingreso_en, h.alta_en, c.codigo AS cama, p.nombre, p.apellido, p.dni
+                              FROM hospitalizaciones h JOIN hospitalizacion_camas c ON c.id = h.cama_id JOIN pacientes p ON p.id = h.paciente_id WHERE h.id = ? LIMIT 1");
+        $st->bind_param('i', $hospId);
+        $st->execute();
+        $h = $st->get_result()->fetch_assoc();
+        if (!$h) {
+            throw new InvalidArgumentException('La hospitalización no existe');
+        }
+        $cs = $conn->prepare("SELECT id, tipo, fecha, descripcion, cantidad, precio_unitario, subtotal, cotizacion_id FROM hospitalizacion_cargos WHERE hospitalizacion_id = ? ORDER BY fecha, id");
+        $cs->bind_param('i', $hospId);
+        $cs->execute();
+        $cargos = [];
+        $pendiente = 0.0;
+        $cotizado = 0.0;
+        foreach ($cs->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
+            $r['id'] = (int)$r['id'];
+            $r['cantidad'] = (int)$r['cantidad'];
+            $r['precio_unitario'] = (float)$r['precio_unitario'];
+            $r['subtotal'] = (float)$r['subtotal'];
+            $r['cotizacion_id'] = $r['cotizacion_id'] !== null ? (int)$r['cotizacion_id'] : null;
+            if ($r['cotizacion_id'] === null) { $pendiente += $r['subtotal']; } else { $cotizado += $r['subtotal']; }
+            $cargos[] = $r;
+        }
+        // Otros servicios cotizados al paciente durante la estancia (farmacia, laboratorio…): solo informativo, se cobran aparte.
+        $desde = substr((string)$h['ingreso_en'], 0, 10);
+        $propias = array_values(array_unique(array_filter(array_column($cargos, 'cotizacion_id'))));
+        $otras = [];
+        $pid = (int)$h['paciente_id'];
+        $q = $conn->prepare("SELECT id, fecha, total, estado FROM cotizaciones WHERE paciente_id = ? AND DATE(fecha) >= ? AND LOWER(COALESCE(estado,'')) NOT IN ('anulado','anulada') ORDER BY id DESC LIMIT 30");
+        $q->bind_param('is', $pid, $desde);
+        $q->execute();
+        foreach ($q->get_result()->fetch_all(MYSQLI_ASSOC) as $c) {
+            if (!in_array((int)$c['id'], $propias, true)) {
+                $otras[] = ['id' => (int)$c['id'], 'fecha' => $c['fecha'], 'total' => (float)$c['total'], 'estado' => (string)$c['estado']];
+            }
+        }
+        return [
+            'hospitalizacion' => [
+                'id' => (int)$h['id'], 'paciente_id' => $pid, 'paciente' => trim($h['nombre'] . ' ' . $h['apellido']), 'dni' => (string)$h['dni'],
+                'cama' => $h['cama'], 'estado' => $h['estado'], 'motivo' => $h['motivo'], 'ingreso_en' => $h['ingreso_en'], 'alta_en' => $h['alta_en'],
+                'dias' => self::diasEstancia((string)$h['ingreso_en'], $h['alta_en'] ?: null),
+            ],
+            'cargos' => $cargos,
+            'total_pendiente' => round($pendiente, 2),
+            'total_cotizado' => round($cotizado, 2),
+            'otras_cotizaciones' => $otras,
+        ];
+    }
+
+    /**
+     * Líneas para cotizar lo pendiente: los días de cama se agrupan por cama y precio ("Cama H-01 (3 días)"); los adicionales van uno a uno.
+     * `client_request_id` es estable para el mismo conjunto de cargos: un doble clic no crea dos cotizaciones.
+     * @return array{detalles:array,total:float,cargo_ids:int[],client_request_id:string}
+     */
+    public static function lineasParaCotizar(\mysqli $conn, int $hospId): array {
+        self::sincronizarCamas($conn, $hospId);
+        $st = $conn->prepare("SELECT id, tipo, descripcion, cantidad, precio_unitario, subtotal FROM hospitalizacion_cargos WHERE hospitalizacion_id = ? AND cotizacion_id IS NULL ORDER BY fecha, id");
+        $st->bind_param('i', $hospId);
+        $st->execute();
+        $filas = $st->get_result()->fetch_all(MYSQLI_ASSOC);
+        $grupos = [];
+        $ids = [];
+        foreach ($filas as $f) {
+            $ids[] = (int)$f['id'];
+            $clave = $f['tipo'] === 'cama' ? 'cama|' . $f['descripcion'] . '|' . $f['precio_unitario'] : 'extra|' . $f['id'];
+            if (!isset($grupos[$clave])) {
+                $grupos[$clave] = ['descripcion' => $f['descripcion'], 'cantidad' => 0, 'precio_unitario' => (float)$f['precio_unitario'], 'tipo' => $f['tipo']];
+            }
+            $grupos[$clave]['cantidad'] += (int)$f['cantidad'];
+        }
+        $detalles = [];
+        $total = 0.0;
+        foreach ($grupos as $g) {
+            $sub = round($g['precio_unitario'] * $g['cantidad'], 2);
+            $desc = $g['tipo'] === 'cama' ? $g['descripcion'] . ' (' . $g['cantidad'] . ($g['cantidad'] === 1 ? ' día)' : ' días)') : $g['descripcion'];
+            $detalles[] = ['servicio_tipo' => 'hospitalizacion', 'servicio_id' => 0, 'descripcion' => $desc, 'cantidad' => $g['cantidad'], 'precio_unitario' => $g['precio_unitario'], 'subtotal' => $sub];
+            $total += $sub;
+        }
+        return ['detalles' => $detalles, 'total' => round($total, 2), 'cargo_ids' => $ids, 'client_request_id' => 'hosp:' . $hospId . ':' . md5(implode(',', $ids))];
+    }
+
+    /** Marca como cotizados esos cargos (solo los que aún no lo estaban). @return int cargos marcados */
+    public static function marcarCotizado(\mysqli $conn, int $hospId, array $cargoIds, int $cotizacionId): int {
+        $ids = array_values(array_filter(array_map('intval', $cargoIds), fn ($n) => $n > 0));
+        if ($cotizacionId <= 0 || $ids === []) {
+            throw new InvalidArgumentException('Faltan la cotización o los cargos');
+        }
+        $lista = implode(',', $ids);
+        $conn->query("UPDATE hospitalizacion_cargos SET cotizacion_id = $cotizacionId WHERE hospitalizacion_id = $hospId AND cotizacion_id IS NULL AND id IN ($lista)");
+        return (int)$conn->affected_rows;
+    }
+
+    /** Altas que todavía tienen cargos sin cotizar (para no olvidar cobrarlas). */
+    public static function altasConCuentaPendiente(\mysqli $conn): array {
+        $res = $conn->query("SELECT h.id, h.alta_en, c.codigo AS cama, p.nombre, p.apellido, SUM(g.subtotal) AS pendiente
+                             FROM hospitalizaciones h
+                             JOIN hospitalizacion_cargos g ON g.hospitalizacion_id = h.id AND g.cotizacion_id IS NULL
+                             JOIN hospitalizacion_camas c ON c.id = h.cama_id
+                             JOIN pacientes p ON p.id = h.paciente_id
+                             WHERE h.estado = 'alta' GROUP BY h.id, h.alta_en, c.codigo, p.nombre, p.apellido ORDER BY h.alta_en DESC LIMIT 30");
+        $lista = [];
+        while ($r = $res->fetch_assoc()) {
+            $lista[] = ['id' => (int)$r['id'], 'alta_en' => $r['alta_en'], 'cama' => $r['cama'], 'paciente' => trim($r['nombre'] . ' ' . $r['apellido']), 'pendiente' => round((float)$r['pendiente'], 2)];
+        }
+        return $lista;
     }
 }
