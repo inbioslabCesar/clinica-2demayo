@@ -10,6 +10,7 @@ require_once __DIR__ . '/vendor/autoload.php';
 require_once __DIR__ . '/modules/ModulosInstalacion.php';
 require_once __DIR__ . '/modules/Hospitalizacion.php';
 require_once __DIR__ . '/modules/HospitalizacionDocumentos.php';
+require_once __DIR__ . '/modules/HospitalizacionAccesos.php';
 
 use Mpdf\Mpdf;
 use Mpdf\Output\Destination;
@@ -35,11 +36,21 @@ if (!Hospitalizacion::asegurarEsquema($conn)) { hpdf_error(500, 'No se pudo prep
 $tipo = (string)($_GET['tipo'] ?? '');
 $hid = (int)($_GET['hospitalizacion_id'] ?? 0);
 try {
+    if ($tipo === 'consentimiento') {
+        $cons = HospitalizacionConsentimientos::obtener($conn, (int)($_GET['consentimiento_id'] ?? 0));
+        if (!$cons || $cons['estado'] === 'anulado') { hpdf_error(404, 'El consentimiento no existe o fue anulado'); }
+        $hid = (int)$cons['hospitalizacion_id'];
+    }
     $datos = HospitalizacionEgreso::datosDocumento($conn, $hid);
-    if (!in_array($datos['hospitalizacion']['estado'], ['alta_medica', 'alta'], true)) {
+    $actorAcceso = ['id' => $rol === 'medico' ? (int)($_SESSION['medico_id'] ?? ($usuario['id'] ?? 0)) : (int)($usuario['id'] ?? 0), 'nombre' => (string)($usuario['nombre'] ?? ''), 'rol' => $rol];
+    if (in_array($tipo, ['epicrisis', 'informe_alta', 'retiro_voluntario', 'consentimiento'], true)) {
+        HospitalizacionAccesos::registrar($conn, $hid, 'pdf_' . $tipo, $actorAcceso, $_SERVER['REMOTE_ADDR'] ?? null);
+    }
+    if ($tipo !== 'consentimiento' && !in_array($datos['hospitalizacion']['estado'], ['alta_medica', 'alta'], true)) {
         hpdf_error(409, 'El documento se emite al egreso del paciente');
     }
     if ($tipo === 'epicrisis') { $html = HospitalizacionDocumentos::epicrisis($datos); $titulo = 'Epicrisis'; }
+    elseif ($tipo === 'consentimiento') { $html = HospitalizacionDocumentos::consentimiento($datos, $cons); $titulo = 'Consentimiento informado'; }
     elseif ($tipo === 'informe_alta') { $html = HospitalizacionDocumentos::informeAlta($datos); $titulo = 'Informe de alta'; }
     elseif ($tipo === 'retiro_voluntario') {
         if (($datos['hospitalizacion']['tipo_egreso'] ?? '') !== 'retiro_voluntario') { hpdf_error(409, 'Este egreso no es un retiro voluntario'); }
