@@ -22,6 +22,10 @@ function hosp_resp(int $codigo, array $cuerpo): void {
 }
 
 $usuario = $_SESSION['usuario'] ?? null;
+// El médico inicia sesión con medico_id y puede no tener $_SESSION['usuario'] (igual que en api_medico_procedimientos.php).
+if (!is_array($usuario) && (int)($_SESSION['medico_id'] ?? 0) > 0) {
+    $usuario = ['id' => (int)$_SESSION['medico_id'], 'rol' => 'medico'];
+}
 if (!is_array($usuario)) {
     hosp_resp(401, ['success' => false, 'error' => 'No autenticado']);
 }
