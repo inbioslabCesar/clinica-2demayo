@@ -11,3 +11,5 @@ async function leer(res) {
 export const cargarTablero = () => authFetch(`${API}?accion=tablero`, { cache: "no-store" }).then(leer);
 export const buscarPaciente = (q) => authFetch(`${API}?accion=buscar_paciente&q=${encodeURIComponent(q)}`, { cache: "no-store" }).then(leer);
 export const enviarAccion = (cuerpo) => authFetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }).then(leer);
+export const cargarCuenta = (id) => authFetch(`${API}?accion=cuenta&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
+export const lineasParaCotizar = (id) => authFetch(`${API}?accion=para_cotizar&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);

@@ -5,6 +5,9 @@
  *   GET  ?accion=buscar_paciente&q=...   -> pacientes por DNI, HC o nombre (para ingresar)
  *   POST accion=guardar_cama             -> solo administrador (crear/editar cama: id opcional)
  *   POST accion=ingresar | trasladar | alta -> administrador, recepción (con privilegio) y enfermería
+ *   GET  ?accion=cuenta&hospitalizacion_id=N     -> cuenta (cargos de cama por día + adicionales), totales y otras cotizaciones (operadores)
+ *   GET  ?accion=para_cotizar&hospitalizacion_id=N -> líneas listas para cotizar lo pendiente (administrador y recepción)
+ *   POST accion=agregar_cargo | eliminar_cargo | marcar_cotizado
  * Protegido en el servidor por el módulo (ModulosInstalacion::exigir).
  */
 require_once __DIR__ . '/init_api.php';
@@ -49,6 +52,7 @@ if (!Hospitalizacion::asegurarEsquema($conn)) {
 $metodo = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $usuarioId = (int)($usuario['id'] ?? 0);
 $puedeOperar = in_array($rol, ['administrador', 'recepcionista', 'enfermero'], true);
+$puedeCobrar = in_array($rol, ['administrador', 'recepcionista'], true);
 
 try {
     if ($metodo === 'GET') {
@@ -67,12 +71,22 @@ try {
             $st->execute();
             hosp_resp(200, ['success' => true, 'pacientes' => $st->get_result()->fetch_all(MYSQLI_ASSOC)]);
         }
+        if ($accion === 'cuenta' || $accion === 'para_cotizar') {
+            $hid = (int)($_GET['hospitalizacion_id'] ?? 0);
+            if ($accion === 'cuenta' && !$puedeOperar) {
+                hosp_resp(403, ['success' => false, 'error' => 'No autorizado']);
+            }
+            if ($accion === 'para_cotizar' && !$puedeCobrar) {
+                hosp_resp(403, ['success' => false, 'error' => 'Solo administración y recepción pueden cotizar la cuenta']);
+            }
+            hosp_resp(200, ['success' => true] + ($accion === 'cuenta' ? Hospitalizacion::cuenta($conn, $hid) : Hospitalizacion::lineasParaCotizar($conn, $hid)));
+        }
         $medicos = [];
         $rm = $conn->query('SELECT id, nombre, apellido, especialidad FROM medicos ORDER BY apellido, nombre');
         while ($rm && ($m = $rm->fetch_assoc())) {
             $medicos[] = ['id' => (int)$m['id'], 'nombre' => trim($m['nombre'] . ' ' . $m['apellido']), 'especialidad' => (string)($m['especialidad'] ?? '')];
         }
-        hosp_resp(200, ['success' => true, 'camas' => Hospitalizacion::tablero($conn), 'medicos' => $medicos, 'puede_operar' => $puedeOperar, 'es_admin' => $rol === 'administrador']);
+        hosp_resp(200, ['success' => true, 'camas' => Hospitalizacion::tablero($conn), 'medicos' => $medicos, 'puede_operar' => $puedeOperar, 'puede_cobrar' => $puedeCobrar, 'es_admin' => $rol === 'administrador', 'altas_pendientes' => $puedeCobrar ? Hospitalizacion::altasConCuentaPendiente($conn) : []]);
     }
 
     if ($metodo !== 'POST') {
@@ -98,6 +112,21 @@ try {
 
     if (!$puedeOperar) {
         hosp_resp(403, ['success' => false, 'error' => 'No autorizado']);
+    }
+    if ($accion === 'agregar_cargo') {
+        $id = Hospitalizacion::agregarCargo($conn, (int)($p['hospitalizacion_id'] ?? 0), (string)($p['descripcion'] ?? ''), (int)($p['cantidad'] ?? 1), $p['precio_unitario'] ?? 0, $usuarioId);
+        hosp_resp(200, ['success' => true, 'id' => $id]);
+    }
+    if ($accion === 'eliminar_cargo' || $accion === 'marcar_cotizado') {
+        if (!$puedeCobrar) {
+            hosp_resp(403, ['success' => false, 'error' => 'Solo administración y recepción pueden hacerlo']);
+        }
+        if ($accion === 'eliminar_cargo') {
+            Hospitalizacion::eliminarCargo($conn, (int)($p['cargo_id'] ?? 0));
+            hosp_resp(200, ['success' => true]);
+        }
+        $n = Hospitalizacion::marcarCotizado($conn, (int)($p['hospitalizacion_id'] ?? 0), (array)($p['cargo_ids'] ?? []), (int)($p['cotizacion_id'] ?? 0));
+        hosp_resp(200, ['success' => true, 'marcados' => $n]);
     }
     if ($accion === 'ingresar') {
         $id = Hospitalizacion::ingresar($conn, (int)($p['paciente_id'] ?? 0), (int)($p['cama_id'] ?? 0), (int)($p['medico_id'] ?? 0) ?: null, (string)($p['motivo'] ?? ''), $usuarioId);

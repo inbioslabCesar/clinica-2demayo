@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import Swal from "sweetalert2";
 import { cargarTablero, enviarAccion } from "../../api/hospitalizacionApi";
 import IngresoModal from "./IngresoModal";
+import CuentaModal from "./CuentaModal";
 
 function fechaHora(v) {
   const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
@@ -13,6 +14,7 @@ export default function TableroCamas() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
   const [ingresando, setIngresando] = useState(null);
+  const [cuentaId, setCuentaId] = useState(0);
 
   const cargar = useCallback(() => {
     cargarTablero().then((d) => { setDatos(d); setError(""); }).catch((e) => setError(e.message));
@@ -26,7 +28,7 @@ export default function TableroCamas() {
 
   const alta = async (cama) => {
     const r = await Swal.fire({ title: `Alta de ${cama.hospitalizacion.paciente}`, text: `Lleva ${cama.hospitalizacion.dias} día(s). Queda libre la cama ${cama.codigo}.`, input: "text", inputPlaceholder: "Observación (opcional)", showCancelButton: true, confirmButtonText: "Dar de alta", cancelButtonText: "Cancelar" });
-    if (r.isConfirmed) ejecutar({ accion: "alta", hospitalizacion_id: cama.hospitalizacion.id, observacion: r.value || "" }, "Alta registrada");
+    if (r.isConfirmed) { await ejecutar({ accion: "alta", hospitalizacion_id: cama.hospitalizacion.id, observacion: r.value || "" }, "Alta registrada"); if (datos.puede_cobrar) setCuentaId(cama.hospitalizacion.id); }
   };
 
   const trasladar = async (cama) => {
@@ -70,7 +72,8 @@ export default function TableroCamas() {
                 <div className="text-xs text-slate-500">Ingreso {fechaHora(c.hospitalizacion.ingreso_en)} · {c.hospitalizacion.dias} día(s)</div>
                 {c.hospitalizacion.motivo && <div className="text-xs text-slate-600">{c.hospitalizacion.motivo}</div>}
                 {datos.puede_operar && (
-                  <div className="flex gap-2 pt-2">
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    <button type="button" onClick={() => setCuentaId(c.hospitalizacion.id)} className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100">Cuenta</button>
                     <button type="button" onClick={() => trasladar(c)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Trasladar</button>
                     <button type="button" onClick={() => alta(c)} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">Dar de alta</button>
                   </div>
@@ -82,6 +85,20 @@ export default function TableroCamas() {
           </div>
         ))}
       </div>
+      {datos.altas_pendientes?.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+          <div className="mb-2 text-sm font-bold text-amber-900">Altas con cuenta pendiente de cobrar</div>
+          <div className="space-y-1">
+            {datos.altas_pendientes.map((a) => (
+              <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-700">
+                <span><b>{a.paciente}</b> · cama {a.cama} · pendiente S/ {Number(a.pendiente).toFixed(2)}</span>
+                <button type="button" onClick={() => setCuentaId(a.id)} className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-700">Ver cuenta</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {cuentaId > 0 && <CuentaModal hospitalizacionId={cuentaId} puedeCobrar={Boolean(datos.puede_cobrar)} onCerrar={() => setCuentaId(0)} onCambio={cargar} />}
       {ingresando && <IngresoModal cama={ingresando} medicos={datos.medicos} onCerrar={() => setIngresando(null)} onHecho={() => { setIngresando(null); cargar(); }} />}
     </div>
   );
