@@ -110,7 +110,7 @@ export default function TableroCamas() {
                 <div>
                   <span className={`mr-2 rounded-full px-2 py-0.5 text-xs font-bold ${i.prioridad === "emergencia" ? "bg-red-600 text-white" : i.prioridad === "urgente" ? "bg-amber-500 text-white" : "bg-slate-200 text-slate-700"}`}>{i.prioridad}</span>
                   <b>{i.paciente}</b> · DNI {i.dni || "-"}
-                  <div className="text-xs text-slate-500">{i.diagnostico || i.motivo}{i.tipo_cama_sugerido ? ` · cama sugerida: ${i.tipo_cama_sugerido}` : ""}{i.medico ? ` · Dr(a). ${i.medico}` : ""}</div>
+                  <div className="text-xs text-slate-500">{i.operacion ? <span className="font-semibold text-rose-700">🩺 Operación: {i.operacion}{i.fecha_prevista ? ` · ${String(i.fecha_prevista).slice(8, 10)}/${String(i.fecha_prevista).slice(5, 7)}/${String(i.fecha_prevista).slice(0, 4)}` : ""}</span> : null}{i.operacion ? " · " : ""}{i.operacion ? null : (i.diagnostico || i.motivo)}{i.tipo_cama_sugerido ? ` · cama sugerida: ${i.tipo_cama_sugerido}` : ""}{i.medico ? ` · Dr(a). ${i.medico}` : ""}</div>
                 </div>
                 {datos.puede_operar && (
                   <div className="flex gap-2">
@@ -157,6 +157,7 @@ export default function TableroCamas() {
                 {c.hospitalizacion.motivo && <div className="text-xs text-slate-600">{c.hospitalizacion.motivo}</div>}
                 {c.hospitalizacion.estado === "alta_medica" && <div className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">{c.hospitalizacion.tipo_egreso && c.hospitalizacion.tipo_egreso !== "alta" ? `${String(c.hospitalizacion.tipo_egreso).replace("_", " ")} indicado` : "Alta médica indicada"} · falta ejecutarlo</div>}
                 {c.hospitalizacion.diagnostico && <div className="text-xs text-slate-600">Dx: {c.hospitalizacion.diagnostico}</div>}
+                {c.hospitalizacion.operacion && <div className="text-xs font-semibold text-rose-700">🩺 Operación: {c.hospitalizacion.operacion}</div>}
                 {c.hospitalizacion.estado === "ingresado" && c.hospitalizacion.sin_evolucion_hoy && <div className="rounded-lg bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">Sin evolución médica hoy</div>}
                 {c.hospitalizacion.lab_muestras_pendientes > 0 && <div className="rounded-lg bg-cyan-50 px-2 py-1 text-xs font-semibold text-cyan-800">🧪 {c.hospitalizacion.lab_muestras_pendientes} muestra(s) de laboratorio por tomar</div>}
                 {c.hospitalizacion.consentimientos_pendientes > 0 && <div className="rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">📝 {c.hospitalizacion.consentimientos_pendientes} consentimiento(s) sin firma</div>}
@@ -172,7 +173,7 @@ export default function TableroCamas() {
                   {datos.ve_clinico && <button type="button" onClick={() => setNotasDe({ id: c.hospitalizacion.id, paciente: c.hospitalizacion.paciente })} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Notas enf.</button>}
                   {datos.ve_clinico && <button type="button" onClick={() => setControlesDe({ id: c.hospitalizacion.id, paciente: c.hospitalizacion.paciente })} className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100">Controles</button>}
                   {datos.ve_clinico && <button type="button" onClick={() => setLabDe({ id: c.hospitalizacion.id, paciente: c.hospitalizacion.paciente })} className="rounded-lg border border-cyan-300 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-800 hover:bg-cyan-100">Laboratorio</button>}
-                  {datos.ve_clinico && <button type="button" onClick={() => setConsDe({ id: c.hospitalizacion.id, paciente: c.hospitalizacion.paciente })} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100">Consentimientos</button>}
+                  {datos.ve_clinico && <button type="button" onClick={() => setConsDe({ id: c.hospitalizacion.id, paciente: c.hospitalizacion.paciente, operacion: c.hospitalizacion.operacion })} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100">Consentimientos</button>}
                   {datos.es_admin && <button type="button" onClick={() => setAccesosDe({ id: c.hospitalizacion.id, paciente: c.hospitalizacion.paciente })} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50" title="Quién abrió la historia">Accesos</button>}
                   {datos.puede_operar && <button type="button" onClick={() => setCuentaId(c.hospitalizacion.id)} className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100">Cuenta</button>}
                   {datos.puede_operar && <button type="button" onClick={() => trasladar(c)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Trasladar</button>}
@@ -203,7 +204,7 @@ export default function TableroCamas() {
         </div>
       )}
       {labDe && <LaboratorioModal hospitalizacionId={labDe.id} paciente={labDe.paciente} onCerrar={() => setLabDe(null)} onCambio={cargar} />}
-      {consDe && <ConsentimientosModal hospitalizacionId={consDe.id} paciente={consDe.paciente} onCerrar={() => setConsDe(null)} onCambio={cargar} />}
+      {consDe && <ConsentimientosModal hospitalizacionId={consDe.id} paciente={consDe.paciente} procedimientoSugerido={consDe.operacion} onCerrar={() => setConsDe(null)} onCambio={cargar} />}
       {accesosDe && <AccesosModal hospitalizacionId={accesosDe.id} paciente={accesosDe.paciente} onCerrar={() => setAccesosDe(null)} />}
       {medsDe && <MedicamentosModal hospitalizacionId={medsDe.id} paciente={medsDe.paciente} onCerrar={() => setMedsDe(null)} onCambio={cargar} />}
       {notasDe && <NotasEnfermeriaModal hospitalizacionId={notasDe.id} paciente={notasDe.paciente} onCerrar={() => setNotasDe(null)} />}

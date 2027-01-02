@@ -31,3 +31,4 @@ export const cargarResultadosLab = (id, ordenId) => authFetch(`${API}?accion=lab
 export const pedirLaboratorio = (cuerpo) => authFetch("api_ordenes_laboratorio.php", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "solicitar_hospitalizacion", ...cuerpo }) }).then(leer);
 export const marcarMuestra = (ordenId) => authFetch("api_ordenes_laboratorio.php", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "marcar_muestra", orden_id: ordenId }) }).then(leer);
 export const catalogoExamenes = () => authFetch("api_examenes_laboratorio.php?modo=cotizador", { cache: "no-store" }).then(leer);
+export const estadoOperaciones = (ids) => authFetch(`${API}?accion=estado_operaciones&ids=${ids.join(",")}`, { cache: "no-store" }).then(leer);

@@ -3,6 +3,8 @@ import { FiRefreshCw, FiScissors } from "react-icons/fi";
 import Swal from "sweetalert2";
 import Spinner from "../components/comunes/Spinner";
 import { authFetch } from "../utils/apiClient";
+import useHospitalizacionOperaciones from "../hooks/useHospitalizacionOperaciones";
+import HospitalizarOperacion from "../components/hospitalizacion/HospitalizarOperacion";
 
 const VISTA_LABEL = {
   pendientes: "Pendientes",
@@ -102,6 +104,7 @@ export default function MisProcedimientosPage({ soloOperaciones = false, todosMe
   const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, total_pages: 1 });
   const [stats, setStats] = useState({ pagadas: 0, no_pagadas: 0, sin_consulta_asociada: 0, pendientes: 0, atendidos: 0 });
   const [processingId, setProcessingId] = useState(0);
+  const { activo: hospActivo, estados: hospEstados, puedeIndicar: hospPuede, recargar: recargarHosp } = useHospitalizacionOperaciones(soloOperaciones || todosMedicos ? items.map((it) => it.detalle_id) : []);
 
   const cargar = useCallback(async () => {
     setLoading(true);
@@ -408,6 +411,11 @@ export default function MisProcedimientosPage({ soloOperaciones = false, todosMe
                           )}
                         </p>
                         <p className="text-xs text-slate-500">ID servicio: {Number(it.servicio_id || 0) || "-"}</p>
+                        {hospActivo && (soloOperaciones || todosMedicos) && (
+                          <div className="mt-1">
+                            <HospitalizarOperacion detalleId={Number(it.detalle_id)} nombre={it.procedimiento_nombre} estado={hospEstados[it.detalle_id]} puedeIndicar={hospPuede && !todosMedicos} onHecho={recargarHosp} />
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-700">
                         {formatearFecha(it.fecha_programada || it.fecha_consulta || it.fecha_cotizacion, it.hora_programada || it.hora_consulta || "")}

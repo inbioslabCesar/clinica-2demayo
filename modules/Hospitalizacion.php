@@ -7,6 +7,7 @@ require_once __DIR__ . '/HospitalizacionNotas.php';
 require_once __DIR__ . '/HospitalizacionConsentimientos.php';
 require_once __DIR__ . '/HospitalizacionAccesos.php';
 require_once __DIR__ . '/HospitalizacionLaboratorio.php';
+require_once __DIR__ . '/HospitalizacionOperaciones.php';
 // Hospitalización (módulo opcional 'hospitalizacion'): camas configurables, ingreso, traslado y alta del paciente.
 // Fase 2: solo ocupación de camas. La cuenta diaria, los consumos y la visita médica vienen en fases siguientes.
 // Tablas autocreadas y aditivas; sin el módulo activo nada de esto se usa.
@@ -67,7 +68,7 @@ final class Hospitalizacion {
             UNIQUE KEY uq_hosp_cargo_clave (hospitalizacion_id, clave),
             KEY idx_hosp_cargo_cot (hospitalizacion_id, cotizacion_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-        return $ok = ($a && $b && $c && self::migrarOrdenMedica($conn) && HospitalizacionControles::asegurarEsquema($conn) && HospitalizacionEvoluciones::asegurarEsquema($conn) && HospitalizacionEgreso::asegurarEsquema($conn) && HospitalizacionMedicacion::asegurarEsquema($conn) && HospitalizacionNotas::asegurarEsquema($conn) && HospitalizacionConsentimientos::asegurarEsquema($conn) && HospitalizacionAccesos::asegurarEsquema($conn) && HospitalizacionLaboratorio::asegurarEsquema($conn));
+        return $ok = ($a && $b && $c && self::migrarOrdenMedica($conn) && HospitalizacionControles::asegurarEsquema($conn) && HospitalizacionEvoluciones::asegurarEsquema($conn) && HospitalizacionEgreso::asegurarEsquema($conn) && HospitalizacionMedicacion::asegurarEsquema($conn) && HospitalizacionNotas::asegurarEsquema($conn) && HospitalizacionConsentimientos::asegurarEsquema($conn) && HospitalizacionAccesos::asegurarEsquema($conn) && HospitalizacionOperaciones::asegurarEsquema($conn) && HospitalizacionLaboratorio::asegurarEsquema($conn));
     }
 
 
@@ -176,7 +177,7 @@ final class Hospitalizacion {
     /** Camas con su ocupante actual (si lo hay) y los días que lleva. */
     public static function tablero(\mysqli $conn): array {
         $sql = "SELECT c.id, c.codigo, c.nombre, c.area, c.tipo, c.precio_dia, c.activa,
-                       h.id AS hosp_id, h.tipo_egreso, h.frecuencia_controles_h, h.dieta_indicada, (SELECT MAX(x.registrado_en) FROM hospitalizacion_controles x WHERE x.hospitalizacion_id = h.id AND x.anulado = 0) AS ult_control, (SELECT COUNT(*) FROM hospitalizacion_evoluciones ev WHERE ev.hospitalizacion_id = h.id AND ev.anulado = 0 AND DATE(ev.registrado_en) = '" . date('Y-m-d') . "') AS evo_hoy, h.estado AS hosp_estado, h.diagnostico AS hosp_diagnostico, h.alta_medica_en, h.paciente_id, h.medico_id, h.motivo, h.ingreso_en,
+                       h.id AS hosp_id, h.operacion_nombre, h.fecha_prevista, h.tipo_egreso, h.frecuencia_controles_h, h.dieta_indicada, (SELECT MAX(x.registrado_en) FROM hospitalizacion_controles x WHERE x.hospitalizacion_id = h.id AND x.anulado = 0) AS ult_control, (SELECT COUNT(*) FROM hospitalizacion_evoluciones ev WHERE ev.hospitalizacion_id = h.id AND ev.anulado = 0 AND DATE(ev.registrado_en) = '" . date('Y-m-d') . "') AS evo_hoy, h.estado AS hosp_estado, h.diagnostico AS hosp_diagnostico, h.alta_medica_en, h.paciente_id, h.medico_id, h.motivo, h.ingreso_en,
                        p.nombre AS pac_nombre, p.apellido AS pac_apellido, p.dni AS pac_dni,
                        m.nombre AS med_nombre, m.apellido AS med_apellido
                 FROM hospitalizacion_camas c
@@ -196,7 +197,7 @@ final class Hospitalizacion {
                     'id' => (int)$r['hosp_id'], 'paciente_id' => (int)$r['paciente_id'],
                     'paciente' => trim($r['pac_nombre'] . ' ' . $r['pac_apellido']), 'dni' => (string)$r['pac_dni'],
                     'medico_id' => (int)$r['medico_id'], 'medico' => trim((string)$r['med_nombre'] . ' ' . (string)$r['med_apellido']),
-                    'motivo' => $r['motivo'], 'ingreso_en' => $r['ingreso_en'], 'estado' => $r['hosp_estado'], 'lab_muestras_pendientes' => HospitalizacionLaboratorio::muestrasPendientes($conn, (int)$r['hosp_id']), 'consentimientos_pendientes' => HospitalizacionConsentimientos::contarPendientes($conn, (int)$r['hosp_id']), 'meds_atrasadas' => $r['hosp_estado'] === 'ingresado' ? HospitalizacionMedicacion::contarAtrasadas($conn, (int)$r['hosp_id']) : 0, 'tipo_egreso' => (string)$r['tipo_egreso'], 'sin_evolucion_hoy' => (int)$r['evo_hoy'] === 0, 'dieta' => (string)$r['dieta_indicada'], 'control' => ['frecuencia_h' => (int)$r['frecuencia_controles_h'] ?: 6, 'ultimo' => $r['ult_control']] + HospitalizacionControles::estadoProximo($r['ult_control'] ?: $r['ingreso_en'], (int)$r['frecuencia_controles_h'] ?: 6), 'diagnostico' => (string)$r['hosp_diagnostico'], 'alta_medica_en' => $r['alta_medica_en'],
+                    'motivo' => $r['motivo'], 'ingreso_en' => $r['ingreso_en'], 'estado' => $r['hosp_estado'], 'operacion' => (string)$r['operacion_nombre'], 'fecha_prevista' => $r['fecha_prevista'], 'lab_muestras_pendientes' => HospitalizacionLaboratorio::muestrasPendientes($conn, (int)$r['hosp_id']), 'consentimientos_pendientes' => HospitalizacionConsentimientos::contarPendientes($conn, (int)$r['hosp_id']), 'meds_atrasadas' => $r['hosp_estado'] === 'ingresado' ? HospitalizacionMedicacion::contarAtrasadas($conn, (int)$r['hosp_id']) : 0, 'tipo_egreso' => (string)$r['tipo_egreso'], 'sin_evolucion_hoy' => (int)$r['evo_hoy'] === 0, 'dieta' => (string)$r['dieta_indicada'], 'control' => ['frecuencia_h' => (int)$r['frecuencia_controles_h'] ?: 6, 'ultimo' => $r['ult_control']] + HospitalizacionControles::estadoProximo($r['ult_control'] ?: $r['ingreso_en'], (int)$r['frecuencia_controles_h'] ?: 6), 'diagnostico' => (string)$r['hosp_diagnostico'], 'alta_medica_en' => $r['alta_medica_en'],
                     'dias' => self::diasEstancia((string)$r['ingreso_en']),
                 ] : null,
             ];
@@ -406,14 +407,14 @@ final class Hospitalizacion {
 
     /** Indicaciones esperando cama, primero las más urgentes. */
     public static function colaPorIngresar(\mysqli $conn): array {
-        $res = $conn->query("SELECT h.id, h.paciente_id, h.prioridad, h.diagnostico, h.motivo, h.tipo_cama_sugerido, h.indicado_en, h.medico_id, h.consulta_id,
+        $res = $conn->query("SELECT h.id, h.paciente_id, h.prioridad, h.diagnostico, h.motivo, h.tipo_cama_sugerido, h.indicado_en, h.medico_id, h.consulta_id, h.operacion_nombre, h.fecha_prevista,
                                     p.nombre, p.apellido, p.dni, m.nombre AS med_nombre, m.apellido AS med_apellido
                              FROM hospitalizaciones h JOIN pacientes p ON p.id = h.paciente_id LEFT JOIN medicos m ON m.id = h.medico_id
                              WHERE h.estado = 'indicada' ORDER BY " . self::ORDEN_PRIORIDAD . ", h.indicado_en LIMIT 50");
         $l = [];
         while ($r = $res->fetch_assoc()) {
             $l[] = ['id' => (int)$r['id'], 'paciente_id' => (int)$r['paciente_id'], 'paciente' => trim($r['nombre'] . ' ' . $r['apellido']), 'dni' => (string)$r['dni'],
-                'prioridad' => $r['prioridad'], 'diagnostico' => (string)$r['diagnostico'], 'motivo' => (string)$r['motivo'], 'tipo_cama_sugerido' => (string)$r['tipo_cama_sugerido'],
+                'prioridad' => $r['prioridad'], 'diagnostico' => (string)$r['diagnostico'], 'motivo' => (string)$r['motivo'], 'tipo_cama_sugerido' => (string)$r['tipo_cama_sugerido'], 'operacion' => (string)$r['operacion_nombre'], 'fecha_prevista' => $r['fecha_prevista'],
                 'indicado_en' => $r['indicado_en'], 'medico_id' => (int)$r['medico_id'], 'medico' => trim((string)$r['med_nombre'] . ' ' . (string)$r['med_apellido']), 'consulta_id' => (int)$r['consulta_id']];
         }
         return $l;
