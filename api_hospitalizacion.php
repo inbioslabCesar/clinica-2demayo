@@ -20,6 +20,8 @@
  *   GET  ?accion=epicrisis&hospitalizacion_id=N  -> epicrisis vigente (médico, enfermería, administrador)
  *   GET  ?accion=egresos_recientes               -> egresos de los últimos 60 días (el médico ve los suyos)
  *   POST accion=guardar_epicrisis (médico/administrador; cada cambio crea una versión) | registrar_fuga (enfermería, administración)
+ *   GET  ?accion=medicamentos&hospitalizacion_id=N | notas_enfermeria&hospitalizacion_id=N (médico, enfermería, administrador)
+ *   POST accion=indicar_medicamento | suspender_medicamento (médico/administrador); registrar_administracion | registrar_nota | anular_nota (enfermería/administrador)
  * Protegido en el servidor por el módulo (ModulosInstalacion::exigir).
  */
 require_once __DIR__ . '/init_api.php';
@@ -93,8 +95,14 @@ try {
             $st->execute();
             hosp_resp(200, ['success' => true, 'pacientes' => $st->get_result()->fetch_all(MYSQLI_ASSOC)]);
         }
-        if (in_array($accion, ['controles', 'evoluciones', 'mis_hospitalizados', 'epicrisis', 'egresos_recientes'], true) && $rol === 'recepcionista') {
+        if (in_array($accion, ['controles', 'evoluciones', 'mis_hospitalizados', 'epicrisis', 'egresos_recientes', 'medicamentos', 'notas_enfermeria'], true) && $rol === 'recepcionista') {
             hosp_resp(403, ['success' => false, 'error' => 'Los datos clínicos no están disponibles para este rol']);
+        }
+        if ($accion === 'medicamentos') {
+            hosp_resp(200, ['success' => true] + HospitalizacionMedicacion::hoja($conn, (int)($_GET['hospitalizacion_id'] ?? 0)) + ['puede_indicar' => $puedeIndicar, 'puede_administrar' => in_array($rol, ['administrador', 'enfermero'], true)]);
+        }
+        if ($accion === 'notas_enfermeria') {
+            hosp_resp(200, ['success' => true] + HospitalizacionNotas::lista($conn, (int)($_GET['hospitalizacion_id'] ?? 0)) + ['puede_escribir' => in_array($rol, ['administrador', 'enfermero'], true)]);
         }
         if ($accion === 'epicrisis') {
             $hid = (int)($_GET['hospitalizacion_id'] ?? 0);
@@ -173,6 +181,31 @@ try {
         }
         Hospitalizacion::indicarAlta($conn, (int)($p['hospitalizacion_id'] ?? 0), $medicoSesionId ?: null, (string)($p['diagnostico_egreso'] ?? ''), (string)($p['indicaciones'] ?? ''), (string)($p['tipo_egreso'] ?? 'alta'), (string)($p['condicion_egreso'] ?? ''), (string)($p['destino'] ?? ''));
         hosp_resp(200, ['success' => true]);
+    }
+    if (in_array($accion, ['indicar_medicamento', 'suspender_medicamento'], true)) {
+        if (!$puedeIndicar) {
+            hosp_resp(403, ['success' => false, 'error' => 'Solo el médico indica o suspende medicamentos']);
+        }
+        if ($accion === 'suspender_medicamento') {
+            HospitalizacionMedicacion::suspender($conn, (int)($p['medicamento_id'] ?? 0), (string)($p['motivo'] ?? ''));
+            hosp_resp(200, ['success' => true]);
+        }
+        $actor = HospitalizacionActor::resolver($conn, $usuario, $rol, $medicoSesionId);
+        hosp_resp(200, ['success' => true, 'id' => HospitalizacionMedicacion::indicar($conn, (int)($p['hospitalizacion_id'] ?? 0), (array)($p['medicamento'] ?? []), $actor)]);
+    }
+    if (in_array($accion, ['registrar_administracion', 'registrar_nota', 'anular_nota'], true)) {
+        if (!in_array($rol, ['administrador', 'enfermero'], true)) {
+            hosp_resp(403, ['success' => false, 'error' => 'Solo enfermería registra las dosis y las notas de enfermería']);
+        }
+        $actor = HospitalizacionActor::resolver($conn, $usuario, $rol, $medicoSesionId);
+        if ($accion === 'registrar_administracion') {
+            hosp_resp(200, ['success' => true, 'id' => HospitalizacionMedicacion::registrarAdministracion($conn, (int)($p['medicamento_id'] ?? 0), (string)($p['programada_en'] ?? ''), (string)($p['estado'] ?? ''), (string)($p['observacion'] ?? ''), $actor)]);
+        }
+        if ($accion === 'anular_nota') {
+            HospitalizacionNotas::anular($conn, (int)($p['nota_id'] ?? 0), (string)($p['motivo'] ?? ''));
+            hosp_resp(200, ['success' => true]);
+        }
+        hosp_resp(200, ['success' => true, 'id' => HospitalizacionNotas::registrar($conn, (int)($p['hospitalizacion_id'] ?? 0), (string)($p['tipo'] ?? 'evolucion'), (string)($p['texto'] ?? ''), (string)($p['forma_ingreso'] ?? ''), $actor, isset($p['registrado_en']) ? (string)$p['registrado_en'] : null)]);
     }
     if ($accion === 'guardar_epicrisis') {
         if (!$puedeIndicar) {
