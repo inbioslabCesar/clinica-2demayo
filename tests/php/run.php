@@ -39,6 +39,8 @@ require_once $root . '/modules/HospitalizacionEgreso.php';
 require_once $root . '/modules/HospitalizacionDocumentos.php';
 require_once $root . '/modules/HospitalizacionMedicacion.php';
 require_once $root . '/modules/HospitalizacionNotas.php';
+require_once $root . '/modules/HospitalizacionConsentimientos.php';
+require_once $root . '/modules/HospitalizacionAccesos.php';
 require_once $root . '/modules/PortalPaciente.php';
 require_once $root . '/modules/RecetaProtocolos.php';
 require_once $root . '/modules/SeguimientoClinico.php';
@@ -686,6 +688,93 @@ prueba('hospitalizacion (BD): hoja de medicamentos (dosis pendientes, atrasadas,
         $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
         $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
         $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTM%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    }
+}, true);
+
+prueba('hospitalizacion: consentimiento informado - validar y documento para firma manual', function () {
+    $falla = function (array $d, string $trozo) {
+        try { HospitalizacionConsentimientos::validar($d); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    $ok = ['procedimiento' => 'Apendicectomía', 'descripcion' => 'Se extirpa el apéndice inflamado', 'riesgos' => 'Sangrado, infección, reacción a la anestesia'];
+    $falla(array_merge($ok, ['procedimiento' => ' ']), 'intervención');
+    $falla(array_merge($ok, ['descripcion' => '']), 'descripción');
+    $falla(array_merge($ok, ['riesgos' => '']), 'riesgos');
+    $falla(array_merge($ok, ['representante_dni' => '12']), 'documento');
+    $falla(array_merge($ok, ['representante_dni' => '12345678']), 'nombre del representante');
+    iguales('', HospitalizacionConsentimientos::validar($ok)['efectos_adversos'], 'los efectos adversos son opcionales');
+    $datos = ['clinica' => ['nombre_clinica' => 'Clínica <X>', 'ruc' => '2000', 'direccion' => 'Calle'], 'hospitalizacion' => ['id' => 9, 'nombre' => 'ANA', 'apellido' => 'PRUEBA', 'dni' => '111', 'historia_clinica' => 'HC1', 'cama_codigo' => 'H-2', 'med_nombre' => 'Luis', 'med_apellido' => 'M', 'med_esp' => 'Cirugía', 'med_cmp' => '9', 'tipo_egreso' => 'alta', 'alta_en' => null, 'alta_medica_en' => null, 'ingreso_en' => '2027-01-01 08:00:00'], 'dias' => 1, 'epicrisis' => null];
+    $c = array_merge($ok, ['emitido_en' => '2027-01-02 10:15:00', 'emitido_por_nombre' => 'Dr. Prueba', 'emitido_por_colegiatura' => 'CMP 5', 'emitido_por_especialidad' => 'Cirugía', 'representante_nombre' => 'Madre Prueba', 'representante_dni' => '87654321', 'representante_parentesco' => 'Madre', 'efectos_adversos' => '', 'pronostico' => '', 'recomendaciones' => '']);
+    $html = HospitalizacionDocumentos::consentimiento($datos, $c);
+    verdadero(strpos($html, 'CONSENTIMIENTO INFORMADO') !== false && strpos($html, 'Apendicectomía') !== false && strpos($html, 'cama H-2 · episodio N° 9') !== false, 'lleva procedimiento, cama y episodio');
+    verdadero(strpos($html, 'Representante legal') !== false && strpos($html, 'Madre Prueba') !== false, 'incluye al representante');
+    verdadero(strpos($html, 'Huella digital') !== false && strpos($html, 'Revocatoria') !== false && strpos($html, 'NO otorgo') !== false, 'deja espacios para firma, huella, negativa y revocatoria');
+    verdadero(strpos($html, 'CMP 5') !== false && strpos($html, 'Clínica &lt;X&gt;') !== false, 'firma del médico y HTML escapado');
+    verdadero(stripos($html, 'firma electrónica simple') !== false, 'advierte que la firma electrónica simple no vale');
+});
+
+prueba('hospitalizacion (BD): consentimiento (estados, firma, negativa, revocatoria), registro de accesos y PDF', function () {
+    global $mysqli;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli));
+    $dni = 'T9999960';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('CONSENT', 'PHPTEST', 'HCHOSPPHPA', '$dni', 'F')");
+    $pid = (int)$mysqli->insert_id;
+    $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTC9%'");
+    $falla = function (callable $f, string $trozo) {
+        try { $f(); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    try {
+        $cama = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTC91']);
+        $hid = Hospitalizacion::ingresar($mysqli, $pid, $cama, null, '', 1);
+        $medico = ['id' => 7, 'nombre' => 'Dr. Prueba', 'rol' => 'medico', 'colegiatura' => 'CMP 1', 'especialidad' => 'Cirugía'];
+        $d = ['procedimiento' => 'Apendicectomía', 'descripcion' => 'Se extirpa el apéndice', 'riesgos' => 'Sangrado e infección'];
+        $c1 = HospitalizacionConsentimientos::emitir($mysqli, $hid, $d, $medico);
+        $c2 = HospitalizacionConsentimientos::emitir($mysqli, $hid, array_merge($d, ['procedimiento' => 'Colecistectomía']), $medico);
+        iguales(2, HospitalizacionConsentimientos::lista($mysqli, $hid)['pendientes'], 'dos consentimientos pendientes de firma');
+        $tab = null;
+        foreach (Hospitalizacion::tablero($mysqli) as $x) { if ($x['id'] === $cama) { $tab = $x; } }
+        iguales(2, $tab['hospitalizacion']['consentimientos_pendientes'], 'el tablero avisa de los pendientes');
+        $falla(fn () => HospitalizacionConsentimientos::registrarDecision($mysqli, $c1, 'firmado', '', '', 'Enf.'), 'cómo se firmó');
+        $falla(fn () => HospitalizacionConsentimientos::registrarDecision($mysqli, $c1, 'negado', '', '', 'Enf.'), 'negativa');
+        $falla(fn () => HospitalizacionConsentimientos::registrarDecision($mysqli, $c1, 'revocado', '', 'x', 'Enf.'), 'solo se revoca');
+        HospitalizacionConsentimientos::registrarDecision($mysqli, $c1, 'firmado', 'huella', '', 'Enf. Prueba (enfermero)');
+        $f = HospitalizacionConsentimientos::obtener($mysqli, $c1);
+        iguales(['firmado', 'huella', 'Enf. Prueba (enfermero)'], [$f['estado'], $f['firma_tipo'], $f['decision_registrada_por']]);
+        $falla(fn () => HospitalizacionConsentimientos::registrarDecision($mysqli, $c1, 'firmado', 'manuscrita', '', 'Enf.'), 'ya tiene una decisión');
+        HospitalizacionConsentimientos::registrarDecision($mysqli, $c1, 'revocado', '', 'El paciente cambió de opinión', 'Dr. Prueba (medico)');
+        iguales('revocado', HospitalizacionConsentimientos::obtener($mysqli, $c1)['estado']);
+        HospitalizacionConsentimientos::registrarDecision($mysqli, $c2, 'negado', '', 'No acepta la cirugía', 'Dr. Prueba (medico)');
+        iguales(0, HospitalizacionConsentimientos::lista($mysqli, $hid)['pendientes'], 'ya no hay pendientes');
+        $c3 = HospitalizacionConsentimientos::emitir($mysqli, $hid, $d, $medico);
+        HospitalizacionConsentimientos::anular($mysqli, $c3, 'Emitido por error', 'Dr. Prueba (medico)');
+        $falla(fn () => HospitalizacionConsentimientos::anular($mysqli, $c1, 'x', 'Dr.'), 'solo se anula');
+        // PDF real del consentimiento.
+        $dd = HospitalizacionEgreso::datosDocumento($mysqli, $hid);
+        require_once $GLOBALS['root'] . '/vendor/autoload.php';
+        $mpdf = new \Mpdf\Mpdf(['mode' => 'utf-8', 'format' => 'A4']);
+        $mpdf->WriteHTML('<style>' . HospitalizacionDocumentos::css() . '</style>' . HospitalizacionDocumentos::consentimiento($dd, HospitalizacionConsentimientos::obtener($mysqli, $c1)));
+        verdadero(strpos($mpdf->Output('', \Mpdf\Output\Destination::STRING_RETURN), '%PDF') === 0, 'genera un PDF válido');
+        // Registro de accesos: una vez cada 10 minutos por usuario, paciente y tipo de dato.
+        $u = ['id' => 7, 'nombre' => 'Dr. Prueba', 'rol' => 'medico'];
+        HospitalizacionAccesos::registrar($mysqli, $hid, 'evoluciones', $u, '127.0.0.1');
+        HospitalizacionAccesos::registrar($mysqli, $hid, 'evoluciones', $u, '127.0.0.1');
+        HospitalizacionAccesos::registrar($mysqli, $hid, 'medicamentos', $u, '127.0.0.1');
+        HospitalizacionAccesos::registrar($mysqli, $hid, 'evoluciones', ['id' => 8, 'nombre' => 'Enf.', 'rol' => 'enfermero']);
+        $acc = HospitalizacionAccesos::lista($mysqli, $hid);
+        iguales(3, count($acc), 'se repite el mismo acceso solo tras 10 minutos; otro usuario o dato sí se registra');
+        iguales(['medico', 'Dr. Prueba'], [$acc[count($acc) - 1]['rol'], $acc[count($acc) - 1]['nombre']]);
+        $mysqli->query("UPDATE hospitalizacion_accesos SET fecha_hora = DATE_SUB(fecha_hora, INTERVAL 20 MINUTE) WHERE hospitalizacion_id = $hid AND usuario_id = 7 AND accion = 'evoluciones'");
+        HospitalizacionAccesos::registrar($mysqli, $hid, 'evoluciones', $u, '127.0.0.1');
+        iguales(4, count(HospitalizacionAccesos::lista($mysqli, $hid)), 'pasados 10 minutos vuelve a registrarse');
+    } finally {
+        $mysqli->query("DELETE FROM hospitalizacion_accesos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizacion_consentimientos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTC9%'");
         $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
     }
 }, true);

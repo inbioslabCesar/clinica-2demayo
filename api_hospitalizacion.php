@@ -22,6 +22,9 @@
  *   POST accion=guardar_epicrisis (médico/administrador; cada cambio crea una versión) | registrar_fuga (enfermería, administración)
  *   GET  ?accion=medicamentos&hospitalizacion_id=N | notas_enfermeria&hospitalizacion_id=N (médico, enfermería, administrador)
  *   POST accion=indicar_medicamento | suspender_medicamento (médico/administrador); registrar_administracion | registrar_nota | anular_nota (enfermería/administrador)
+ *   GET  ?accion=consentimientos&hospitalizacion_id=N (médico, enfermería, administrador) | accesos&hospitalizacion_id=N (solo administrador)
+ *   POST accion=emitir_consentimiento | anular_consentimiento (médico/administrador); registrar_decision_consentimiento (médico, enfermería, administrador)
+ * Los accesos a datos clínicos quedan registrados (quién, qué, cuándo). Recepción no ve diagnósticos.
  * Protegido en el servidor por el módulo (ModulosInstalacion::exigir).
  */
 require_once __DIR__ . '/init_api.php';
@@ -76,6 +79,9 @@ $puedeOperar = in_array($rol, ['administrador', 'recepcionista', 'enfermero'], t
 $puedeCobrar = in_array($rol, ['administrador', 'recepcionista'], true);
 $puedeIndicar = in_array($rol, ['administrador', 'medico'], true);
 // Id del médico que firma la orden (igual que api_medico_procedimientos.php).
+$hospRegistrarAcceso = function (string $accion, int $hid) use ($conn, $usuario, $rol, &$medicoSesionId) {
+    HospitalizacionAccesos::registrar($conn, $hid, $accion, ['id' => $rol === 'medico' ? (int)$medicoSesionId : (int)($usuario['id'] ?? 0), 'nombre' => (string)($usuario['nombre'] ?? ''), 'rol' => $rol], $_SERVER['REMOTE_ADDR'] ?? null);
+};
 $medicoSesionId = $rol === 'medico' ? (int)($_SESSION['medico_id'] ?? ($usuario['medico_id'] ?? ($usuario['id'] ?? 0))) : 0;
 
 try {
@@ -95,8 +101,20 @@ try {
             $st->execute();
             hosp_resp(200, ['success' => true, 'pacientes' => $st->get_result()->fetch_all(MYSQLI_ASSOC)]);
         }
-        if (in_array($accion, ['controles', 'evoluciones', 'mis_hospitalizados', 'epicrisis', 'egresos_recientes', 'medicamentos', 'notas_enfermeria'], true) && $rol === 'recepcionista') {
+        if (in_array($accion, ['controles', 'evoluciones', 'mis_hospitalizados', 'epicrisis', 'egresos_recientes', 'medicamentos', 'notas_enfermeria', 'consentimientos', 'accesos'], true) && $rol === 'recepcionista') {
             hosp_resp(403, ['success' => false, 'error' => 'Los datos clínicos no están disponibles para este rol']);
+        }
+        if (in_array($accion, ['controles', 'evoluciones', 'medicamentos', 'notas_enfermeria', 'epicrisis', 'consentimientos'], true)) {
+            $hospRegistrarAcceso($accion, (int)($_GET['hospitalizacion_id'] ?? 0));
+        }
+        if ($accion === 'accesos') {
+            if ($rol !== 'administrador') {
+                hosp_resp(403, ['success' => false, 'error' => 'Solo el administrador consulta el registro de accesos']);
+            }
+            hosp_resp(200, ['success' => true, 'accesos' => HospitalizacionAccesos::lista($conn, (int)($_GET['hospitalizacion_id'] ?? 0))]);
+        }
+        if ($accion === 'consentimientos') {
+            hosp_resp(200, ['success' => true] + HospitalizacionConsentimientos::lista($conn, (int)($_GET['hospitalizacion_id'] ?? 0)) + ['puede_indicar' => $puedeIndicar]);
         }
         if ($accion === 'medicamentos') {
             hosp_resp(200, ['success' => true] + HospitalizacionMedicacion::hoja($conn, (int)($_GET['hospitalizacion_id'] ?? 0)) + ['puede_indicar' => $puedeIndicar, 'puede_administrar' => in_array($rol, ['administrador', 'enfermero'], true)]);
@@ -146,7 +164,23 @@ try {
         while ($rm && ($m = $rm->fetch_assoc())) {
             $medicos[] = ['id' => (int)$m['id'], 'nombre' => trim($m['nombre'] . ' ' . $m['apellido']), 'especialidad' => (string)($m['especialidad'] ?? '')];
         }
-        hosp_resp(200, ['success' => true, 'camas' => Hospitalizacion::tablero($conn), 'medicos' => $medicos, 'puede_operar' => $puedeOperar, 'puede_cobrar' => $puedeCobrar, 'puede_fuga' => in_array($rol, ['administrador', 'enfermero'], true), 'es_admin' => $rol === 'administrador', 'puede_indicar' => $puedeIndicar, 'por_ingresar' => Hospitalizacion::colaPorIngresar($conn), 'altas_por_ejecutar' => Hospitalizacion::altasPorEjecutar($conn), 'altas_pendientes' => $puedeCobrar ? Hospitalizacion::altasConCuentaPendiente($conn) : []]);
+        $camasTablero = Hospitalizacion::tablero($conn);
+        $colaTablero = Hospitalizacion::colaPorIngresar($conn);
+        $altasTablero = Hospitalizacion::altasPorEjecutar($conn);
+        if ($rol === 'recepcionista') {
+            // Confidencialidad: recepción ve quién ocupa cada cama y el estado administrativo, no diagnósticos ni datos clínicos.
+            foreach ($camasTablero as &$cm) {
+                if ($cm['hospitalizacion']) {
+                    foreach (['diagnostico', 'motivo', 'dieta', 'control', 'sin_evolucion_hoy', 'meds_atrasadas', 'consentimientos_pendientes'] as $k) { unset($cm['hospitalizacion'][$k]); }
+                }
+            }
+            unset($cm);
+            foreach ($colaTablero as &$q) { $q['diagnostico'] = ''; $q['motivo'] = ''; }
+            unset($q);
+            foreach ($altasTablero as &$al) { $al['diagnostico'] = ''; $al['indicaciones'] = ''; }
+            unset($al);
+        }
+        hosp_resp(200, ['success' => true, 'camas' => $camasTablero, 'medicos' => $medicos, 'puede_operar' => $puedeOperar, 'puede_cobrar' => $puedeCobrar, 've_clinico' => $rol !== 'recepcionista', 'puede_fuga' => in_array($rol, ['administrador', 'enfermero'], true), 'es_admin' => $rol === 'administrador', 'puede_indicar' => $puedeIndicar, 'por_ingresar' => $colaTablero, 'altas_por_ejecutar' => $altasTablero, 'altas_pendientes' => $puedeCobrar ? Hospitalizacion::altasConCuentaPendiente($conn) : []]);
     }
 
     if ($metodo !== 'POST') {
@@ -181,6 +215,25 @@ try {
         }
         Hospitalizacion::indicarAlta($conn, (int)($p['hospitalizacion_id'] ?? 0), $medicoSesionId ?: null, (string)($p['diagnostico_egreso'] ?? ''), (string)($p['indicaciones'] ?? ''), (string)($p['tipo_egreso'] ?? 'alta'), (string)($p['condicion_egreso'] ?? ''), (string)($p['destino'] ?? ''));
         hosp_resp(200, ['success' => true]);
+    }
+    if (in_array($accion, ['emitir_consentimiento', 'anular_consentimiento', 'registrar_decision_consentimiento'], true)) {
+        $actor = HospitalizacionActor::resolver($conn, $usuario, $rol, $medicoSesionId);
+        $quien = trim($actor['nombre'] . ($actor['colegiatura'] !== '' ? ' · ' . $actor['colegiatura'] : '') . ' (' . $rol . ')');
+        if ($accion === 'registrar_decision_consentimiento') {
+            if (!in_array($rol, ['administrador', 'medico', 'enfermero'], true)) {
+                hosp_resp(403, ['success' => false, 'error' => 'No autorizado']);
+            }
+            HospitalizacionConsentimientos::registrarDecision($conn, (int)($p['consentimiento_id'] ?? 0), (string)($p['decision'] ?? ''), (string)($p['firma_tipo'] ?? ''), (string)($p['motivo'] ?? ''), $quien);
+            hosp_resp(200, ['success' => true]);
+        }
+        if (!$puedeIndicar) {
+            hosp_resp(403, ['success' => false, 'error' => 'Solo el médico responsable emite o anula el consentimiento']);
+        }
+        if ($accion === 'anular_consentimiento') {
+            HospitalizacionConsentimientos::anular($conn, (int)($p['consentimiento_id'] ?? 0), (string)($p['motivo'] ?? ''), $quien);
+            hosp_resp(200, ['success' => true]);
+        }
+        hosp_resp(200, ['success' => true, 'id' => HospitalizacionConsentimientos::emitir($conn, (int)($p['hospitalizacion_id'] ?? 0), (array)($p['consentimiento'] ?? []), $actor)]);
     }
     if (in_array($accion, ['indicar_medicamento', 'suspender_medicamento'], true)) {
         if (!$puedeIndicar) {

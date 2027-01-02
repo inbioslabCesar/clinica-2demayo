@@ -113,5 +113,37 @@ final class HospitalizacionDocumentos {
         return $html;
     }
 
+    /** Consentimiento informado para imprimir y firmar a mano (paciente o representante legal, con huella) y con el médico responsable. */
+    public static function consentimiento(array $d, array $c): string {
+        $h = $d['hospitalizacion'];
+        $cl = $d['clinica'];
+        $linea = '<div style="border-bottom:1px solid #000;height:20px"></div>';
+        $rep = trim((string)($c['representante_nombre'] ?? ''));
+        $html = '<h1>CONSENTIMIENTO INFORMADO</h1><div class="sub">' . self::h($cl['nombre_clinica'] ?? '') . (!empty($cl['ruc']) ? ' · RUC ' . self::h($cl['ruc']) : '') . (!empty($cl['direccion']) ? ' · ' . self::h($cl['direccion']) : '') . '</div>'
+            . '<table>'
+            . self::fila('Paciente', trim($h['nombre'] . ' ' . $h['apellido']))
+            . self::fila('N° de historia clínica / DNI', trim(($h['historia_clinica'] ?? '') . ' / ' . ($h['dni'] ?? ''), ' /'))
+            . self::fila('Servicio · cama · episodio', 'Hospitalización · cama ' . $h['cama_codigo'] . ' · episodio N° ' . $h['id'])
+            . self::fila('Fecha y hora', self::fecha($c['emitido_en']))
+            . self::fila('Intervención, procedimiento o modalidad de atención', $c['procedimiento'])
+            . ($rep !== '' ? self::fila('Representante legal', trim($rep . (($c['representante_dni'] ?? '') !== '' ? ' · DNI ' . $c['representante_dni'] : '') . (($c['representante_parentesco'] ?? '') !== '' ? ' · ' . $c['representante_parentesco'] : ''))) : '')
+            . '</table><h2>Información brindada al paciente</h2><table>'
+            . self::fila('Descripción en términos sencillos', $c['descripcion'])
+            . self::fila('Riesgos reales y potenciales', $c['riesgos'])
+            . self::fila('Efectos adversos (antibióticos, analgesia y AINES, anestesia, corticoides y todo fármaco que se prevea usar)', $c['efectos_adversos'])
+            . self::fila('Pronóstico', $c['pronostico'])
+            . self::fila('Recomendaciones posteriores', $c['recomendaciones'])
+            . '</table>'
+            . '<h2>Conformidad del paciente o representante legal</h2>'
+            . '<p style="text-align:justify">Declaro que el médico me informó en forma clara sobre lo anterior, que pude hacer preguntas y que otorgo mi consentimiento de manera libre, voluntaria y consciente. '
+            . 'Sé que puedo negarme a recibir o continuar el tratamiento y revocar este consentimiento en cualquier momento.</p>'
+            . '<table style="margin-top:6px"><tr><td style="width:34%;height:80px;text-align:center;vertical-align:bottom">Firma<br>Nombres y apellidos: ________________<br>DNI: ______________</td>'
+            . '<td style="width:22%;text-align:center;vertical-align:bottom">Huella digital</td>'
+            . '<td style="text-align:center;vertical-align:bottom">☐ Otorgo mi consentimiento<br>☐ NO otorgo mi consentimiento<br>(negativa al procedimiento)</td></tr></table>'
+            . '<h2>Revocatoria (si corresponde)</h2><table><tr><td style="height:46px;vertical-align:bottom">Fecha: ______________ &nbsp; Firma o huella del paciente o representante y DNI: ______________________</td></tr></table>'
+            . self::firma(['hospitalizacion' => $h, 'epicrisis' => ['autor_nombre' => $c['emitido_por_nombre'], 'autor_colegiatura' => $c['emitido_por_colegiatura'], 'autor_especialidad' => $c['emitido_por_especialidad']]], 'Firma y sello del médico responsable');
+        return $html . '<div class="pie">Este consentimiento debe firmarse a mano (o con firma digital); la firma electrónica simple del paciente no es válida para el consentimiento informado. Se exceptúan las intervenciones de emergencia que ponen en peligro inminente la vida o la salud.</div>';
+    }
+
     public static function css(): string { return self::CSS; }
 }

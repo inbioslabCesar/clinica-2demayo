@@ -23,3 +23,6 @@ export const egresosRecientes = () => authFetch(`${API}?accion=egresos_recientes
 export const urlDocumento = (tipo, id) => `api_hospitalizacion_pdf.php?tipo=${tipo}&hospitalizacion_id=${id}`;
 export const cargarMedicamentos = (id) => authFetch(`${API}?accion=medicamentos&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
 export const cargarNotas = (id) => authFetch(`${API}?accion=notas_enfermeria&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
+export const cargarConsentimientos = (id) => authFetch(`${API}?accion=consentimientos&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
+export const cargarAccesos = (id) => authFetch(`${API}?accion=accesos&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
+export const urlConsentimiento = (id) => `api_hospitalizacion_pdf.php?tipo=consentimiento&consentimiento_id=${id}`;

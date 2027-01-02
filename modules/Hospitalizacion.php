@@ -4,6 +4,8 @@ require_once __DIR__ . '/HospitalizacionEvoluciones.php';
 require_once __DIR__ . '/HospitalizacionEgreso.php';
 require_once __DIR__ . '/HospitalizacionMedicacion.php';
 require_once __DIR__ . '/HospitalizacionNotas.php';
+require_once __DIR__ . '/HospitalizacionConsentimientos.php';
+require_once __DIR__ . '/HospitalizacionAccesos.php';
 // Hospitalización (módulo opcional 'hospitalizacion'): camas configurables, ingreso, traslado y alta del paciente.
 // Fase 2: solo ocupación de camas. La cuenta diaria, los consumos y la visita médica vienen en fases siguientes.
 // Tablas autocreadas y aditivas; sin el módulo activo nada de esto se usa.
@@ -64,7 +66,7 @@ final class Hospitalizacion {
             UNIQUE KEY uq_hosp_cargo_clave (hospitalizacion_id, clave),
             KEY idx_hosp_cargo_cot (hospitalizacion_id, cotizacion_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-        return $ok = ($a && $b && $c && self::migrarOrdenMedica($conn) && HospitalizacionControles::asegurarEsquema($conn) && HospitalizacionEvoluciones::asegurarEsquema($conn) && HospitalizacionEgreso::asegurarEsquema($conn) && HospitalizacionMedicacion::asegurarEsquema($conn) && HospitalizacionNotas::asegurarEsquema($conn));
+        return $ok = ($a && $b && $c && self::migrarOrdenMedica($conn) && HospitalizacionControles::asegurarEsquema($conn) && HospitalizacionEvoluciones::asegurarEsquema($conn) && HospitalizacionEgreso::asegurarEsquema($conn) && HospitalizacionMedicacion::asegurarEsquema($conn) && HospitalizacionNotas::asegurarEsquema($conn) && HospitalizacionConsentimientos::asegurarEsquema($conn) && HospitalizacionAccesos::asegurarEsquema($conn));
     }
 
 
@@ -193,7 +195,7 @@ final class Hospitalizacion {
                     'id' => (int)$r['hosp_id'], 'paciente_id' => (int)$r['paciente_id'],
                     'paciente' => trim($r['pac_nombre'] . ' ' . $r['pac_apellido']), 'dni' => (string)$r['pac_dni'],
                     'medico_id' => (int)$r['medico_id'], 'medico' => trim((string)$r['med_nombre'] . ' ' . (string)$r['med_apellido']),
-                    'motivo' => $r['motivo'], 'ingreso_en' => $r['ingreso_en'], 'estado' => $r['hosp_estado'], 'meds_atrasadas' => $r['hosp_estado'] === 'ingresado' ? HospitalizacionMedicacion::contarAtrasadas($conn, (int)$r['hosp_id']) : 0, 'tipo_egreso' => (string)$r['tipo_egreso'], 'sin_evolucion_hoy' => (int)$r['evo_hoy'] === 0, 'dieta' => (string)$r['dieta_indicada'], 'control' => ['frecuencia_h' => (int)$r['frecuencia_controles_h'] ?: 6, 'ultimo' => $r['ult_control']] + HospitalizacionControles::estadoProximo($r['ult_control'] ?: $r['ingreso_en'], (int)$r['frecuencia_controles_h'] ?: 6), 'diagnostico' => (string)$r['hosp_diagnostico'], 'alta_medica_en' => $r['alta_medica_en'],
+                    'motivo' => $r['motivo'], 'ingreso_en' => $r['ingreso_en'], 'estado' => $r['hosp_estado'], 'consentimientos_pendientes' => HospitalizacionConsentimientos::contarPendientes($conn, (int)$r['hosp_id']), 'meds_atrasadas' => $r['hosp_estado'] === 'ingresado' ? HospitalizacionMedicacion::contarAtrasadas($conn, (int)$r['hosp_id']) : 0, 'tipo_egreso' => (string)$r['tipo_egreso'], 'sin_evolucion_hoy' => (int)$r['evo_hoy'] === 0, 'dieta' => (string)$r['dieta_indicada'], 'control' => ['frecuencia_h' => (int)$r['frecuencia_controles_h'] ?: 6, 'ultimo' => $r['ult_control']] + HospitalizacionControles::estadoProximo($r['ult_control'] ?: $r['ingreso_en'], (int)$r['frecuencia_controles_h'] ?: 6), 'diagnostico' => (string)$r['hosp_diagnostico'], 'alta_medica_en' => $r['alta_medica_en'],
                     'dias' => self::diasEstancia((string)$r['ingreso_en']),
                 ] : null,
             ];
