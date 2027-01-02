@@ -13,7 +13,7 @@ function fechaHora(it) {
 }
 
 /** Operaciones cotizadas del paciente (solo lectura) para el médico que las tiene asignadas. */
-export default function OperacionesPacienteHC({ pacienteId }) {
+export default function OperacionesPacienteHC({ pacienteId, medicoId = 0 }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState("");
 
@@ -21,16 +21,17 @@ export default function OperacionesPacienteHC({ pacienteId }) {
     if (!(Number(pacienteId) > 0)) { setItems([]); return undefined; }
     let cancelado = false;
     const params = new URLSearchParams({ tipo_servicio: "operacion", paciente_id: String(pacienteId), estado_panel: "todas", vista: "todos", filtro_pago_panel: "todas", limit: "50" });
+    if (Number(medicoId) > 0) params.set("medico_id", String(medicoId));
     authFetch(`api_medico_procedimientos.php?${params}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => { if (cancelado) return; if (!j?.success && /autorizado/i.test(String(j?.error || ""))) { setItems([]); return; } if (!j?.success) throw new Error(j?.error || "No se pudo cargar"); setItems(Array.isArray(j.items) ? j.items : []); })
       .catch((e) => { if (!cancelado) { setError(e?.message || "No se pudo cargar"); setItems([]); } });
     return () => { cancelado = true; };
-  }, [pacienteId]);
+  }, [pacienteId, medicoId]);
 
   if (items === null) return <div className="py-4 text-sm text-slate-500">Cargando operaciones…</div>;
   if (error) return <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{error}</div>;
-  if (items.length === 0) return <div className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">Este paciente no tiene operaciones cotizadas con usted.</div>;
+  if (items.length === 0) return <div className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">Este paciente no tiene operaciones cotizadas con este médico.</div>;
 
   return (
     <div className="space-y-2">

@@ -3545,6 +3545,7 @@ function HistoriaClinicaPage() {
             <TabsApoyoDiagnostico
               consultaId={consultaId}
               pacienteId={pacienteId}
+              medicoId={Number(consultaActual?.medico_id || medicoInfo?.id || 0)}
               resultadosLab={resultadosLab}
               documentosExternosLabCount={documentosExternosLabCount}
               ordenesLab={ordenesLab}
