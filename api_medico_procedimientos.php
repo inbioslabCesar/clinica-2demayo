@@ -622,9 +622,11 @@ if ($hasCdEstadoItem) {
 }
 $where[] = "LOWER(TRIM(COALESCE(pa.estado, 'pendiente'))) <> 'cancelado'";
 
-if (!$verTodasOperaciones) {
+// Un médico siempre ve solo lo suyo. Administrador/recepción ven todas, o las de un médico si piden medico_id (p. ej. la HC de su consulta).
+$medicoFiltroId = $verTodasOperaciones ? (int)($_GET['medico_id'] ?? 0) : $medicoSesionId;
+if ($medicoFiltroId > 0) {
     $whereMedicoResponsable = $medicoResponsableExpr . ' = ?';
-    $params[] = $medicoSesionId;
+    $params[] = $medicoFiltroId;
     $types .= 'i';
     if ($canFilterByAgendaMedico) {
         $whereAgendaEstado = $agendaHasEstadoEvento
@@ -636,7 +638,7 @@ if (!$verTodasOperaciones) {
             WHERE agm.cotizacion_detalle_id = cd.id
               AND agm.medico_id = ?{$whereAgendaEstado}
         )";
-        $params[] = $medicoSesionId;
+        $params[] = $medicoFiltroId;
         $types .= 'i';
     }
     $where[] = '(' . $whereMedicoResponsable . ')';

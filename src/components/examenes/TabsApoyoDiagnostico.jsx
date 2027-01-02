@@ -494,7 +494,7 @@ const STORAGE_KEY = "apoyo_diagnostico_tab";
 const EXAMENES_CACHE_KEY = "hc_lab_examenes_cache_v1";
 const EXAMENES_CACHE_TTL_MS = 10 * 60 * 1000;
 
-export default function TabsApoyoDiagnostico({ consultaId, pacienteId, resultadosLab, documentosExternosLabCount = 0, ordenesLab = [], onBeforeNavigate, readOnly = false, onImprimirProcedimientos = null, onImprimirImagen = null }) {
+export default function TabsApoyoDiagnostico({ consultaId, pacienteId, medicoId = 0, resultadosLab, documentosExternosLabCount = 0, ordenesLab = [], onBeforeNavigate, readOnly = false, onImprimirProcedimientos = null, onImprimirImagen = null }) {
   const [tab, setTab] = useState(() => sessionStorage.getItem(STORAGE_KEY) || "laboratorio");
   const [adjuntosImagenPorTipo, setAdjuntosImagenPorTipo] = useState({ rx: 0, ecografia: 0, tomografia: 0 });
   const navigate = useNavigate();
@@ -947,7 +947,7 @@ export default function TabsApoyoDiagnostico({ consultaId, pacienteId, resultado
         {tab === "procedimientos" && (
           <SolicitudProcedimientos consultaId={consultaId} readOnly={readOnly} onImprimir={onImprimirProcedimientos} />
         )}
-        {tab === "operaciones" && <OperacionesPacienteHC pacienteId={pacienteId} />}
+        {tab === "operaciones" && <OperacionesPacienteHC pacienteId={pacienteId} medicoId={medicoId} />}
       </div>
     </div>
   );
