@@ -24,6 +24,8 @@
  *   POST accion=indicar_medicamento | suspender_medicamento (médico/administrador); registrar_administracion | registrar_nota | anular_nota (enfermería/administrador)
  *   GET  ?accion=consentimientos&hospitalizacion_id=N (médico, enfermería, administrador) | accesos&hospitalizacion_id=N (solo administrador)
  *   POST accion=emitir_consentimiento | anular_consentimiento (médico/administrador); registrar_decision_consentimiento (médico, enfermería, administrador)
+ *   GET  ?accion=laboratorio&hospitalizacion_id=N | laboratorio_resultados&hospitalizacion_id=N&orden_id=M (médico, enfermería, administrador)
+ *   (los pedidos se crean en api_ordenes_laboratorio.php, acción solicitar_hospitalizacion)
  * Los accesos a datos clínicos quedan registrados (quién, qué, cuándo). Recepción no ve diagnósticos.
  * Protegido en el servidor por el módulo (ModulosInstalacion::exigir).
  */
@@ -101,11 +103,19 @@ try {
             $st->execute();
             hosp_resp(200, ['success' => true, 'pacientes' => $st->get_result()->fetch_all(MYSQLI_ASSOC)]);
         }
-        if (in_array($accion, ['controles', 'evoluciones', 'mis_hospitalizados', 'epicrisis', 'egresos_recientes', 'medicamentos', 'notas_enfermeria', 'consentimientos', 'accesos'], true) && $rol === 'recepcionista') {
+        if (in_array($accion, ['controles', 'evoluciones', 'mis_hospitalizados', 'epicrisis', 'egresos_recientes', 'medicamentos', 'notas_enfermeria', 'consentimientos', 'accesos', 'laboratorio', 'laboratorio_resultados'], true) && $rol === 'recepcionista') {
             hosp_resp(403, ['success' => false, 'error' => 'Los datos clínicos no están disponibles para este rol']);
         }
-        if (in_array($accion, ['controles', 'evoluciones', 'medicamentos', 'notas_enfermeria', 'epicrisis', 'consentimientos'], true)) {
+        if (in_array($accion, ['controles', 'evoluciones', 'medicamentos', 'notas_enfermeria', 'epicrisis', 'consentimientos', 'laboratorio', 'laboratorio_resultados'], true)) {
             $hospRegistrarAcceso($accion, (int)($_GET['hospitalizacion_id'] ?? 0));
+        }
+        if ($accion === 'laboratorio') {
+            $hid = (int)($_GET['hospitalizacion_id'] ?? 0);
+            $hh = $conn->query("SELECT h.diagnostico, c.codigo AS cama FROM hospitalizaciones h LEFT JOIN hospitalizacion_camas c ON c.id = h.cama_id WHERE h.id = $hid")->fetch_assoc();
+            hosp_resp(200, ['success' => true, 'ordenes' => HospitalizacionLaboratorio::ordenes($conn, $hid), 'diagnostico' => (string)($hh['diagnostico'] ?? ''), 'cama' => (string)($hh['cama'] ?? ''), 'puede_pedir' => $puedeIndicar, 'puede_tomar_muestra' => in_array($rol, ['administrador', 'enfermero'], true)]);
+        }
+        if ($accion === 'laboratorio_resultados') {
+            hosp_resp(200, ['success' => true, 'resultados' => HospitalizacionLaboratorio::resultados($conn, (int)($_GET['hospitalizacion_id'] ?? 0), (int)($_GET['orden_id'] ?? 0))]);
         }
         if ($accion === 'accesos') {
             if ($rol !== 'administrador') {
@@ -171,7 +181,7 @@ try {
             // Confidencialidad: recepción ve quién ocupa cada cama y el estado administrativo, no diagnósticos ni datos clínicos.
             foreach ($camasTablero as &$cm) {
                 if ($cm['hospitalizacion']) {
-                    foreach (['diagnostico', 'motivo', 'dieta', 'control', 'sin_evolucion_hoy', 'meds_atrasadas', 'consentimientos_pendientes'] as $k) { unset($cm['hospitalizacion'][$k]); }
+                    foreach (['diagnostico', 'motivo', 'dieta', 'control', 'sin_evolucion_hoy', 'meds_atrasadas', 'consentimientos_pendientes', 'lab_muestras_pendientes'] as $k) { unset($cm['hospitalizacion'][$k]); }
                 }
             }
             unset($cm);

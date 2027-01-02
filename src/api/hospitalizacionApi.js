@@ -26,3 +26,8 @@ export const cargarNotas = (id) => authFetch(`${API}?accion=notas_enfermeria&hos
 export const cargarConsentimientos = (id) => authFetch(`${API}?accion=consentimientos&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
 export const cargarAccesos = (id) => authFetch(`${API}?accion=accesos&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
 export const urlConsentimiento = (id) => `api_hospitalizacion_pdf.php?tipo=consentimiento&consentimiento_id=${id}`;
+export const cargarLaboratorio = (id) => authFetch(`${API}?accion=laboratorio&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
+export const cargarResultadosLab = (id, ordenId) => authFetch(`${API}?accion=laboratorio_resultados&hospitalizacion_id=${id}&orden_id=${ordenId}`, { cache: "no-store" }).then(leer);
+export const pedirLaboratorio = (cuerpo) => authFetch("api_ordenes_laboratorio.php", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "solicitar_hospitalizacion", ...cuerpo }) }).then(leer);
+export const marcarMuestra = (ordenId) => authFetch("api_ordenes_laboratorio.php", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "marcar_muestra", orden_id: ordenId }) }).then(leer);
+export const catalogoExamenes = () => authFetch("api_examenes_laboratorio.php?modo=cotizador", { cache: "no-store" }).then(leer);

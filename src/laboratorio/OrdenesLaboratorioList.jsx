@@ -39,6 +39,7 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
   const [busquedaDebounced, setBusquedaDebounced] = useState("");
     const [estadoFiltro, setEstadoFiltro] = useState(() => sessionStorage.getItem(STORAGE_ESTADO_KEY) || "pendiente");
   const [filtroAlertaEstado, setFiltroAlertaEstado] = useState(() => sessionStorage.getItem(STORAGE_ALERTA_KEY) || "");
+  const [soloHospitalizados, setSoloHospitalizados] = useState(false);
     const [filtroProgramacion, setFiltroProgramacion] = useState(() => sessionStorage.getItem(STORAGE_PROGRAMACION_KEY) || "hoy");
     const [filtroEstadoProgramacion, setFiltroEstadoProgramacion] = useState(() => sessionStorage.getItem(STORAGE_ESTADO_PROGRAMACION_KEY) || "todas");
     const [resumenAlertas, setResumenAlertas] = useState({ vencido: 0, por_vencer: 0, en_tiempo: 0 });
@@ -104,6 +105,7 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
     if (busquedaDebounced.trim()) params.set('filtro_busqueda', busquedaDebounced.trim());
     if (estadoFiltro) params.set('estado', estadoFiltro);
     if (filtroAlertaEstado) params.set('filtro_alerta', filtroAlertaEstado);
+    if (soloHospitalizados) params.set('solo_hospitalizados', '1');
 
     authFetch('api_ordenes_laboratorio.php?' + params.toString(), {
       signal: controller.signal,
@@ -146,7 +148,7 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
       clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [fechaInicio, fechaFin, filtroProgramacion, filtroEstadoProgramacion, busquedaDebounced, estadoFiltro, filtroAlertaEstado, page, rowsPerPage]);
+  }, [fechaInicio, fechaFin, filtroProgramacion, filtroEstadoProgramacion, busquedaDebounced, estadoFiltro, filtroAlertaEstado, soloHospitalizados, page, rowsPerPage]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -417,6 +419,7 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
 
   const urgenteSinPago = (orden) => {
     if (Number(orden?.carga_anticipada || 0) !== 1) return false;
+    if (orden?.hospitalizacion_id) return false; // hospitalizado: se cobra en su cuenta, no es una urgencia sin pago
     if (Number(orden?.cotizacion_id || 0) <= 0) return false;
     const saldoPago = Number(
       orden?.cotizacion_saldo_pendiente_pago
@@ -478,6 +481,9 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
   return (
     <div className="p-4">
       {/* Filtros avanzados */}
+      <div className="mb-2 flex justify-end">
+        <button type="button" onClick={() => { setSoloHospitalizados((v) => !v); setPage(0); }} className={`rounded-full border px-3 py-1 text-xs font-semibold ${soloHospitalizados ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-indigo-300 bg-white text-indigo-800 hover:bg-indigo-50'}`} title="Mostrar solo los exámenes de pacientes hospitalizados">🛏 Solo hospitalizados</button>
+      </div>
       <div className={`mb-3 flex flex-wrap items-start justify-center gap-4 rounded-xl border p-2.5 ${resumenAlertas.vencido > 0 ? 'border-red-200 bg-red-50/70' : 'border-white/20 bg-white/70'}`}>
         <div className="text-center">
           <button
@@ -794,7 +800,7 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
                         const consultaIdVisual = Number(orden.consulta_id || orden.consulta_id_ref || 0);
                         const medicoNombre = String(orden.medico_nombre || '').trim();
                         const medicoApellido = String(orden.medico_apellido || '').trim();
-                        const medicoTexto = `${medicoNombre} ${medicoApellido}`.trim() || '-';
+                        const medicoTexto = `${medicoNombre} ${medicoApellido}`.trim() || String(orden.solicitante_nombre || '').trim() || '-';
                         const fechaProgramada = orden.fecha_programada_operativa_hora || orden.fecha_programada_operativa || orden.fecha;
                         const badgeProgramacion = getProgramacionBadge(orden);
                         const badgeReprogramacion = getReprogramacionBadge(orden);
@@ -804,6 +810,13 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
                         <td className="px-4 py-3 text-sm font-medium text-gray-900">#{orden.id}</td>
                         <td className="px-4 py-3 text-sm text-gray-900">
                           <div className="font-medium">{orden.paciente_nombre} {orden.paciente_apellido}</div>
+                          {orden.hospitalizacion_id ? (
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              <span className="rounded-full border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-800" title="Paciente hospitalizado: llevar la muestra o tomarla en su cama">🛏 Cama {orden.hosp_cama || '—'} · Hospitalización</span>
+                              {orden.prioridad === 'urgente' && <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">URGENTE</span>}
+                              {orden.diagnostico_presuntivo && <span className="text-[11px] text-gray-500">Dx presuntivo: {orden.diagnostico_presuntivo}</span>}
+                            </div>
+                          ) : null}
                           <LlegadaBadge llegadaEn={orden.llegada_en} esperaMin={orden.espera_min} className="mt-1" />
                           {!orden.llegada_en && orden.llegada_clave && Number(orden.paciente_id || 0) > 0 && String(orden.fecha_programada_operativa || orden.fecha || '').slice(0, 10) === new Date().toLocaleDateString('en-CA') && (
                             <button
@@ -908,6 +921,11 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
                             {bloqueadaPorPago && (
                               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border bg-rose-50 text-rose-700 border-rose-200">
                                 💳 Pendiente de pago
+                              </span>
+                            )}
+                            {orden.hospitalizacion_id && (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border bg-indigo-50 text-indigo-800 border-indigo-300" title="Los exámenes de un paciente hospitalizado se procesan sin esperar el pago y se cobran con su cuenta">
+                                🏥 Se cobra en su cuenta
                               </span>
                             )}
                             {urgenteSinPago(orden) && (
@@ -1054,6 +1072,7 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
                     <div>
                       <p className="text-xs text-gray-500 uppercase tracking-wide">Paciente</p>
                       <p className="font-semibold text-gray-900">{orden.paciente_nombre} {orden.paciente_apellido}</p>
+                      {orden.hospitalizacion_id ? <p className="mt-1 text-xs font-semibold text-indigo-800">🛏 Cama {orden.hosp_cama || '—'} · Hospitalización{orden.prioridad === 'urgente' ? ' · URGENTE' : ''}{orden.diagnostico_presuntivo ? ` · Dx presuntivo: ${orden.diagnostico_presuntivo}` : ''}</p> : null}
                     </div>
                     
                     <div>
