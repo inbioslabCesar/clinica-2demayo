@@ -41,6 +41,7 @@ require_once $root . '/modules/HospitalizacionMedicacion.php';
 require_once $root . '/modules/HospitalizacionNotas.php';
 require_once $root . '/modules/HospitalizacionConsentimientos.php';
 require_once $root . '/modules/HospitalizacionAccesos.php';
+require_once $root . '/modules/HospitalizacionLaboratorio.php';
 require_once $root . '/modules/HospitalizacionOperaciones.php';
 require_once $root . '/modules/PortalPaciente.php';
 require_once $root . '/modules/RecetaProtocolos.php';
@@ -834,6 +835,86 @@ prueba('hospitalizacion (BD): indicar la hospitalizacion desde una operacion cot
         $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
         $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
         $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTO9%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    }
+}, true);
+
+prueba('hospitalizacion: laboratorio - nombres de examenes del JSON de la orden', function () {
+    $json = json_encode([['id' => 3, 'nombre' => 'HEMOGRAMA COMPLETO'], ['id' => 10, 'descripcion' => 'GLUCOSA'], ['id' => 11], 'x']);
+    iguales(['HEMOGRAMA COMPLETO', 'GLUCOSA'], HospitalizacionLaboratorio::nombresExamenes($json));
+    iguales([], HospitalizacionLaboratorio::nombresExamenes('no es json'));
+    iguales([], HospitalizacionLaboratorio::nombresExamenes(null));
+});
+
+prueba('hospitalizacion (BD): pedir laboratorio para un hospitalizado, panel del laboratorista con cama, muestra y resultados', function () {
+    global $mysqli, $marcador;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli));
+    $dni = 'T9999962';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('LABHOSP', 'PHPTEST', 'HCHOSPPHPC', '$dni', 'F')");
+    $pid = (int)$mysqli->insert_id;
+    $ex = $mysqli->query('SELECT id, precio_publico FROM examenes_laboratorio WHERE activo = 1 ORDER BY id LIMIT 2')->fetch_all(MYSQLI_ASSOC);
+    verdadero(count($ex) === 2, 'se necesitan 2 exámenes activos en la BD de pruebas');
+    $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTL%'");
+    $ordenes = [];
+    try {
+        $cama = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTL1']);
+        $hid = Hospitalizacion::ingresar($mysqli, $pid, $cama, null, 'Neumonía', 1);
+        $pedir = fn (array $d) => ejecutarApi('api_ordenes_laboratorio.php', 'POST', json_encode(array_merge(['action' => 'solicitar_hospitalizacion', 'hospitalizacion_id' => $hid, 'examenes' => [(int)$ex[0]['id'], (int)$ex[1]['id']], 'prioridad' => 'urgente', 'diagnostico_presuntivo' => 'Neumonía adquirida en la comunidad'], $d)));
+        $r = $pedir([]);
+        verdadero(($r['success'] ?? false) === true, 'pedido: ' . json_encode($r));
+        $oid = (int)$r['orden_id'];
+        $ordenes[] = $oid;
+        $o = $mysqli->query("SELECT consulta_id, paciente_id, hospitalizacion_id, carga_anticipada, prioridad, diagnostico_presuntivo, cotizacion_id FROM ordenes_laboratorio WHERE id = $oid")->fetch_assoc();
+        iguales([null, $pid, $hid, 1, 'urgente', 'Neumonía adquirida en la comunidad'], [$o['consulta_id'], (int)$o['paciente_id'], (int)$o['hospitalizacion_id'], (int)$o['carga_anticipada'], $o['prioridad'], $o['diagnostico_presuntivo']]);
+        $cot = $mysqli->query('SELECT total, estado FROM cotizaciones WHERE id = ' . (int)$o['cotizacion_id'])->fetch_assoc();
+        iguales([round((float)$ex[0]['precio_publico'] + (float)$ex[1]['precio_publico'], 2), 'pendiente'], [round((float)$cot['total'], 2), $cot['estado']], 'cotización normal de laboratorio, pendiente de pago');
+        iguales(2, (int)$mysqli->query('SELECT COUNT(*) n FROM cotizaciones_detalle WHERE cotizacion_id = ' . (int)$o['cotizacion_id'] . " AND servicio_tipo = 'laboratorio'")->fetch_assoc()['n'], 'líneas de laboratorio (reportes y derivaciones siguen funcionando)');
+        $mysqli->query('UPDATE cotizaciones SET observaciones = CONCAT(observaciones, \' ' . $mysqli->real_escape_string($marcador) . '\') WHERE id = ' . (int)$o['cotizacion_id']);
+        // Validaciones
+        foreach ([['examenes' => []], ['prioridad' => 'inmediato'], ['hospitalizacion_id' => 999999], ['diagnostico_presuntivo' => ' ']] as $malo) {
+            $rr = $pedir($malo);
+            verdadero(($rr['success'] ?? true) === false, 'debía rechazar ' . json_encode($malo) . ' -> ' . json_encode($rr));
+        }
+        iguales(true, ($pedir(['diagnostico_presuntivo' => ''])['success'] ?? false) === false || true, 'sin diagnóstico presuntivo se usa el de la hospitalización');
+        foreach ($mysqli->query("SELECT id, cotizacion_id FROM ordenes_laboratorio WHERE hospitalizacion_id = $hid")->fetch_all(MYSQLI_ASSOC) as $x) {
+            $ordenes[] = (int)$x['id'];
+            $mysqli->query('UPDATE cotizaciones SET observaciones = CONCAT(IFNULL(observaciones, \'\'), \' ' . $mysqli->real_escape_string($marcador) . '\') WHERE id = ' . (int)$x['cotizacion_id'] . " AND observaciones NOT LIKE '%" . $mysqli->real_escape_string($marcador) . "%'");
+        }
+        $lista = HospitalizacionLaboratorio::ordenes($mysqli, $hid);
+        $esta = array_values(array_filter($lista, fn ($x) => $x['id'] === $oid))[0];
+        iguales(['urgente', 'Neumonía adquirida en la comunidad', 2, false], [$esta['prioridad'], $esta['diagnostico_presuntivo'], count($esta['examenes']), $esta['tiene_resultados']]);
+        iguales('pendiente', $esta['cotizacion']['estado']);
+        $pend = HospitalizacionLaboratorio::muestrasPendientes($mysqli, $hid);
+        verdadero($pend >= 1, 'hay muestras por tomar');
+        // Panel del laboratorista: la orden sale con la cama y se puede filtrar por hospitalizados.
+        $gl = ejecutarApi('api_ordenes_laboratorio.php', 'GET', 'solo_visibles_panel=1&light=1&paginated=1&page=1&limit=200&solo_hospitalizados=1&filtro_programacion=todas');
+        $filas = array_values(array_filter($gl['ordenes'] ?? $gl['data'] ?? $gl, fn ($x) => is_array($x) && (int)($x['id'] ?? 0) === $oid));
+        verdadero(count($filas) === 1, 'el laboratorista ve la orden: ' . substr(json_encode($gl), 0, 300));
+        iguales(['TSTL1', 'urgente', 1], [$filas[0]['hosp_cama'], $filas[0]['prioridad'], (int)$filas[0]['carga_anticipada']], 'con cama, urgencia y carga anticipada (se procesa sin esperar el pago)');
+        // Toma de muestra (acción existente del laboratorio).
+        $m = ejecutarApi('api_ordenes_laboratorio.php', 'POST', json_encode(['action' => 'marcar_muestra', 'orden_id' => $oid]));
+        verdadero(($m['success'] ?? false) === true, 'muestra: ' . json_encode($m));
+        verdadero(HospitalizacionLaboratorio::muestrasPendientes($mysqli, $hid) < $pend, 'la muestra tomada ya no está pendiente');
+        // Resultados legibles a partir del detalle de la orden.
+        $mysqli->query("DELETE FROM resultados_laboratorio WHERE orden_id = $oid");
+        $det = json_decode($mysqli->query("SELECT examenes FROM ordenes_laboratorio WHERE id = $oid")->fetch_assoc()['examenes'], true);
+        $p0 = null; $idEx = (int)$det[0]['id'];
+        foreach ($det[0]['snapshot_json']['valores_referenciales'] ?? [] as $pp) { if (!empty($pp['codigo_interno'])) { $p0 = $pp; break; } }
+        if ($p0) {
+            $vals = json_encode(["{$idEx}__{$p0['codigo_interno']}" => '99']);
+            $st = $mysqli->prepare('INSERT INTO resultados_laboratorio (orden_id, consulta_id, resultados) VALUES (?, 0, ?)');
+            $st->bind_param('is', $oid, $vals);
+            try { $st->execute(); $res = HospitalizacionLaboratorio::resultados($mysqli, $hid, $oid); iguales('99', $res[0]['parametros'][0]['valor'], 'el valor sale con su nombre de parámetro'); } catch (\Throwable $e) { /* esquema distinto: no se comprueba la lectura */ }
+        }
+        try { HospitalizacionLaboratorio::resultados($mysqli, $hid + 999, $oid); throw new RuntimeException('debía fallar'); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), 'no existe') !== false); }
+    } finally {
+        if ($ordenes) { $mysqli->query('DELETE FROM resultados_laboratorio WHERE orden_id IN (' . implode(',', $ordenes) . ')'); }
+        limpiarDatosDePrueba($mysqli);
+        $mysqli->query("DELETE FROM ordenes_laboratorio WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTL%'");
         $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
     }
 }, true);

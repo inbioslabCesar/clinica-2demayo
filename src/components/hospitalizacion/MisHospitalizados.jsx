@@ -6,6 +6,7 @@ import IndicarEgresoModal from "./IndicarEgresoModal";
 import EpicrisisModal from "./EpicrisisModal";
 import MedicamentosModal from "./MedicamentosModal";
 import ConsentimientosModal from "./ConsentimientosModal";
+import LaboratorioModal from "./LaboratorioModal";
 
 /** Panel del médico: sus pacientes hospitalizados, con la evolución del día, la hoja de control y la orden de alta. */
 export default function MisHospitalizados() {
@@ -17,6 +18,7 @@ export default function MisHospitalizados() {
   const [epi, setEpi] = useState(null);
   const [meds, setMeds] = useState(null);
   const [cons, setCons] = useState(null);
+  const [lab, setLab] = useState(null);
   const [egresos, setEgresos] = useState([]);
 
   const cargar = useCallback(() => {
@@ -52,6 +54,7 @@ export default function MisHospitalizados() {
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
               <button type="button" onClick={() => setEvol({ id: h.id, paciente: h.paciente })} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">Evolución</button>
+              <button type="button" onClick={() => setLab({ id: h.id, paciente: h.paciente })} className="rounded-lg border border-cyan-300 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-800 hover:bg-cyan-100">Laboratorio</button>
               <button type="button" onClick={() => setCons({ id: h.id, paciente: h.paciente })} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100">Consentimientos</button>
               <button type="button" onClick={() => setMeds({ id: h.id, paciente: h.paciente })} className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">Medicamentos</button>
               <button type="button" onClick={() => setCtrl({ id: h.id, paciente: h.paciente })} className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100">Hoja de control</button>
@@ -74,6 +77,7 @@ export default function MisHospitalizados() {
           </div>
         </div>
       )}
+      {lab && <LaboratorioModal hospitalizacionId={lab.id} paciente={lab.paciente} onCerrar={() => setLab(null)} onCambio={cargar} />}
       {cons && <ConsentimientosModal hospitalizacionId={cons.id} paciente={cons.paciente} onCerrar={() => setCons(null)} />}
       {meds && <MedicamentosModal hospitalizacionId={meds.id} paciente={meds.paciente} onCerrar={() => setMeds(null)} onCambio={cargar} />}
       {egreso && <IndicarEgresoModal hospitalizacion={egreso.id} paciente={egreso.paciente} onCerrar={() => setEgreso(null)} onHecho={() => { setEgreso(null); cargar(); }} />}

@@ -355,6 +355,12 @@ if (!function_exists('ol_ensure_write_schema')) {
             'carga_anticipada' => 'ALTER TABLE ordenes_laboratorio ADD COLUMN carga_anticipada TINYINT(1) NOT NULL DEFAULT 0',
             'paciente_id' => 'ALTER TABLE ordenes_laboratorio ADD COLUMN paciente_id INT DEFAULT NULL',
             'historia_clinica_id' => 'ALTER TABLE ordenes_laboratorio ADD COLUMN historia_clinica_id INT DEFAULT NULL',
+            // Órdenes pedidas para un paciente hospitalizado (módulo 'hospitalizacion'); todas opcionales.
+            'hospitalizacion_id' => 'ALTER TABLE ordenes_laboratorio ADD COLUMN hospitalizacion_id INT DEFAULT NULL',
+            'prioridad' => "ALTER TABLE ordenes_laboratorio ADD COLUMN prioridad VARCHAR(10) DEFAULT NULL",
+            'diagnostico_presuntivo' => 'ALTER TABLE ordenes_laboratorio ADD COLUMN diagnostico_presuntivo VARCHAR(255) DEFAULT NULL',
+            'solicitante_nombre' => 'ALTER TABLE ordenes_laboratorio ADD COLUMN solicitante_nombre VARCHAR(120) DEFAULT NULL',
+            'solicitante_colegiatura' => 'ALTER TABLE ordenes_laboratorio ADD COLUMN solicitante_colegiatura VARCHAR(40) DEFAULT NULL',
         ];
 
         foreach ($migCols as $col => $sql) {
@@ -1899,6 +1905,91 @@ switch ($method) {
             echo json_encode(['success' => true, 'orden_id' => $ordenIdMuestra] + $resMuestra, JSON_UNESCAPED_UNICODE);
             exit;
         }
+        if ($accion === 'solicitar_hospitalizacion') {
+            // Laboratorio para un paciente hospitalizado: una orden por pedido, con cama, prioridad y diagnóstico presuntivo; se procesa sin
+            // esperar el pago (carga anticipada) y se cobra con la cotización normal de laboratorio (aparece en la revisión de saldos al alta).
+            require_once __DIR__ . '/modules/ModulosInstalacion.php';
+            ModulosInstalacion::exigir($conn, 'hospitalizacion');
+            $rolHosp = strtolower(trim((string)$rolSesion));
+            $esAdminHosp = in_array($rolHosp, ['administrador', 'admin'], true);
+            if (!$esSesionMedico && !$esAdminHosp) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'error' => 'Solo el médico responsable pide exámenes para un paciente hospitalizado'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $hospIdSol = isset($data['hospitalizacion_id']) && is_numeric($data['hospitalizacion_id']) ? intval($data['hospitalizacion_id']) : 0;
+            $rowHosp = $hospIdSol > 0 ? $conn->query("SELECT h.id, h.paciente_id, h.medico_id, h.estado, h.diagnostico, c.codigo AS cama FROM hospitalizaciones h LEFT JOIN hospitalizacion_camas c ON c.id = h.cama_id WHERE h.id = $hospIdSol")->fetch_assoc() : null;
+            if (!$rowHosp || !in_array($rowHosp['estado'], ['ingresado', 'alta_medica'], true)) {
+                http_response_code(404);
+                echo json_encode(['success' => false, 'error' => 'La hospitalización no existe o no está en curso'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            if ($esSesionMedico && !$esAdminHosp && intval($rowHosp['medico_id'] ?? 0) !== intval($medicoSesionId)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'error' => 'Solo el médico responsable de esta hospitalización pide sus exámenes'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $idsSol = ol_normalize_examenes_ids($data['examenes'] ?? []);
+            if (empty($idsSol)) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'Elija al menos un examen'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $prioSol = strtolower(trim((string)($data['prioridad'] ?? 'rutina')));
+            if (!in_array($prioSol, ['rutina', 'urgente'], true)) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'La prioridad debe ser rutina o urgente'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $dxSol = trim((string)($data['diagnostico_presuntivo'] ?? ''));
+            if ($dxSol === '') { $dxSol = trim((string)($rowHosp['diagnostico'] ?? '')); }
+            if ($dxSol === '' || mb_strlen($dxSol) > 255) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'Indique el diagnóstico presuntivo (máximo 255 caracteres)'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $detallesSol = ol_build_detalles_laboratorio_cotizacion($conn, $idsSol);
+            if (empty($detallesSol)) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'Los exámenes elegidos no son válidos'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $solNombre = trim((string)($sessionUsuario['nombre'] ?? ''));
+            $solCole = '';
+            if ($esSesionMedico) {
+                $stMed = $conn->prepare('SELECT nombre, apellido, cmp FROM medicos WHERE id = ? LIMIT 1');
+                $stMed->bind_param('i', $medicoSesionId);
+                $stMed->execute();
+                if ($mm = $stMed->get_result()->fetch_assoc()) {
+                    $solNombre = trim($mm['nombre'] . ' ' . $mm['apellido']);
+                    $solCole = trim((string)($mm['cmp'] ?? '')) !== '' ? 'CMP ' . trim((string)$mm['cmp']) : '';
+                }
+                $stMed->close();
+            }
+            $pacSol = intval($rowHosp['paciente_id']);
+            try {
+                $conn->begin_transaction();
+                $usuarioIdCot = $esSesionMedico ? 0 : intval($sessionUsuario['id'] ?? 0);
+                $cotSol = crearCotizacionDesdeOrden($conn, $pacSol, 0, $detallesSol, $usuarioIdCot, 'Laboratorio de hospitalización (cama ' . (string)($rowHosp['cama'] ?? '-') . ')');
+                $jsonSol = json_encode($detallesSol);
+                $cotIdSol = intval($cotSol['cotizacion_id']);
+                $solNombre = mb_substr($solNombre, 0, 120);
+                $solCole = mb_substr($solCole, 0, 40);
+                $stIns = $conn->prepare('INSERT INTO ordenes_laboratorio (consulta_id, examenes, paciente_id, cotizacion_id, carga_anticipada, hospitalizacion_id, prioridad, diagnostico_presuntivo, solicitante_nombre, solicitante_colegiatura) VALUES (NULL, ?, ?, ?, 1, ?, ?, ?, ?, ?)');
+                $stIns->bind_param('siiissss', $jsonSol, $pacSol, $cotIdSol, $hospIdSol, $prioSol, $dxSol, $solNombre, $solCole);
+                if (!$stIns->execute()) { throw new Exception($stIns->error); }
+                $ordenIdSol = intval($conn->insert_id);
+                $stIns->close();
+                $conn->commit();
+                echo json_encode(['success' => true, 'orden_id' => $ordenIdSol, 'cotizacion_id' => $cotIdSol, 'numero_comprobante' => $cotSol['numero_comprobante'], 'total' => $cotSol['total']], JSON_UNESCAPED_UNICODE);
+            } catch (Throwable $e) {
+                $conn->rollback();
+                error_log('[ordenes_laboratorio] solicitar_hospitalizacion: ' . $e->getMessage());
+                http_response_code(500);
+                echo json_encode(['success' => false, 'error' => 'No se pudo registrar el pedido de laboratorio'], JSON_UNESCAPED_UNICODE);
+            }
+            exit;
+        }
         if ($accion === 'desactivar_carga_anticipada') {
             $ordenIdDesactivar = isset($data['orden_id']) && is_numeric($data['orden_id']) ? intval($data['orden_id']) : 0;
             $cotizacionIdDesactivar = isset($data['cotizacion_id']) && is_numeric($data['cotizacion_id']) ? intval($data['cotizacion_id']) : 0;
@@ -2708,6 +2799,13 @@ switch ($method) {
             ? "(SELECT IF(COUNT(*) > 0, 1, 0) FROM cotizaciones_detalle cd WHERE cd.cotizacion_id = o.cotizacion_id AND cd.derivado = 1)"
             : "0";
 
+        // Cama del paciente hospitalizado (solo si existen la columna y las tablas del módulo 'hospitalizacion').
+        $hospDisponible = ol_column_exists($conn, 'ordenes_laboratorio', 'hospitalizacion_id')
+            && ol_table_exists($conn, 'hospitalizaciones') && ol_table_exists($conn, 'hospitalizacion_camas');
+        $hospSelect = $hospDisponible ? ', hcama.codigo AS hosp_cama, hosp_o.estado AS hosp_estado' : '';
+        $hospJoin = $hospDisponible ? ' LEFT JOIN hospitalizaciones hosp_o ON hosp_o.id = o.hospitalizacion_id LEFT JOIN hospitalizacion_camas hcama ON hcama.id = hosp_o.cama_id' : '';
+        $soloHospitalizados = $hospDisponible && isset($_GET['solo_hospitalizados']) && intval($_GET['solo_hospitalizados']) === 1;
+
         $sql = "SELECT o.*, 
                     COALESCE(o.consulta_id, cd_ref.consulta_ref_id) AS consulta_id_ref,
                     IFNULL(p2.id, IFNULL(p.id, p_ref.id)) AS paciente_id_ref,
@@ -2722,7 +2820,7 @@ switch ($method) {
                     COALESCE(ct.total_pagado, 0) AS cotizacion_total_pagado,
                     ct.usuario_id AS cotizacion_usuario_id,
                     u_ct.nombre AS cotizacion_usuario_nombre,
-                    $derivadoExpr AS tiene_derivados
+                    $derivadoExpr AS tiene_derivados$hospSelect
                 FROM ordenes_laboratorio o 
                 LEFT JOIN consultas c ON o.consulta_id = c.id 
                 LEFT JOIN (
@@ -2737,10 +2835,13 @@ switch ($method) {
                 LEFT JOIN pacientes p2 ON o.paciente_id = p2.id 
                 LEFT JOIN cotizaciones ct ON o.cotizacion_id = ct.id
                 LEFT JOIN usuarios u_ct ON u_ct.id = ct.usuario_id
-                LEFT JOIN medicos m ON m.id = COALESCE(c.medico_id, c_ref.medico_id)
+                LEFT JOIN medicos m ON m.id = COALESCE(c.medico_id, c_ref.medico_id)$hospJoin
                 WHERE 1=1";
         $params = [];
         $types = '';
+        if ($soloHospitalizados) {
+            $sql .= ' AND o.hospitalizacion_id IS NOT NULL';
+        }
         if ($estado) {
             $sql .= ' AND o.estado = ?';
             $params[] = $estado;
@@ -2833,6 +2934,9 @@ switch ($method) {
                 LEFT JOIN cotizaciones ct ON o.cotizacion_id = ct.id
                 LEFT JOIN medicos m ON m.id = COALESCE(c.medico_id, c_ref.medico_id)
                 WHERE 1=1";
+        if ($soloHospitalizados) {
+            $sqlCount .= ' AND o.hospitalizacion_id IS NOT NULL';
+        }
         if ($estado) {
             $sqlCount .= ' AND o.estado = ?';
         }
