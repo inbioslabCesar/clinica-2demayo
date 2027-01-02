@@ -59,6 +59,11 @@ if (isset($_SESSION['usuario'])) {
     $isRecomendacionesProtocolos = strpos($_SERVER['SCRIPT_NAME'], 'api_recomendaciones_protocolos.php') !== false;
     
     $rolesPermitidos = ['administrador', 'quimico', 'laboratorio', 'laboratorista', 'recepcionista'];
+    // Hospitalización: enfermería y médico entran; el propio endpoint valida módulo, rol y privilegios por acción.
+    if (strpos($_SERVER['SCRIPT_NAME'], 'api_hospitalizacion.php') !== false) {
+        $rolesPermitidos[] = 'enfermero';
+        $rolesPermitidos[] = 'medico';
+    }
     
     // Permitir a recepcionistas hacer cobros/ventas, gestionar ingresos, operaciones básicas de caja y honorarios médicos
     if ($isCobros || $isIngresos || $isCajaBasica || $isHonorariosMedicos) {

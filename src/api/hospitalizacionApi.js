@@ -1,0 +1,13 @@
+import { authFetch } from "../utils/apiClient";
+
+const API = "api_hospitalizacion.php";
+
+async function leer(res) {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.success === false) throw new Error(data?.error || "No se pudo completar la operación");
+  return data;
+}
+
+export const cargarTablero = () => authFetch(`${API}?accion=tablero`, { cache: "no-store" }).then(leer);
+export const buscarPaciente = (q) => authFetch(`${API}?accion=buscar_paciente&q=${encodeURIComponent(q)}`, { cache: "no-store" }).then(leer);
+export const enviarAccion = (cuerpo) => authFetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }).then(leer);

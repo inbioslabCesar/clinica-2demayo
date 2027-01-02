@@ -5,6 +5,7 @@ import { hasPermiso } from "../../config/recepcionPermisos";
 import SidebarSection from "./SidebarSection";
 import SidebarSaludOcupacional from "./SidebarSaludOcupacional";
 import EnlacePortalPaciente from "./EnlacePortalPaciente";
+import EnlaceHospitalizacion from "./EnlaceHospitalizacion";
 
 export default function SidebarRecepcionista({ onClose, usuario }) {
   const [openSection, setOpenSection] = useState("finanzas");
@@ -149,6 +150,7 @@ export default function SidebarRecepcionista({ onClose, usuario }) {
             </Link>
           )}
           <EnlacePortalPaciente can={can} onClose={onClose} />
+          <EnlaceHospitalizacion can={can} onClose={onClose} />
         </SidebarSection>
       )}
 
