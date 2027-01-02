@@ -394,6 +394,15 @@ final class Hospitalizacion {
             $impagas[] = ['id' => (int)$c['id'], 'total' => (float)$c['total'], 'saldo' => (float)$c['saldo_pendiente'], 'estado' => (string)$c['estado']];
             $saldo += (float)$c['saldo_pendiente'];
         }
+        // Pedidos de laboratorio hechos desde la hospitalización: se rotulan para que el alta los distinga de una deuda común.
+        $porLab = [];
+        $col = $conn->query("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'ordenes_laboratorio' AND column_name = 'hospitalizacion_id'");
+        if ($col && $col->num_rows > 0) {
+            $rl = $conn->query('SELECT DISTINCT cotizacion_id FROM ordenes_laboratorio WHERE hospitalizacion_id = ' . (int)$hospId . ' AND cotizacion_id IS NOT NULL');
+            while ($rl && ($x = $rl->fetch_assoc())) { $porLab[(int)$x['cotizacion_id']] = true; }
+        }
+        foreach ($impagas as &$imp) { $imp['origen'] = isset($porLab[$imp['id']]) ? 'laboratorio' : ''; }
+        unset($imp);
         $sinCotizar = (float)$cuenta['total_pendiente'];
         return [
             'cargos_sin_cotizar' => round($sinCotizar, 2),

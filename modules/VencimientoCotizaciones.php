@@ -78,6 +78,11 @@ final class VencimientoCotizaciones {
         $hoy = $hoy ?? date('Y-m-d');
         $m = [];
         $c = $cotizacionId;
+        // Pedidos de laboratorio de un paciente que sigue hospitalizado: se cobran en su cuenta al alta, no vencen mientras esté internado.
+        if (self::escalar($conn, "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'ordenes_laboratorio' AND column_name = 'hospitalizacion_id'") > 0
+            && self::escalar($conn, "SELECT COUNT(*) FROM ordenes_laboratorio o JOIN hospitalizaciones h ON h.id = o.hospitalizacion_id WHERE o.cotizacion_id = ? AND h.estado IN ('indicada','ingresado','alta_medica')", [$c], 'i') > 0) {
+            $m[] = 'hospitalizacion_en_curso';
+        }
         if (self::escalar($conn, "SELECT COUNT(*) FROM cotizacion_movimientos WHERE cotizacion_id = ? AND COALESCE(monto, 0) <> 0", [$c], 'i') > 0) {
             $m[] = 'tiene_movimientos_de_pago';
         }
