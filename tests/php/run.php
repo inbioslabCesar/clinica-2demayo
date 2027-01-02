@@ -35,6 +35,8 @@ require_once $root . '/modules/Hospitalizacion.php';
 require_once $root . '/modules/HospitalizacionControles.php';
 require_once $root . '/modules/HospitalizacionEvoluciones.php';
 require_once $root . '/modules/HospitalizacionActor.php';
+require_once $root . '/modules/HospitalizacionEgreso.php';
+require_once $root . '/modules/HospitalizacionDocumentos.php';
 require_once $root . '/modules/PortalPaciente.php';
 require_once $root . '/modules/RecetaProtocolos.php';
 require_once $root . '/modules/SeguimientoClinico.php';
@@ -497,6 +499,99 @@ prueba('hospitalizacion (BD): evolucion medica, indicaciones vigentes, autor y c
         $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
         $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTE%'");
         $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    }
+}, true);
+
+prueba('hospitalizacion: validar epicrisis (CIE-10, tipo de diagnostico) y documentos del egreso', function () {
+    $falla = function (array $d, string $trozo) {
+        try { HospitalizacionEgreso::validarEpicrisis($d); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    $ok = ['dx_principal_codigo' => 'k35.8', 'dx_principal_nombre' => 'Apendicitis aguda', 'dx_principal_tipo' => 'definitivo', 'resumen' => 'Evolución favorable', 'condicion_egreso' => 'Mejorado'];
+    $falla(array_merge($ok, ['dx_principal_nombre' => '']), 'diagnóstico principal');
+    $falla(array_merge($ok, ['resumen' => '']), 'resumen');
+    $falla(array_merge($ok, ['condicion_egreso' => '']), 'condición de egreso');
+    $falla(array_merge($ok, ['dx_principal_codigo' => 'XX1']), 'formato');
+    $falla(array_merge($ok, ['dx_principal_tipo' => 'probable']), 'presuntivo, definitivo o repetitivo');
+    $v = HospitalizacionEgreso::validarEpicrisis(array_merge($ok, ['dx_secundarios' => [['codigo' => 'e11', 'nombre' => 'Diabetes', 'tipo' => 'repetitivo'], ['nombre' => ' ']], 'necropsia' => '']));
+    iguales(['K35.8', 1, 'E11', null], [$v['dx_principal_codigo'], count($v['dx_secundarios']), $v['dx_secundarios'][0]['codigo'], $v['necropsia']], 'normaliza mayúsculas, descarta vacíos');
+    $datos = [
+        'clinica' => ['nombre_clinica' => 'Clínica <Prueba>', 'ruc' => '20000000001', 'direccion' => 'Calle 1'],
+        'hospitalizacion' => ['id' => 42, 'nombre' => 'ANA', 'apellido' => 'PRUEBA', 'dni' => '11111111', 'historia_clinica' => 'HC9', 'edad' => 30, 'edad_unidad' => 'años', 'sexo' => 'F', 'cama_codigo' => 'H-01', 'ingreso_en' => '2027-01-01 08:00:00', 'alta_en' => '2027-01-04 10:30:00', 'alta_medica_en' => '2027-01-04 09:00:00', 'tipo_egreso' => 'retiro_voluntario', 'diagnostico' => 'Apendicitis', 'motivo' => '', 'alta_diagnostico' => 'Apendicitis aguda', 'alta_indicaciones' => 'Reposo', 'condicion_egreso' => '', 'destino_traslado' => '', 'med_nombre' => 'Luis', 'med_apellido' => 'Medico', 'med_esp' => 'Cirugía', 'med_cmp' => '999'],
+        'dias' => 4, 'epicrisis' => null,
+    ];
+    $rv = HospitalizacionDocumentos::retiroVoluntario($datos);
+    verdadero(strpos($rv, 'HOJA DE RETIRO VOLUNTARIO') !== false && strpos($rv, 'cama H-01 · episodio N° 42') !== false, 'lleva cama y episodio');
+    verdadero(strpos($rv, 'Clínica &lt;Prueba&gt;') !== false, 'escapa el HTML');
+    verdadero(strpos($rv, '04/01/2027 10:30') !== false && strpos($rv, '4 día(s)') !== false, 'fechas y estadía');
+    foreach (['epicrisis', 'informeAlta'] as $f) {
+        try { HospitalizacionDocumentos::$f($datos); throw new RuntimeException('debía exigir la epicrisis'); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), 'epicrisis') !== false); }
+    }
+    $datos['epicrisis'] = ['version' => 2, 'creado_en' => '2027-01-04 09:30:00', 'autor_nombre' => 'Luis Medico', 'autor_colegiatura' => 'CMP 999', 'autor_especialidad' => 'Cirugía', 'dx_principal_codigo' => 'K35.8', 'dx_principal_nombre' => 'Apendicitis aguda', 'dx_principal_tipo' => 'definitivo', 'dx_secundarios' => [], 'resumen' => 'Se operó sin complicaciones', 'procedimientos' => 'Apendicectomía', 'complicaciones' => '', 'condicion_egreso' => 'Mejorado', 'pronostico' => 'Bueno', 'recomendaciones' => 'Control en 7 días', 'causa_muerte' => '', 'necropsia' => null];
+    $ep = HospitalizacionDocumentos::epicrisis($datos);
+    verdadero(strpos($ep, 'EPICRISIS') !== false && strpos($ep, 'K35.8 Apendicitis aguda') !== false && strpos($ep, 'CMP 999') !== false && strpos($ep, 'versión 2') !== false);
+    verdadero(strpos($ep, 'Causa de muerte') === false, 'la causa de muerte solo aparece en fallecimientos');
+    verdadero(strpos(HospitalizacionDocumentos::informeAlta($datos), 'INFORME DE ALTA') !== false);
+});
+
+prueba('hospitalizacion (BD): tipos de egreso, epicrisis con versiones, fuga y PDF real', function () {
+    global $mysqli;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli));
+    $dni = 'T9999957'; $dni2 = 'T9999958';
+    $mysqli->query("DELETE FROM pacientes WHERE dni IN ('$dni','$dni2')");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('EGRESO', 'PHPTEST', 'HCHOSPPHP7', '$dni', 'F'), ('FUGA', 'PHPTEST', 'HCHOSPPHP8', '$dni2', 'M')");
+    $p1 = (int)$mysqli->query("SELECT id FROM pacientes WHERE dni = '$dni'")->fetch_assoc()['id'];
+    $p2 = (int)$mysqli->query("SELECT id FROM pacientes WHERE dni = '$dni2'")->fetch_assoc()['id'];
+    $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTG%'");
+    $falla = function (callable $f, string $trozo) {
+        try { $f(); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    try {
+        $c1 = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTG1']);
+        $c2 = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTG2']);
+        $h1 = Hospitalizacion::ingresar($mysqli, $p1, $c1, null, 'Apendicitis', 1);
+        $h2 = Hospitalizacion::ingresar($mysqli, $p2, $c2, null, 'Observación', 1);
+        $falla(fn () => Hospitalizacion::indicarAlta($mysqli, $h1, null, 'Dx', '', 'huida'), 'tipo de egreso');
+        $falla(fn () => Hospitalizacion::indicarAlta($mysqli, $h1, null, 'Dx', '', 'traslado'), 'destino');
+        $falla(fn () => HospitalizacionEgreso::guardarEpicrisis($mysqli, $h1, ['dx_principal_nombre' => 'A', 'resumen' => 'B', 'condicion_egreso' => 'C'], []), 'alta médica');
+        Hospitalizacion::indicarAlta($mysqli, $h1, null, 'Apendicitis aguda operada', 'Reposo', 'retiro_voluntario', 'Estable');
+        $falla(fn () => HospitalizacionDocumentos::epicrisis(HospitalizacionEgreso::datosDocumento($mysqli, $h1)), 'epicrisis');
+        $base = ['dx_principal_codigo' => 'K35.8', 'dx_principal_nombre' => 'Apendicitis aguda', 'dx_principal_tipo' => 'definitivo', 'resumen' => 'Versión uno', 'condicion_egreso' => 'Estable'];
+        $actor = ['nombre' => 'Dr. Prueba', 'colegiatura' => 'CMP 1', 'especialidad' => 'Cirugía'];
+        HospitalizacionEgreso::guardarEpicrisis($mysqli, $h1, $base, $actor);
+        HospitalizacionEgreso::guardarEpicrisis($mysqli, $h1, array_merge($base, ['resumen' => 'Versión dos']), $actor);
+        $n = (int)$mysqli->query("SELECT COUNT(*) n FROM hospitalizacion_epicrisis WHERE hospitalizacion_id = $h1")->fetch_assoc()['n'];
+        $vig = HospitalizacionEgreso::epicrisisVigente($mysqli, $h1);
+        iguales([2, 2, 'Versión dos'], [$n, (int)$vig['version'], $vig['resumen']], 'cada cambio crea una versión; la anterior se conserva');
+        iguales(1, (int)$mysqli->query("SELECT COUNT(*) n FROM hospitalizacion_epicrisis WHERE hospitalizacion_id = $h1 AND vigente = 1")->fetch_assoc()['n'], 'una sola vigente');
+        Hospitalizacion::darAlta($mysqli, $h1, '', 1);
+        iguales(['alta', 'retiro_voluntario', 'Estable'], array_values(array_intersect_key($mysqli->query("SELECT estado, tipo_egreso, condicion_egreso FROM hospitalizaciones WHERE id = $h1")->fetch_assoc(), array_flip(['estado', 'tipo_egreso', 'condicion_egreso']))));
+        // Documentos con datos reales y PDF de verdad (mPDF).
+        $d = HospitalizacionEgreso::datosDocumento($mysqli, $h1);
+        foreach (['epicrisis', 'informeAlta', 'retiroVoluntario'] as $f) {
+            $html = HospitalizacionDocumentos::$f($d);
+            verdadero(strpos($html, 'EGRESO PHPTEST') !== false && strpos($html, 'cama TSTG1') !== false, "$f lleva paciente y cama");
+        }
+        require_once $GLOBALS['root'] . '/vendor/autoload.php';
+        $mpdf = new \Mpdf\Mpdf(['mode' => 'utf-8', 'format' => 'A4']);
+        $mpdf->WriteHTML('<style>' . HospitalizacionDocumentos::css() . '</style>' . HospitalizacionDocumentos::epicrisis($d));
+        verdadero(strpos($mpdf->Output('', \Mpdf\Output\Destination::STRING_RETURN), '%PDF') === 0, 'genera un PDF válido');
+        $rec = array_values(array_filter(HospitalizacionEgreso::egresosRecientes($mysqli, null), fn ($x) => $x['id'] === $h1));
+        iguales([true, 'Retiro voluntario'], [$rec[0]['tiene_epicrisis'], $rec[0]['tipo_etiqueta']]);
+        // Fuga: sin orden médica, con observación obligatoria.
+        $falla(fn () => HospitalizacionEgreso::registrarFuga($mysqli, $h2, ' ', 1), 'fuga');
+        HospitalizacionEgreso::registrarFuga($mysqli, $h2, 'Salió sin avisar a las 3 a. m.', 1);
+        $f = $mysqli->query("SELECT estado, tipo_egreso FROM hospitalizaciones WHERE id = $h2")->fetch_assoc();
+        iguales(['alta', 'fuga'], [$f['estado'], $f['tipo_egreso']]);
+        verdadero(!Hospitalizacion::camaOcupada($mysqli, $c2), 'la fuga libera la cama');
+        $falla(fn () => HospitalizacionEgreso::registrarFuga($mysqli, $h2, 'otra vez', 1), 'ya tiene el egreso');
+    } finally {
+        $mysqli->query("DELETE FROM hospitalizacion_epicrisis WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id IN ($p1,$p2))");
+        $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id IN ($p1,$p2))");
+        $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id IN ($p1,$p2)");
+        $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTG%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni IN ('$dni','$dni2')");
     }
 }, true);
 

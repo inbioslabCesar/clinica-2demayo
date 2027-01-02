@@ -5,6 +5,8 @@ import IngresoModal from "./IngresoModal";
 import CuentaModal from "./CuentaModal";
 import ControlesModal from "./ControlesModal";
 import EvolucionModal from "./EvolucionModal";
+import IndicarEgresoModal from "./IndicarEgresoModal";
+import EpicrisisModal from "./EpicrisisModal";
 
 function fechaHora(v) {
   const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
@@ -19,6 +21,8 @@ export default function TableroCamas() {
   const [cuentaId, setCuentaId] = useState(0);
   const [controlesDe, setControlesDe] = useState(null);
   const [evolucionDe, setEvolucionDe] = useState(null);
+  const [egresoDe, setEgresoDe] = useState(null);
+  const [epicrisisDe, setEpicrisisDe] = useState(null);
 
   const cargar = useCallback(() => {
     cargarTablero().then((d) => { setDatos(d); setError(""); }).catch((e) => setError(e.message));
@@ -47,14 +51,9 @@ export default function TableroCamas() {
     if (datos.puede_cobrar) setCuentaId(hospId);
   };
 
-  const indicarAlta = async (cama) => {
-    const r = await Swal.fire({
-      title: `Alta médica de ${cama.hospitalizacion.paciente}`,
-      html: '<input id="dx" class="swal2-input" placeholder="Diagnóstico de egreso *"><textarea id="ind" class="swal2-textarea" placeholder="Indicaciones de alta (opcional)"></textarea>',
-      focusConfirm: false, showCancelButton: true, confirmButtonText: "Indicar el alta", cancelButtonText: "Cancelar",
-      preConfirm: () => { const dx = document.getElementById("dx").value.trim(); if (!dx) { Swal.showValidationMessage("Indique el diagnóstico de egreso"); return false; } return { dx, ind: document.getElementById("ind").value.trim() }; },
-    });
-    if (r.isConfirmed) ejecutar({ accion: "indicar_alta", hospitalizacion_id: cama.hospitalizacion.id, diagnostico_egreso: r.value.dx, indicaciones: r.value.ind }, "Alta médica indicada; enfermería la ejecutará");
+  const registrarFuga = async (cama) => {
+    const r = await Swal.fire({ title: `Registrar fuga de ${cama.hospitalizacion.paciente}`, text: "No hay orden médica: describa las circunstancias. Se libera la cama.", input: "text", inputPlaceholder: "Circunstancias (obligatorio)", showCancelButton: true, confirmButtonText: "Registrar fuga", cancelButtonText: "Cancelar", inputValidator: (v) => (!v?.trim() ? "Describa las circunstancias" : undefined) });
+    if (r.isConfirmed) ejecutar({ accion: "registrar_fuga", hospitalizacion_id: cama.hospitalizacion.id, observacion: r.value }, "Fuga registrada");
   };
 
   const asignarCama = async (ind) => {
@@ -120,7 +119,7 @@ export default function TableroCamas() {
           <div className="space-y-2">
             {datos.altas_por_ejecutar.map((a) => (
               <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-sm text-slate-700">
-                <div><b>{a.paciente}</b> · cama {a.cama}<div className="text-xs text-slate-500">Egreso: {a.diagnostico}{a.indicaciones ? ` · ${a.indicaciones}` : ""}</div></div>
+                <div><b>{a.paciente}</b> · cama {a.cama} · <span className="font-semibold">{a.tipo_etiqueta}</span><div className="text-xs text-slate-500">{a.destino ? `Destino: ${a.destino} · ` : ""}Egreso: {a.diagnostico}{a.indicaciones ? ` · ${a.indicaciones}` : ""}</div></div>
                 {datos.puede_operar && <button type="button" onClick={() => ejecutarAlta(a.id, a.paciente)} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">Ejecutar alta</button>}
               </div>
             ))}
@@ -146,7 +145,7 @@ export default function TableroCamas() {
                 <div className="text-xs text-slate-500">DNI {c.hospitalizacion.dni || "-"}{c.hospitalizacion.medico ? ` · Dr(a). ${c.hospitalizacion.medico}` : ""}</div>
                 <div className="text-xs text-slate-500">Ingreso {fechaHora(c.hospitalizacion.ingreso_en)} · {c.hospitalizacion.dias} día(s)</div>
                 {c.hospitalizacion.motivo && <div className="text-xs text-slate-600">{c.hospitalizacion.motivo}</div>}
-                {c.hospitalizacion.estado === "alta_medica" && <div className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">Alta médica indicada · falta ejecutarla</div>}
+                {c.hospitalizacion.estado === "alta_medica" && <div className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">{c.hospitalizacion.tipo_egreso && c.hospitalizacion.tipo_egreso !== "alta" ? `${String(c.hospitalizacion.tipo_egreso).replace("_", " ")} indicado` : "Alta médica indicada"} · falta ejecutarlo</div>}
                 {c.hospitalizacion.diagnostico && <div className="text-xs text-slate-600">Dx: {c.hospitalizacion.diagnostico}</div>}
                 {c.hospitalizacion.estado === "ingresado" && c.hospitalizacion.sin_evolucion_hoy && <div className="rounded-lg bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">Sin evolución médica hoy</div>}
                 {c.hospitalizacion.control && (
@@ -159,7 +158,9 @@ export default function TableroCamas() {
                   <button type="button" onClick={() => setControlesDe({ id: c.hospitalizacion.id, paciente: c.hospitalizacion.paciente })} className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100">Controles</button>
                   {datos.puede_operar && <button type="button" onClick={() => setCuentaId(c.hospitalizacion.id)} className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100">Cuenta</button>}
                   {datos.puede_operar && <button type="button" onClick={() => trasladar(c)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Trasladar</button>}
-                  {datos.puede_indicar && c.hospitalizacion.estado === "ingresado" && <button type="button" onClick={() => indicarAlta(c)} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">Indicar alta</button>}
+                  {datos.puede_indicar && c.hospitalizacion.estado === "ingresado" && <button type="button" onClick={() => setEgresoDe({ id: c.hospitalizacion.id, paciente: c.hospitalizacion.paciente })} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">Indicar egreso</button>}
+                  {datos.puede_fuga && c.hospitalizacion.estado === "ingresado" && <button type="button" onClick={() => registrarFuga(c)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Fuga</button>}
+                  {c.hospitalizacion.estado === "alta_medica" && datos.puede_indicar && <button type="button" onClick={() => setEpicrisisDe({ id: c.hospitalizacion.id, paciente: c.hospitalizacion.paciente })} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100">Epicrisis</button>}
                   {datos.puede_operar && c.hospitalizacion.estado === "alta_medica" && <button type="button" onClick={() => ejecutarAlta(c.hospitalizacion.id, c.hospitalizacion.paciente)} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">Ejecutar alta</button>}
                   {datos.es_admin && c.hospitalizacion.estado === "ingresado" && <button type="button" onClick={() => ejecutarAlta(c.hospitalizacion.id, c.hospitalizacion.paciente, true)} className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50" title="Excepción del administrador: alta sin orden del médico">Alta directa</button>}
                 </div>
@@ -183,6 +184,8 @@ export default function TableroCamas() {
           </div>
         </div>
       )}
+      {egresoDe && <IndicarEgresoModal hospitalizacion={egresoDe.id} paciente={egresoDe.paciente} onCerrar={() => setEgresoDe(null)} onHecho={() => { setEgresoDe(null); cargar(); }} />}
+      {epicrisisDe && <EpicrisisModal hospitalizacionId={epicrisisDe.id} paciente={epicrisisDe.paciente} onCerrar={() => setEpicrisisDe(null)} onCambio={cargar} />}
       {evolucionDe && <EvolucionModal hospitalizacionId={evolucionDe.id} paciente={evolucionDe.paciente} onCerrar={() => setEvolucionDe(null)} onCambio={cargar} />}
       {controlesDe && <ControlesModal hospitalizacionId={controlesDe.id} paciente={controlesDe.paciente} onCerrar={() => setControlesDe(null)} onCambio={cargar} />}
       {cuentaId > 0 && <CuentaModal hospitalizacionId={cuentaId} puedeCobrar={Boolean(datos.puede_cobrar)} onCerrar={() => setCuentaId(0)} onCambio={cargar} />}

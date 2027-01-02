@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/HospitalizacionControles.php';
 require_once __DIR__ . '/HospitalizacionEvoluciones.php';
+require_once __DIR__ . '/HospitalizacionEgreso.php';
 // Hospitalización (módulo opcional 'hospitalizacion'): camas configurables, ingreso, traslado y alta del paciente.
 // Fase 2: solo ocupación de camas. La cuenta diaria, los consumos y la visita médica vienen en fases siguientes.
 // Tablas autocreadas y aditivas; sin el módulo activo nada de esto se usa.
@@ -61,7 +62,7 @@ final class Hospitalizacion {
             UNIQUE KEY uq_hosp_cargo_clave (hospitalizacion_id, clave),
             KEY idx_hosp_cargo_cot (hospitalizacion_id, cotizacion_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-        return $ok = ($a && $b && $c && self::migrarOrdenMedica($conn) && HospitalizacionControles::asegurarEsquema($conn) && HospitalizacionEvoluciones::asegurarEsquema($conn));
+        return $ok = ($a && $b && $c && self::migrarOrdenMedica($conn) && HospitalizacionControles::asegurarEsquema($conn) && HospitalizacionEvoluciones::asegurarEsquema($conn) && HospitalizacionEgreso::asegurarEsquema($conn));
     }
 
 
@@ -170,7 +171,7 @@ final class Hospitalizacion {
     /** Camas con su ocupante actual (si lo hay) y los días que lleva. */
     public static function tablero(\mysqli $conn): array {
         $sql = "SELECT c.id, c.codigo, c.nombre, c.area, c.tipo, c.precio_dia, c.activa,
-                       h.id AS hosp_id, h.frecuencia_controles_h, h.dieta_indicada, (SELECT MAX(x.registrado_en) FROM hospitalizacion_controles x WHERE x.hospitalizacion_id = h.id AND x.anulado = 0) AS ult_control, (SELECT COUNT(*) FROM hospitalizacion_evoluciones ev WHERE ev.hospitalizacion_id = h.id AND ev.anulado = 0 AND DATE(ev.registrado_en) = '" . date('Y-m-d') . "') AS evo_hoy, h.estado AS hosp_estado, h.diagnostico AS hosp_diagnostico, h.alta_medica_en, h.paciente_id, h.medico_id, h.motivo, h.ingreso_en,
+                       h.id AS hosp_id, h.tipo_egreso, h.frecuencia_controles_h, h.dieta_indicada, (SELECT MAX(x.registrado_en) FROM hospitalizacion_controles x WHERE x.hospitalizacion_id = h.id AND x.anulado = 0) AS ult_control, (SELECT COUNT(*) FROM hospitalizacion_evoluciones ev WHERE ev.hospitalizacion_id = h.id AND ev.anulado = 0 AND DATE(ev.registrado_en) = '" . date('Y-m-d') . "') AS evo_hoy, h.estado AS hosp_estado, h.diagnostico AS hosp_diagnostico, h.alta_medica_en, h.paciente_id, h.medico_id, h.motivo, h.ingreso_en,
                        p.nombre AS pac_nombre, p.apellido AS pac_apellido, p.dni AS pac_dni,
                        m.nombre AS med_nombre, m.apellido AS med_apellido
                 FROM hospitalizacion_camas c
@@ -190,7 +191,7 @@ final class Hospitalizacion {
                     'id' => (int)$r['hosp_id'], 'paciente_id' => (int)$r['paciente_id'],
                     'paciente' => trim($r['pac_nombre'] . ' ' . $r['pac_apellido']), 'dni' => (string)$r['pac_dni'],
                     'medico_id' => (int)$r['medico_id'], 'medico' => trim((string)$r['med_nombre'] . ' ' . (string)$r['med_apellido']),
-                    'motivo' => $r['motivo'], 'ingreso_en' => $r['ingreso_en'], 'estado' => $r['hosp_estado'], 'sin_evolucion_hoy' => (int)$r['evo_hoy'] === 0, 'dieta' => (string)$r['dieta_indicada'], 'control' => ['frecuencia_h' => (int)$r['frecuencia_controles_h'] ?: 6, 'ultimo' => $r['ult_control']] + HospitalizacionControles::estadoProximo($r['ult_control'] ?: $r['ingreso_en'], (int)$r['frecuencia_controles_h'] ?: 6), 'diagnostico' => (string)$r['hosp_diagnostico'], 'alta_medica_en' => $r['alta_medica_en'],
+                    'motivo' => $r['motivo'], 'ingreso_en' => $r['ingreso_en'], 'estado' => $r['hosp_estado'], 'tipo_egreso' => (string)$r['tipo_egreso'], 'sin_evolucion_hoy' => (int)$r['evo_hoy'] === 0, 'dieta' => (string)$r['dieta_indicada'], 'control' => ['frecuencia_h' => (int)$r['frecuencia_controles_h'] ?: 6, 'ultimo' => $r['ult_control']] + HospitalizacionControles::estadoProximo($r['ult_control'] ?: $r['ingreso_en'], (int)$r['frecuencia_controles_h'] ?: 6), 'diagnostico' => (string)$r['hosp_diagnostico'], 'alta_medica_en' => $r['alta_medica_en'],
                     'dias' => self::diasEstancia((string)$r['ingreso_en']),
                 ] : null,
             ];
@@ -339,20 +340,34 @@ final class Hospitalizacion {
         }
     }
 
-    /** El médico firma el alta médica (la orden). La cama sigue ocupada hasta que enfermería ejecute el alta. */
-    public static function indicarAlta(\mysqli $conn, int $hospId, ?int $medicoId, string $diagnosticoEgreso, string $indicaciones): void {
+    /**
+     * El médico indica el egreso (la orden): alta, traslado, retiro voluntario o fallecimiento. La cama sigue ocupada hasta que enfermería
+     * o administración ejecuten el egreso. La fuga no tiene orden médica (ver HospitalizacionEgreso::registrarFuga).
+     */
+    public static function indicarAlta(\mysqli $conn, int $hospId, ?int $medicoId, string $diagnosticoEgreso, string $indicaciones, string $tipoEgreso = 'alta', string $condicion = '', string $destino = ''): void {
         $diagnosticoEgreso = trim($diagnosticoEgreso);
         $indicaciones = trim($indicaciones);
+        $tipoEgreso = strtolower(trim($tipoEgreso)) ?: 'alta';
+        if (!in_array($tipoEgreso, HospitalizacionEgreso::TIPOS_MEDICO, true)) {
+            throw new InvalidArgumentException('El tipo de egreso debe ser alta, traslado, retiro voluntario o fallecimiento');
+        }
+        $condicion = trim($condicion);
+        $destino = trim($destino);
         if ($diagnosticoEgreso === '') {
             throw new InvalidArgumentException('Indique el diagnóstico de egreso');
         }
-        if (mb_strlen($diagnosticoEgreso) > 255 || mb_strlen($indicaciones) > 500) {
+        if ($tipoEgreso === 'traslado' && $destino === '') {
+            throw new InvalidArgumentException('Indique la IPRESS de destino del traslado');
+        }
+        if (mb_strlen($diagnosticoEgreso) > 255 || mb_strlen($indicaciones) > 500 || mb_strlen($condicion) > 80 || mb_strlen($destino) > 160) {
             throw new InvalidArgumentException('Algún texto es demasiado largo');
         }
         $ahora = date('Y-m-d H:i:s');
         $med = ($medicoId ?? 0) > 0 ? $medicoId : null;
-        $st = $conn->prepare("UPDATE hospitalizaciones SET estado='alta_medica', alta_medica_en=?, alta_medica_medico_id=?, alta_diagnostico=?, alta_indicaciones=? WHERE id=? AND estado='ingresado'");
-        $st->bind_param('sissi', $ahora, $med, $diagnosticoEgreso, $indicaciones, $hospId);
+        $cond = $condicion === '' ? null : $condicion;
+        $dest = $destino === '' ? null : $destino;
+        $st = $conn->prepare("UPDATE hospitalizaciones SET estado='alta_medica', alta_medica_en=?, alta_medica_medico_id=?, alta_diagnostico=?, alta_indicaciones=?, tipo_egreso=?, condicion_egreso=?, destino_traslado=? WHERE id=? AND estado='ingresado'");
+        $st->bind_param('sisssssi', $ahora, $med, $diagnosticoEgreso, $indicaciones, $tipoEgreso, $cond, $dest, $hospId);
         $st->execute();
         if ($st->affected_rows < 1) {
             throw new InvalidArgumentException('La hospitalización no existe o no está en curso');
@@ -401,13 +416,13 @@ final class Hospitalizacion {
 
     /** Altas médicas esperando que enfermería las ejecute. */
     public static function altasPorEjecutar(\mysqli $conn): array {
-        $res = $conn->query("SELECT h.id, h.alta_medica_en, h.alta_diagnostico, h.alta_indicaciones, c.codigo AS cama, p.nombre, p.apellido
+        $res = $conn->query("SELECT h.id, h.alta_medica_en, h.alta_diagnostico, h.alta_indicaciones, h.tipo_egreso, h.condicion_egreso, h.destino_traslado, c.codigo AS cama, p.nombre, p.apellido
                              FROM hospitalizaciones h JOIN hospitalizacion_camas c ON c.id = h.cama_id JOIN pacientes p ON p.id = h.paciente_id
                              WHERE h.estado = 'alta_medica' ORDER BY h.alta_medica_en LIMIT 50");
         $l = [];
         while ($r = $res->fetch_assoc()) {
             $l[] = ['id' => (int)$r['id'], 'paciente' => trim($r['nombre'] . ' ' . $r['apellido']), 'cama' => $r['cama'], 'alta_medica_en' => $r['alta_medica_en'],
-                'diagnostico' => (string)$r['alta_diagnostico'], 'indicaciones' => (string)$r['alta_indicaciones']];
+                'diagnostico' => (string)$r['alta_diagnostico'], 'indicaciones' => (string)$r['alta_indicaciones'], 'tipo_egreso' => (string)$r['tipo_egreso'], 'tipo_etiqueta' => HospitalizacionEgreso::ETIQUETA_TIPO[$r['tipo_egreso']] ?? (string)$r['tipo_egreso'], 'condicion' => (string)$r['condicion_egreso'], 'destino' => (string)$r['destino_traslado']];
         }
         return $l;
     }
