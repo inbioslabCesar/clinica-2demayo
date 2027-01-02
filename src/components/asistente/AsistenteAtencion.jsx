@@ -380,6 +380,9 @@ export default function AsistenteAtencion({
     setPaso("confirmar");
   };
 
+  // Hora escrita a mano: si coincide con un turno libre se programa; si no, se atiende/reserva sin turno. Nunca bloquea.
+  const usarHoraManual = (h) => { if (horasLibres.includes(h)) elegirHoraTurno(h); else elegirSinTurno(h); };
+
   const buscarProximoDia = async () => {
     if (!medicoId) return;
     setOcupado(true);
@@ -823,6 +826,26 @@ export default function AsistenteAtencion({
             {fecha === hoy && !ordenLlegada && (
               <button type="button" onClick={buscarProximoDia} disabled={ocupado} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">➡️ Otro día con turnos</button>
             )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+            <label className="flex items-center gap-2">Otra hora:
+              <input
+                type="time"
+                value={horaBorrador}
+                onChange={(e) => setHoraBorrador(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && /^\d{2}:\d{2}$/.test(horaBorrador)) { e.preventDefault(); usarHoraManual(horaBorrador); } }}
+                className="rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => usarHoraManual(horaBorrador)}
+              disabled={!/^\d{2}:\d{2}$/.test(horaBorrador)}
+              className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+              style={{ backgroundColor: "var(--color-primary)" }}
+            >
+              Usar esta hora
+            </button>
           </div>
         </div>
       );
