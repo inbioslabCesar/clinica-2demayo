@@ -7,6 +7,7 @@ import { APP_BASE_PATH, BASE_URL } from "../config/config";
 import { authFetch } from "../utils/apiClient";
 import { cargarOrdenesProcedimientos } from "../utils/ordenesProcedimientos";
 import TabsApoyoDiagnostico from "../components/examenes/TabsApoyoDiagnostico";
+import HospitalizacionHC from "../components/hospitalizacion/HospitalizacionHC";
 import VisorInformeImagenologiaHC from "../components/imagenologia/VisorInformeImagenologiaHC";
 import { FormularioHistoriaClinica, TriajePaciente, DatosPaciente, TratamientoPaciente } from "../components/paciente";
 import DiagnosticoCIE10Selector from "../components/diagnostico/DiagnosticoCIE10Selector";
@@ -3570,6 +3571,14 @@ function HistoriaClinicaPage() {
               setDiagnosticos={setDiagnosticos}
             />
           </div>
+          {/* Hospitalización (módulo opcional): el médico decide tras evaluar al paciente */}
+          <HospitalizacionHC
+            pacienteId={pacienteId}
+            consultaId={consultaId}
+            medicoId={Number(consultaActual?.medico_id || medicoInfo?.id || 0)}
+            diagnosticoSugerido={(diagnosticos || []).map(extraerTextoDiagnostico).filter(Boolean)[0] || ""}
+            readOnly={readOnly}
+          />
           {/* Tratamiento y Receta Médica */}
           <div data-hc-clinico="seleccion" className="bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg p-6 border-2 border-blue-200">
             <div className="mb-6 flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">

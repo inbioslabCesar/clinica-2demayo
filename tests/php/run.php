@@ -214,7 +214,7 @@ prueba('hospitalizacion (BD): ingresar, cama ocupada, paciente ya hospitalizado,
         $falla(fn () => Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTH1']), 'ya existe');
         $hid = Hospitalizacion::ingresar($mysqli, $pacienteId, $c1, null, 'Post operatorio', 1);
         verdadero($hid > 0);
-        $falla(fn () => Hospitalizacion::ingresar($mysqli, $pacienteId, $c2, null, '', 1), 'ya está hospitalizado');
+        $falla(fn () => Hospitalizacion::ingresar($mysqli, $pacienteId, $c2, null, '', 1), 'hospitalización activa');
         $falla(fn () => Hospitalizacion::ingresar($mysqli, $pacienteId + 0, $c1, null, '', 1), 'ocupada');
         $falla(fn () => Hospitalizacion::ingresar($mysqli, $pacienteId, $c3, null, '', 1), 'desactivada');
         $fila = null;
@@ -224,6 +224,9 @@ prueba('hospitalizacion (BD): ingresar, cama ocupada, paciente ya hospitalizado,
         $falla(fn () => Hospitalizacion::trasladar($mysqli, $hid, $c3), 'desactivada');
         Hospitalizacion::trasladar($mysqli, $hid, $c2);
         verdadero(!Hospitalizacion::camaOcupada($mysqli, $c1) && Hospitalizacion::camaOcupada($mysqli, $c2), 'el traslado libera una y ocupa la otra');
+        $falla(fn () => Hospitalizacion::darAlta($mysqli, $hid, 'sin orden', 1), 'orden de alta');
+        Hospitalizacion::indicarAlta($mysqli, $hid, null, 'Recuperado', 'Control en 7 días');
+        verdadero(Hospitalizacion::camaOcupada($mysqli, $c2), 'con alta médica la cama sigue ocupada hasta ejecutar el alta');
         Hospitalizacion::darAlta($mysqli, $hid, 'Evolución favorable', 1);
         verdadero(!Hospitalizacion::camaOcupada($mysqli, $c2), 'el alta libera la cama');
         $falla(fn () => Hospitalizacion::darAlta($mysqli, $hid, '', 1), 'ya tiene el alta');
@@ -277,7 +280,7 @@ prueba('hospitalizacion (BD): cuenta por dia (idempotente), cargos adicionales, 
         $c = Hospitalizacion::cuenta($mysqli, $hid);
         iguales([0.0, 651.0], [$c['total_pendiente'], $c['total_cotizado']]);
         $falla(fn () => Hospitalizacion::eliminarCargo($mysqli, $c['cargos'][0]['id']));
-        Hospitalizacion::darAlta($mysqli, $hid, 'ok', 1);
+        Hospitalizacion::darAlta($mysqli, $hid, 'ok', 1, true);
         // Tras el alta solo se añade lo nuevo (el día de hoy ya estaba).
         iguales(0.0, Hospitalizacion::cuenta($mysqli, $hid)['total_pendiente']);
     } finally {
@@ -286,6 +289,57 @@ prueba('hospitalizacion (BD): cuenta por dia (idempotente), cargos adicionales, 
         $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pacienteId");
         $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTC%'");
         $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    }
+}, true);
+
+prueba('hospitalizacion (BD): orden medica - indicar, cola por prioridad, asignar cama, alta medica, saldos y alta efectiva', function () {
+    global $mysqli;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli));
+    $dni1 = 'T9999953'; $dni2 = 'T9999954';
+    $mysqli->query("DELETE FROM pacientes WHERE dni IN ('$dni1','$dni2')");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('ORDEN1', 'PHPTEST', 'HCHOSPPHP3', '$dni1', 'F'), ('ORDEN2', 'PHPTEST', 'HCHOSPPHP4', '$dni2', 'M')");
+    $p1 = (int)$mysqli->query("SELECT id FROM pacientes WHERE dni = '$dni1'")->fetch_assoc()['id'];
+    $p2 = (int)$mysqli->query("SELECT id FROM pacientes WHERE dni = '$dni2'")->fetch_assoc()['id'];
+    $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTO%'");
+    $falla = function (callable $f, string $trozo) {
+        try { $f(); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    try {
+        $cama = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTO1', 'precio_dia' => 80]);
+        $falla(fn () => Hospitalizacion::indicar($mysqli, $p1, null, null, 'Dx', 'gravisima', '', ''), 'prioridad');
+        $falla(fn () => Hospitalizacion::indicar($mysqli, $p1, null, null, '', 'urgente', '', ''), 'diagnóstico');
+        $h1 = Hospitalizacion::indicar($mysqli, $p1, null, null, 'Apendicitis aguda', 'programada', 'general', '');
+        $h2 = Hospitalizacion::indicar($mysqli, $p2, null, null, 'Sepsis', 'emergencia', 'UCI', '');
+        $falla(fn () => Hospitalizacion::indicar($mysqli, $p1, null, null, 'Otra', 'urgente', '', ''), 'activa');
+        $falla(fn () => Hospitalizacion::ingresar($mysqli, $p1, $cama, null, '', 1), 'activa');
+        $cola = array_values(array_filter(Hospitalizacion::colaPorIngresar($mysqli), fn ($c) => in_array($c['id'], [$h1, $h2], true)));
+        iguales([$h2, $h1], array_column($cola, 'id'), 'la emergencia va antes que la programada');
+        iguales('indicada', Hospitalizacion::estadoDePaciente($mysqli, $p1)['estado']);
+        Hospitalizacion::asignarCama($mysqli, $h2, $cama, 1);
+        $falla(fn () => Hospitalizacion::asignarCama($mysqli, $h1, $cama, 1), 'ocupada');
+        $cama2 = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTO2']);
+        $falla(fn () => Hospitalizacion::asignarCama($mysqli, $h2, $cama2, 1), 'ya fue atendida');
+        iguales('ingresado', Hospitalizacion::estadoDePaciente($mysqli, $p2)['estado']);
+        Hospitalizacion::cancelarIndicacion($mysqli, $h1);
+        $falla(fn () => Hospitalizacion::cancelarIndicacion($mysqli, $h2), 'ya tiene cama');
+        iguales(null, Hospitalizacion::estadoDePaciente($mysqli, $p1), 'cancelada: ya no está activa');
+        $falla(fn () => Hospitalizacion::indicarAlta($mysqli, $h2, null, '', ''), 'egreso');
+        // Saldos: un cargo adicional sin cotizar cuenta como pendiente.
+        Hospitalizacion::agregarCargo($mysqli, $h2, 'Oxígeno', 1, 40, 1);
+        $saldos = Hospitalizacion::revisarSaldos($mysqli, $h2);
+        iguales(true, $saldos['hay_pendientes']);
+        verdadero($saldos['cargos_sin_cotizar'] >= 120.0, 'cama de hoy 80 + oxígeno 40');
+        Hospitalizacion::indicarAlta($mysqli, $h2, null, 'Sepsis resuelta', 'Antibiótico 5 días');
+        iguales(['alta_medica'], array_column(array_filter(Hospitalizacion::altasPorEjecutar($mysqli), fn ($a) => $a['id'] === $h2), 'id') ? ['alta_medica'] : [], 'aparece en altas por ejecutar');
+        Hospitalizacion::darAlta($mysqli, $h2, '', 1, false, true);
+        $fila = $mysqli->query("SELECT estado, alta_con_saldo FROM hospitalizaciones WHERE id = $h2")->fetch_assoc();
+        iguales(['alta', '1'], [$fila['estado'], (string)$fila['alta_con_saldo']], 'queda constancia del alta con saldo');
+    } finally {
+        $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id IN ($p1,$p2))");
+        $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id IN ($p1,$p2)");
+        $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTO%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni IN ('$dni1','$dni2')");
     }
 }, true);
 

@@ -8,6 +8,10 @@
  *   GET  ?accion=cuenta&hospitalizacion_id=N     -> cuenta (cargos de cama por día + adicionales), totales y otras cotizaciones (operadores)
  *   GET  ?accion=para_cotizar&hospitalizacion_id=N -> líneas listas para cotizar lo pendiente (administrador y recepción)
  *   POST accion=agregar_cargo | eliminar_cargo | marcar_cotizado
+ *   GET  ?accion=estado_paciente&paciente_id=N  -> hospitalización activa del paciente (HC; todos los roles del módulo)
+ *   GET  ?accion=saldos&hospitalizacion_id=N    -> revisión de saldos antes del alta (administrador, recepción, enfermería)
+ *   POST accion=indicar | cancelar_indicacion | indicar_alta -> el médico (y el administrador) dan la orden
+ *   POST accion=asignar_cama | alta             -> administración, recepción y enfermería ejecutan (el alta exige la orden del médico; el administrador puede darla directa)
  * Protegido en el servidor por el módulo (ModulosInstalacion::exigir).
  */
 require_once __DIR__ . '/init_api.php';
@@ -57,6 +61,9 @@ $metodo = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $usuarioId = (int)($usuario['id'] ?? 0);
 $puedeOperar = in_array($rol, ['administrador', 'recepcionista', 'enfermero'], true);
 $puedeCobrar = in_array($rol, ['administrador', 'recepcionista'], true);
+$puedeIndicar = in_array($rol, ['administrador', 'medico'], true);
+// Id del médico que firma la orden (igual que api_medico_procedimientos.php).
+$medicoSesionId = $rol === 'medico' ? (int)($_SESSION['medico_id'] ?? ($usuario['medico_id'] ?? ($usuario['id'] ?? 0))) : 0;
 
 try {
     if ($metodo === 'GET') {
@@ -75,6 +82,15 @@ try {
             $st->execute();
             hosp_resp(200, ['success' => true, 'pacientes' => $st->get_result()->fetch_all(MYSQLI_ASSOC)]);
         }
+        if ($accion === 'estado_paciente') {
+            hosp_resp(200, ['success' => true, 'hospitalizacion' => Hospitalizacion::estadoDePaciente($conn, (int)($_GET['paciente_id'] ?? 0)), 'puede_indicar' => $puedeIndicar]);
+        }
+        if ($accion === 'saldos') {
+            if (!$puedeOperar) {
+                hosp_resp(403, ['success' => false, 'error' => 'No autorizado']);
+            }
+            hosp_resp(200, ['success' => true] + Hospitalizacion::revisarSaldos($conn, (int)($_GET['hospitalizacion_id'] ?? 0)));
+        }
         if ($accion === 'cuenta' || $accion === 'para_cotizar') {
             $hid = (int)($_GET['hospitalizacion_id'] ?? 0);
             if ($accion === 'cuenta' && !$puedeOperar) {
@@ -90,7 +106,7 @@ try {
         while ($rm && ($m = $rm->fetch_assoc())) {
             $medicos[] = ['id' => (int)$m['id'], 'nombre' => trim($m['nombre'] . ' ' . $m['apellido']), 'especialidad' => (string)($m['especialidad'] ?? '')];
         }
-        hosp_resp(200, ['success' => true, 'camas' => Hospitalizacion::tablero($conn), 'medicos' => $medicos, 'puede_operar' => $puedeOperar, 'puede_cobrar' => $puedeCobrar, 'es_admin' => $rol === 'administrador', 'altas_pendientes' => $puedeCobrar ? Hospitalizacion::altasConCuentaPendiente($conn) : []]);
+        hosp_resp(200, ['success' => true, 'camas' => Hospitalizacion::tablero($conn), 'medicos' => $medicos, 'puede_operar' => $puedeOperar, 'puede_cobrar' => $puedeCobrar, 'es_admin' => $rol === 'administrador', 'puede_indicar' => $puedeIndicar, 'por_ingresar' => Hospitalizacion::colaPorIngresar($conn), 'altas_por_ejecutar' => Hospitalizacion::altasPorEjecutar($conn), 'altas_pendientes' => $puedeCobrar ? Hospitalizacion::altasConCuentaPendiente($conn) : []]);
     }
 
     if ($metodo !== 'POST') {
@@ -114,8 +130,32 @@ try {
         hosp_resp(200, ['success' => true, 'id' => $nuevoId]);
     }
 
+    if (in_array($accion, ['indicar', 'indicar_alta'], true)) {
+        if (!$puedeIndicar) {
+            hosp_resp(403, ['success' => false, 'error' => 'Solo el médico puede indicar la hospitalización o el alta']);
+        }
+        if ($accion === 'indicar') {
+            $id = Hospitalizacion::indicar($conn, (int)($p['paciente_id'] ?? 0), $medicoSesionId ?: ((int)($p['medico_id'] ?? 0) ?: null), (int)($p['consulta_id'] ?? 0) ?: null,
+                (string)($p['diagnostico'] ?? ''), (string)($p['prioridad'] ?? 'programada'), (string)($p['tipo_cama'] ?? ''), (string)($p['motivo'] ?? ''));
+            hosp_resp(200, ['success' => true, 'id' => $id]);
+        }
+        Hospitalizacion::indicarAlta($conn, (int)($p['hospitalizacion_id'] ?? 0), $medicoSesionId ?: null, (string)($p['diagnostico_egreso'] ?? ''), (string)($p['indicaciones'] ?? ''));
+        hosp_resp(200, ['success' => true]);
+    }
+    if ($accion === 'cancelar_indicacion' && $puedeIndicar) {
+        Hospitalizacion::cancelarIndicacion($conn, (int)($p['hospitalizacion_id'] ?? 0));
+        hosp_resp(200, ['success' => true]);
+    }
     if (!$puedeOperar) {
         hosp_resp(403, ['success' => false, 'error' => 'No autorizado']);
+    }
+    if ($accion === 'cancelar_indicacion') {
+        Hospitalizacion::cancelarIndicacion($conn, (int)($p['hospitalizacion_id'] ?? 0));
+        hosp_resp(200, ['success' => true]);
+    }
+    if ($accion === 'asignar_cama') {
+        Hospitalizacion::asignarCama($conn, (int)($p['hospitalizacion_id'] ?? 0), (int)($p['cama_id'] ?? 0), $usuarioId);
+        hosp_resp(200, ['success' => true]);
     }
     if ($accion === 'agregar_cargo') {
         $id = Hospitalizacion::agregarCargo($conn, (int)($p['hospitalizacion_id'] ?? 0), (string)($p['descripcion'] ?? ''), (int)($p['cantidad'] ?? 1), $p['precio_unitario'] ?? 0, $usuarioId);
@@ -141,7 +181,14 @@ try {
         hosp_resp(200, ['success' => true]);
     }
     if ($accion === 'alta') {
-        Hospitalizacion::darAlta($conn, (int)($p['hospitalizacion_id'] ?? 0), (string)($p['observacion'] ?? ''), $usuarioId);
+        $hid = (int)($p['hospitalizacion_id'] ?? 0);
+        $directo = $rol === 'administrador' && !empty($p['directo']);
+        // Saldos pendientes: no bloquean, pero hay que confirmarlos (queda constancia en la hospitalización).
+        $saldos = Hospitalizacion::revisarSaldos($conn, $hid);
+        if ($saldos['hay_pendientes'] && empty($p['confirmar_saldos'])) {
+            hosp_resp(409, ['success' => false, 'error' => 'Hay saldos pendientes', 'requiere_confirmar_saldos' => true, 'saldos' => $saldos]);
+        }
+        Hospitalizacion::darAlta($conn, $hid, (string)($p['observacion'] ?? ''), $usuarioId, $directo, (bool)$saldos['hay_pendientes']);
         hosp_resp(200, ['success' => true]);
     }
     hosp_resp(400, ['success' => false, 'error' => 'Acción desconocida']);

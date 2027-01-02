@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import Swal from "sweetalert2";
-import { cargarTablero, enviarAccion } from "../../api/hospitalizacionApi";
+import { cargarTablero, enviarAccion, saldosAntesDelAlta } from "../../api/hospitalizacionApi";
 import IngresoModal from "./IngresoModal";
 import CuentaModal from "./CuentaModal";
 
@@ -26,9 +26,45 @@ export default function TableroCamas() {
     catch (e) { Swal.fire("No se pudo", e.message, "error"); }
   };
 
-  const alta = async (cama) => {
-    const r = await Swal.fire({ title: `Alta de ${cama.hospitalizacion.paciente}`, text: `Lleva ${cama.hospitalizacion.dias} día(s). Queda libre la cama ${cama.codigo}.`, input: "text", inputPlaceholder: "Observación (opcional)", showCancelButton: true, confirmButtonText: "Dar de alta", cancelButtonText: "Cancelar" });
-    if (r.isConfirmed) { await ejecutar({ accion: "alta", hospitalizacion_id: cama.hospitalizacion.id, observacion: r.value || "" }, "Alta registrada"); if (datos.puede_cobrar) setCuentaId(cama.hospitalizacion.id); }
+  // Alta efectiva (la ejecuta enfermería/recepción con la orden del médico). Los saldos pendientes no bloquean: se muestran y se confirman.
+  const ejecutarAlta = async (hospId, paciente, directo = false) => {
+    let saldos = null;
+    try { saldos = await saldosAntesDelAlta(hospId); } catch { /* el servidor volverá a validar */ }
+    let html = "";
+    if (saldos?.hay_pendientes) {
+      html = `<div style="text-align:left;font-size:14px"><b>Revise los saldos pendientes:</b><br/>` +
+        (saldos.cargos_sin_cotizar > 0 ? `• Cargos de la cuenta sin cotizar: S/ ${Number(saldos.cargos_sin_cotizar).toFixed(2)}<br/>` : "") +
+        (saldos.cotizaciones_impagas || []).map((c) => `• Cotización #${c.id}: saldo S/ ${Number(c.saldo).toFixed(2)}`).join("<br/>") +
+        `<br/><br/>El alta no se bloquea, pero quedará constancia de que se dio con saldo pendiente.</div>`;
+    }
+    const r = await Swal.fire({ title: `Ejecutar el alta de ${paciente}`, html: html || "No hay saldos pendientes.", icon: saldos?.hay_pendientes ? "warning" : "question", input: "text", inputPlaceholder: "Observación (opcional)", showCancelButton: true, confirmButtonText: saldos?.hay_pendientes ? "Dar el alta con saldo" : "Dar el alta", cancelButtonText: "Cancelar" });
+    if (!r.isConfirmed) return;
+    await ejecutar({ accion: "alta", hospitalizacion_id: hospId, observacion: r.value || "", confirmar_saldos: true, directo }, "Alta registrada");
+    if (datos.puede_cobrar) setCuentaId(hospId);
+  };
+
+  const indicarAlta = async (cama) => {
+    const r = await Swal.fire({
+      title: `Alta médica de ${cama.hospitalizacion.paciente}`,
+      html: '<input id="dx" class="swal2-input" placeholder="Diagnóstico de egreso *"><textarea id="ind" class="swal2-textarea" placeholder="Indicaciones de alta (opcional)"></textarea>',
+      focusConfirm: false, showCancelButton: true, confirmButtonText: "Indicar el alta", cancelButtonText: "Cancelar",
+      preConfirm: () => { const dx = document.getElementById("dx").value.trim(); if (!dx) { Swal.showValidationMessage("Indique el diagnóstico de egreso"); return false; } return { dx, ind: document.getElementById("ind").value.trim() }; },
+    });
+    if (r.isConfirmed) ejecutar({ accion: "indicar_alta", hospitalizacion_id: cama.hospitalizacion.id, diagnostico_egreso: r.value.dx, indicaciones: r.value.ind }, "Alta médica indicada; enfermería la ejecutará");
+  };
+
+  const asignarCama = async (ind) => {
+    const libres = datos.camas.filter((c) => c.activa && !c.ocupada);
+    if (libres.length === 0) { Swal.fire("Sin camas libres", "No hay ninguna cama libre para asignar.", "info"); return; }
+    const sugerida = libres.filter((c) => ind.tipo_cama_sugerido && c.tipo.toLowerCase() === ind.tipo_cama_sugerido.toLowerCase());
+    const opciones = Object.fromEntries([...sugerida, ...libres.filter((c) => !sugerida.includes(c))].map((c) => [c.id, `${c.codigo}${c.nombre ? ` · ${c.nombre}` : ""} — ${c.tipo}${c.area ? ` (${c.area})` : ""}${sugerida.includes(c) ? " ★ tipo sugerido" : ""}`]));
+    const r = await Swal.fire({ title: `Asignar cama a ${ind.paciente}`, text: ind.tipo_cama_sugerido ? `El médico sugirió cama: ${ind.tipo_cama_sugerido}` : undefined, input: "select", inputOptions: opciones, inputPlaceholder: "Cama", showCancelButton: true, confirmButtonText: "Ingresar", cancelButtonText: "Cancelar" });
+    if (r.isConfirmed && r.value) ejecutar({ accion: "asignar_cama", hospitalizacion_id: ind.id, cama_id: Number(r.value) }, "Paciente ingresado");
+  };
+
+  const cancelarIndicacion = async (ind) => {
+    const r = await Swal.fire({ title: "¿Anular la indicación?", text: `${ind.paciente} ya no aparecerá en «Por ingresar».`, icon: "warning", showCancelButton: true, confirmButtonText: "Anular indicación", cancelButtonText: "Volver" });
+    if (r.isConfirmed) ejecutar({ accion: "cancelar_indicacion", hospitalizacion_id: ind.id }, "Indicación anulada");
   };
 
   const trasladar = async (cama) => {
@@ -52,6 +88,41 @@ export default function TableroCamas() {
         <span className="rounded-full bg-rose-100 px-3 py-1 font-semibold text-rose-800">{ocupadas} ocupadas</span>
         <button type="button" onClick={cargar} className="ml-auto rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50">Actualizar</button>
       </div>
+      {datos.por_ingresar?.length > 0 && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4">
+          <div className="mb-2 text-sm font-bold text-rose-900">Por ingresar (indicadas por el médico)</div>
+          <div className="space-y-2">
+            {datos.por_ingresar.map((i) => (
+              <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-sm text-slate-700">
+                <div>
+                  <span className={`mr-2 rounded-full px-2 py-0.5 text-xs font-bold ${i.prioridad === "emergencia" ? "bg-red-600 text-white" : i.prioridad === "urgente" ? "bg-amber-500 text-white" : "bg-slate-200 text-slate-700"}`}>{i.prioridad}</span>
+                  <b>{i.paciente}</b> · DNI {i.dni || "-"}
+                  <div className="text-xs text-slate-500">{i.diagnostico || i.motivo}{i.tipo_cama_sugerido ? ` · cama sugerida: ${i.tipo_cama_sugerido}` : ""}{i.medico ? ` · Dr(a). ${i.medico}` : ""}</div>
+                </div>
+                {datos.puede_operar && (
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => asignarCama(i)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700">Asignar cama</button>
+                    <button type="button" onClick={() => cancelarIndicacion(i)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Anular</button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {datos.altas_por_ejecutar?.length > 0 && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
+          <div className="mb-2 text-sm font-bold text-amber-900">Altas médicas por ejecutar</div>
+          <div className="space-y-2">
+            {datos.altas_por_ejecutar.map((a) => (
+              <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-sm text-slate-700">
+                <div><b>{a.paciente}</b> · cama {a.cama}<div className="text-xs text-slate-500">Egreso: {a.diagnostico}{a.indicaciones ? ` · ${a.indicaciones}` : ""}</div></div>
+                {datos.puede_operar && <button type="button" onClick={() => ejecutarAlta(a.id, a.paciente)} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">Ejecutar alta</button>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {camas.length === 0 && (
         <div className="rounded-xl bg-slate-50 p-5 text-sm text-slate-600">Aún no hay camas. {datos.es_admin ? "Créalas en la pestaña «Camas»." : "Pida al administrador que cree las camas."}</div>
       )}
@@ -71,13 +142,15 @@ export default function TableroCamas() {
                 <div className="text-xs text-slate-500">DNI {c.hospitalizacion.dni || "-"}{c.hospitalizacion.medico ? ` · Dr(a). ${c.hospitalizacion.medico}` : ""}</div>
                 <div className="text-xs text-slate-500">Ingreso {fechaHora(c.hospitalizacion.ingreso_en)} · {c.hospitalizacion.dias} día(s)</div>
                 {c.hospitalizacion.motivo && <div className="text-xs text-slate-600">{c.hospitalizacion.motivo}</div>}
-                {datos.puede_operar && (
-                  <div className="flex flex-wrap gap-2 pt-2">
-                    <button type="button" onClick={() => setCuentaId(c.hospitalizacion.id)} className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100">Cuenta</button>
-                    <button type="button" onClick={() => trasladar(c)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Trasladar</button>
-                    <button type="button" onClick={() => alta(c)} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">Dar de alta</button>
-                  </div>
-                )}
+                {c.hospitalizacion.estado === "alta_medica" && <div className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">Alta médica indicada · falta ejecutarla</div>}
+                {c.hospitalizacion.diagnostico && <div className="text-xs text-slate-600">Dx: {c.hospitalizacion.diagnostico}</div>}
+                <div className="flex flex-wrap gap-2 pt-2">
+                  {datos.puede_operar && <button type="button" onClick={() => setCuentaId(c.hospitalizacion.id)} className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100">Cuenta</button>}
+                  {datos.puede_operar && <button type="button" onClick={() => trasladar(c)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Trasladar</button>}
+                  {datos.puede_indicar && c.hospitalizacion.estado === "ingresado" && <button type="button" onClick={() => indicarAlta(c)} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">Indicar alta</button>}
+                  {datos.puede_operar && c.hospitalizacion.estado === "alta_medica" && <button type="button" onClick={() => ejecutarAlta(c.hospitalizacion.id, c.hospitalizacion.paciente)} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">Ejecutar alta</button>}
+                  {datos.es_admin && c.hospitalizacion.estado === "ingresado" && <button type="button" onClick={() => ejecutarAlta(c.hospitalizacion.id, c.hospitalizacion.paciente, true)} className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50" title="Excepción del administrador: alta sin orden del médico">Alta directa</button>}
+                </div>
               </div>
             ) : (
               datos.puede_operar && <button type="button" onClick={() => setIngresando(c)} className="mt-3 w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Ingresar paciente</button>
