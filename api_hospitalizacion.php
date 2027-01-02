@@ -14,6 +14,9 @@
  *   POST accion=asignar_cama | alta             -> administración, recepción y enfermería ejecutan (el alta exige la orden del médico; el administrador puede darla directa)
  *   GET  ?accion=controles&hospitalizacion_id=N -> hoja de control (signos, oxigenación, balance, deposiciones, dieta); todos los roles del módulo
  *   POST accion=registrar_control | anular_control (enfermería, recepción, administrador y médico); indicar_controles (médico/administrador: frecuencia y dieta)
+ *   GET  ?accion=evoluciones&hospitalizacion_id=N -> evoluciones médicas + indicaciones vigentes (médico, enfermería, administrador)
+ *   GET  ?accion=mis_hospitalizados              -> hospitalizados en curso del médico (el administrador ve todos)
+ *   POST accion=registrar_evolucion | anular_evolucion -> el médico (y el administrador)
  * Protegido en el servidor por el módulo (ModulosInstalacion::exigir).
  */
 require_once __DIR__ . '/init_api.php';
@@ -21,6 +24,8 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/modules/ModulosInstalacion.php';
 require_once __DIR__ . '/modules/Hospitalizacion.php';
 require_once __DIR__ . '/modules/HospitalizacionControles.php';
+require_once __DIR__ . '/modules/HospitalizacionEvoluciones.php';
+require_once __DIR__ . '/modules/HospitalizacionActor.php';
 
 function hosp_resp(int $codigo, array $cuerpo): void {
     http_response_code($codigo);
@@ -85,8 +90,18 @@ try {
             $st->execute();
             hosp_resp(200, ['success' => true, 'pacientes' => $st->get_result()->fetch_all(MYSQLI_ASSOC)]);
         }
+        if (in_array($accion, ['controles', 'evoluciones', 'mis_hospitalizados'], true) && $rol === 'recepcionista') {
+            hosp_resp(403, ['success' => false, 'error' => 'Los datos clínicos no están disponibles para este rol']);
+        }
+        if ($accion === 'evoluciones') {
+            $hid = (int)($_GET['hospitalizacion_id'] ?? 0);
+            hosp_resp(200, ['success' => true] + HospitalizacionEvoluciones::lista($conn, $hid) + ['indicaciones_vigentes' => HospitalizacionEvoluciones::indicacionesVigentes($conn, $hid), 'puede_indicar' => $puedeIndicar]);
+        }
+        if ($accion === 'mis_hospitalizados') {
+            hosp_resp(200, ['success' => true, 'hospitalizados' => HospitalizacionEvoluciones::misHospitalizados($conn, $rol === 'medico' ? $medicoSesionId : null), 'puede_indicar' => $puedeIndicar]);
+        }
         if ($accion === 'controles') {
-            hosp_resp(200, ['success' => true] + HospitalizacionControles::hoja($conn, (int)($_GET['hospitalizacion_id'] ?? 0)) + ['puede_indicar' => $puedeIndicar]);
+            hosp_resp(200, ['success' => true] + HospitalizacionControles::hoja($conn, (int)($_GET['hospitalizacion_id'] ?? 0)) + ['puede_indicar' => $puedeIndicar, 'indicaciones_vigentes' => HospitalizacionEvoluciones::indicacionesVigentes($conn, (int)($_GET['hospitalizacion_id'] ?? 0))]);
         }
         if ($accion === 'estado_paciente') {
             hosp_resp(200, ['success' => true, 'hospitalizacion' => Hospitalizacion::estadoDePaciente($conn, (int)($_GET['paciente_id'] ?? 0)), 'puede_indicar' => $puedeIndicar]);
@@ -148,6 +163,18 @@ try {
         Hospitalizacion::indicarAlta($conn, (int)($p['hospitalizacion_id'] ?? 0), $medicoSesionId ?: null, (string)($p['diagnostico_egreso'] ?? ''), (string)($p['indicaciones'] ?? ''));
         hosp_resp(200, ['success' => true]);
     }
+    if (in_array($accion, ['registrar_evolucion', 'anular_evolucion'], true)) {
+        if (!$puedeIndicar) {
+            hosp_resp(403, ['success' => false, 'error' => 'Solo el médico registra la evolución']);
+        }
+        if ($accion === 'anular_evolucion') {
+            HospitalizacionEvoluciones::anular($conn, (int)($p['evolucion_id'] ?? 0), (string)($p['motivo'] ?? ''));
+            hosp_resp(200, ['success' => true]);
+        }
+        $actor = HospitalizacionActor::resolver($conn, $usuario, $rol, $medicoSesionId);
+        $id = HospitalizacionEvoluciones::registrar($conn, (int)($p['hospitalizacion_id'] ?? 0), (array)($p['evolucion'] ?? []), $actor, isset($p['registrado_en']) ? (string)$p['registrado_en'] : null);
+        hosp_resp(200, ['success' => true, 'id' => $id]);
+    }
     // La hoja de control la registra enfermería; el médico también puede registrar, corregir (anular) e indicar la frecuencia y la dieta.
     if (in_array($accion, ['registrar_control', 'anular_control', 'indicar_controles'], true)) {
         if ($accion === 'indicar_controles') {
@@ -161,7 +188,7 @@ try {
             HospitalizacionControles::anular($conn, (int)($p['control_id'] ?? 0), (string)($p['motivo'] ?? ''));
             hosp_resp(200, ['success' => true]);
         }
-        $id = HospitalizacionControles::registrar($conn, (int)($p['hospitalizacion_id'] ?? 0), (array)($p['control'] ?? []), $usuarioId, isset($p['registrado_en']) ? (string)$p['registrado_en'] : null);
+        $id = HospitalizacionControles::registrar($conn, (int)($p['hospitalizacion_id'] ?? 0), (array)($p['control'] ?? []), $usuarioId, isset($p['registrado_en']) ? (string)$p['registrado_en'] : null, HospitalizacionActor::resolver($conn, $usuario, $rol, $medicoSesionId));
         hosp_resp(200, ['success' => true, 'id' => $id]);
     }
     if ($accion === 'cancelar_indicacion' && $puedeIndicar) {

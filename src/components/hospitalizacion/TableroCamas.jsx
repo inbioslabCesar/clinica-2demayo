@@ -4,6 +4,7 @@ import { cargarTablero, enviarAccion, saldosAntesDelAlta } from "../../api/hospi
 import IngresoModal from "./IngresoModal";
 import CuentaModal from "./CuentaModal";
 import ControlesModal from "./ControlesModal";
+import EvolucionModal from "./EvolucionModal";
 
 function fechaHora(v) {
   const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
@@ -17,6 +18,7 @@ export default function TableroCamas() {
   const [ingresando, setIngresando] = useState(null);
   const [cuentaId, setCuentaId] = useState(0);
   const [controlesDe, setControlesDe] = useState(null);
+  const [evolucionDe, setEvolucionDe] = useState(null);
 
   const cargar = useCallback(() => {
     cargarTablero().then((d) => { setDatos(d); setError(""); }).catch((e) => setError(e.message));
@@ -146,12 +148,14 @@ export default function TableroCamas() {
                 {c.hospitalizacion.motivo && <div className="text-xs text-slate-600">{c.hospitalizacion.motivo}</div>}
                 {c.hospitalizacion.estado === "alta_medica" && <div className="rounded-lg bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">Alta médica indicada · falta ejecutarla</div>}
                 {c.hospitalizacion.diagnostico && <div className="text-xs text-slate-600">Dx: {c.hospitalizacion.diagnostico}</div>}
+                {c.hospitalizacion.estado === "ingresado" && c.hospitalizacion.sin_evolucion_hoy && <div className="rounded-lg bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">Sin evolución médica hoy</div>}
                 {c.hospitalizacion.control && (
                   <div className={`rounded-lg px-2 py-1 text-xs font-semibold ${c.hospitalizacion.control.atrasado ? "bg-red-100 text-red-800" : "bg-sky-50 text-sky-800"}`}>
                     {c.hospitalizacion.control.atrasado ? "⏰ Control atrasado" : "Próximo control"}{c.hospitalizacion.control.proximo ? ` · ${String(c.hospitalizacion.control.proximo).slice(11, 16)}` : ""}{c.hospitalizacion.dieta ? ` · Dieta: ${c.hospitalizacion.dieta}` : ""}
                   </div>
                 )}
                 <div className="flex flex-wrap gap-2 pt-2">
+                  <button type="button" onClick={() => setEvolucionDe({ id: c.hospitalizacion.id, paciente: c.hospitalizacion.paciente })} className="rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-50">Evolución</button>
                   <button type="button" onClick={() => setControlesDe({ id: c.hospitalizacion.id, paciente: c.hospitalizacion.paciente })} className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100">Controles</button>
                   {datos.puede_operar && <button type="button" onClick={() => setCuentaId(c.hospitalizacion.id)} className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100">Cuenta</button>}
                   {datos.puede_operar && <button type="button" onClick={() => trasladar(c)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Trasladar</button>}
@@ -179,6 +183,7 @@ export default function TableroCamas() {
           </div>
         </div>
       )}
+      {evolucionDe && <EvolucionModal hospitalizacionId={evolucionDe.id} paciente={evolucionDe.paciente} onCerrar={() => setEvolucionDe(null)} onCambio={cargar} />}
       {controlesDe && <ControlesModal hospitalizacionId={controlesDe.id} paciente={controlesDe.paciente} onCerrar={() => setControlesDe(null)} onCambio={cargar} />}
       {cuentaId > 0 && <CuentaModal hospitalizacionId={cuentaId} puedeCobrar={Boolean(datos.puede_cobrar)} onCerrar={() => setCuentaId(0)} onCambio={cargar} />}
       {ingresando && <IngresoModal cama={ingresando} medicos={datos.medicos} onCerrar={() => setIngresando(null)} onHecho={() => { setIngresando(null); cargar(); }} />}
