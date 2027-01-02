@@ -23,3 +23,17 @@ export function opcionesHoraServicios({ medicosIds, datosPorMedico, ordenLlegada
   const libres = interseccionDeHoras(conTurnos.map((id) => horasVigentes(datosPorMedico[id].disponibles, esHoy, ahoraHm)));
   return { modo: "turnos", libres, ocupadas };
 }
+
+/** Agrupa horas HH:MM por hora: [{ hora: "08", minutos: ["08:00","08:05",...] }]. */
+export function agruparPorHora(horas) {
+  const mapa = new Map();
+  Array.from(new Set((horas || []).map((h) => String(h || "").slice(0, 5)).filter(Boolean))).sort().forEach((h) => {
+    const k = h.slice(0, 2);
+    if (!mapa.has(k)) mapa.set(k, []);
+    mapa.get(k).push(h);
+  });
+  return Array.from(mapa, ([hora, minutos]) => ({ hora, minutos }));
+}
+
+/** Máximo de botones de hora visibles a la vez en el asistente. */
+export const MAX_BOTONES_HORA = 12;

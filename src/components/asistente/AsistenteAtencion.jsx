@@ -12,6 +12,7 @@ import { getPackageServiceBadges } from "../../utils/paquetesCotizacion";
 import AvatarMedico from "../medico/AvatarMedico";
 import AvatarPaciente from "../paciente/AvatarPaciente";
 import useMedicosPorId from "../../hooks/useMedicosPorId";
+import SelectorHoraCompacto from "./SelectorHoraCompacto";
 import useHorarioClinica from "../../hooks/useHorarioClinica";
 import { horarioDelDia, horasReferencia } from "../../utils/horarioAtencion";
 import MiniaturaMedicamento from "../comunes/MiniaturaMedicamento";
@@ -806,7 +807,6 @@ export default function AsistenteAtencion({
     } else if (decision.tipo === "programada") {
       const primera = horasLibres[0];
       if (primera) acciones.push(() => elegirHoraTurno(primera));
-      horasLibres.slice(primera ? 1 : 0).forEach((h) => acciones.push(() => elegirHoraTurno(h)));
       contenido = (
         <div className="space-y-3">
           {horasLibres.length === 0 ? (
@@ -816,11 +816,7 @@ export default function AsistenteAtencion({
           ) : (
             <>
               <Opcion destacada numero="1" titulo={`Lo antes posible · ${primera}`} detalle="Siguiente turno libre" onClick={() => elegirHoraTurno(primera)} />
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                {horasLibres.slice(1).map((h) => (
-                  <button key={h} type="button" onClick={() => elegirHoraTurno(h)} className="rounded-2xl border border-slate-300 bg-white py-3.5 text-lg font-semibold text-slate-800 hover:border-slate-400 hover:bg-slate-50">{h}</button>
-                ))}
-              </div>
+              <SelectorHoraCompacto horas={horasLibres.slice(1)} onElegir={elegirHoraTurno} />
             </>
           )}
           <div className="flex flex-wrap gap-2 pt-1">
@@ -1409,13 +1405,7 @@ export default function AsistenteAtencion({
           {rapidas.map((r, i) => (
             <Opcion key={r.etiqueta} destacada={r.principal} numero={String(i + 1)} titulo={r.etiqueta} detalle={r.detalle} onClick={() => confirmarHora(r.hora)} deshabilitada={ocupado} />
           ))}
-          {grilla.length > 0 && (
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {grilla.map((h) => (
-                <button key={h} type="button" onClick={() => confirmarHora(h)} disabled={ocupado} className="rounded-2xl border border-slate-300 bg-white py-3.5 text-lg font-semibold text-slate-800 hover:border-slate-400 hover:bg-slate-50 disabled:opacity-50">{h}</button>
-              ))}
-            </div>
-          )}
+          {grilla.length > 0 && <SelectorHoraCompacto horas={grilla} onElegir={confirmarHora} deshabilitada={ocupado} />}
           <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
             <label className="flex items-center gap-2">Otra hora:
               <input
