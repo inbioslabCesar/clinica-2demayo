@@ -47,6 +47,16 @@ export default function SidebarMedico() {
       >
         Mis procedimientos
       </Link>
+      <Link
+        to="/mis-operaciones"
+        className={
+          location.pathname.startsWith("/mis-operaciones")
+            ? "font-bold text-blue-700"
+            : "text-blue-900 hover:underline"
+        }
+      >
+        Mis operaciones
+      </Link>
       
       {/* Botón Firma Digital */}
       <div className="border-t border-blue-200 pt-3 mt-3">
