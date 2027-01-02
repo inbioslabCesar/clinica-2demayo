@@ -2170,6 +2170,7 @@ prueba('hora de atención (BD): apertura y primera edición se registran una sol
 require_once $root . '/modules/MedicamentoImagen.php';
 require_once $root . '/modules/FotoPerfil.php';
 require_once $root . '/modules/PreferenciasUsuario.php';
+require_once $root . '/modules/ConfiguracionHorario.php';
 
 function imagenPrueba(string $formato, int $w, int $h, bool $transparente = false): string {
     $im = imagecreatetruecolor($w, $h);
@@ -5262,6 +5263,51 @@ prueba('orden de llegada: la hora de registro lleva segundos solo si es el minut
     iguales('18:30:00', ConfiguracionFlujo::horaDeRegistro('18:30', '16:14:37'), 'otra hora se respeta con :00');
     iguales('18:30:00', ConfiguracionFlujo::horaDeRegistro('18:30:00', '16:14:37'));
 });
+
+prueba('horario de atencion: por defecto lunes a viernes 07:00-20:00; normaliza sin lanzar errores y da el horario de cada fecha', function () {
+    $def = ConfiguracionHorario::porDefecto();
+    iguales(['abierto' => true, 'inicio' => '07:00', 'fin' => '20:00'], $def['lunes']);
+    iguales(false, $def['sabado']['abierto']);
+    iguales(false, $def['domingo']['abierto']);
+    // Domingo a viernes abierto, sabado descanso
+    $n = ConfiguracionHorario::normalizar([
+        'domingo' => ['abierto' => true, 'inicio' => '8:00', 'fin' => '14:00'],
+        'sabado' => ['abierto' => false, 'inicio' => '07:00', 'fin' => '20:00'],
+        'martes' => ['abierto' => true, 'inicio' => '21:00', 'fin' => '07:00'], // fin antes del inicio: vuelve al valor por defecto
+        'jueves' => ['abierto' => true, 'inicio' => 'xx', 'fin' => '19:30'],    // hora invalida: vuelve al valor por defecto
+    ]);
+    iguales(['abierto' => true, 'inicio' => '08:00', 'fin' => '14:00'], $n['domingo'], 'hora de un digito se normaliza');
+    iguales(false, $n['sabado']['abierto']);
+    iguales(['abierto' => true, 'inicio' => '07:00', 'fin' => '20:00'], $n['martes'], 'rango invertido -> por defecto');
+    iguales(['abierto' => true, 'inicio' => '07:00', 'fin' => '20:00'], $n['jueves'], 'hora invalida -> por defecto');
+    iguales($def, ConfiguracionHorario::normalizar('basura'), 'entrada invalida -> por defecto');
+    // 2027-01-01 fue viernes; 2027-01-02 sabado; 2027-01-03 domingo
+    iguales('07:00', ConfiguracionHorario::delDia($n, '2027-01-01')['inicio']);
+    iguales(false, ConfiguracionHorario::delDia($n, '2027-01-02')['abierto'], 'sabado descanso');
+    iguales('08:00', ConfiguracionHorario::delDia($n, '2027-01-03')['inicio'], 'domingo');
+});
+
+prueba('horario de atencion (BD): se guarda y se lee normalizado', function () {
+    global $mysqli;
+    ConfiguracionHorario::asegurarEsquema($mysqli);
+    $antes = $mysqli->query('SELECT horario_json, updated_by FROM configuracion_horario WHERE id = 1')->fetch_assoc();
+    try {
+        verdadero(ConfiguracionHorario::guardar($mysqli, ['lunes' => ['abierto' => true, 'inicio' => '06:30', 'fin' => '18:00'], 'sabado' => ['abierto' => true, 'inicio' => '07:00', 'fin' => '13:00']], 1));
+        $h = ConfiguracionHorario::obtener($mysqli);
+        iguales(['abierto' => true, 'inicio' => '06:30', 'fin' => '18:00'], $h['lunes']);
+        iguales(true, $h['sabado']['abierto']);
+        iguales('20:00', $h['martes']['fin'], 'lo no enviado queda por defecto');
+    } finally {
+        if ($antes) {
+            $st = $mysqli->prepare('UPDATE configuracion_horario SET horario_json = ?, updated_by = ? WHERE id = 1');
+            $uid = $antes['updated_by'] === null ? null : (int)$antes['updated_by'];
+            $st->bind_param('si', $antes['horario_json'], $uid);
+            $st->execute();
+        } else {
+            $mysqli->query('DELETE FROM configuracion_horario WHERE id = 1');
+        }
+    }
+}, true);
 
 prueba('ranking por servicio: normaliza tipos y cuenta servicios cotizados con medico (BD)', function () {
     global $mysqli;

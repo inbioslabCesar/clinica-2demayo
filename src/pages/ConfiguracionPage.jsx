@@ -7,6 +7,7 @@ import useModulos from '../hooks/useModulos';
 import { normalizarOrdenNombre } from '../utils/nombrePaciente';
 import ConfiguracionCobroCard from '../components/configuracion/ConfiguracionCobroCard.jsx';
 import ConfiguracionFlujoCard from '../components/configuracion/ConfiguracionFlujoCard.jsx';
+import ConfiguracionHorarioCard from '../components/configuracion/ConfiguracionHorarioCard.jsx';
 
 const LOGO_SIZE_OPTIONS = [
   { value: '', label: 'Predeterminado' },
@@ -646,6 +647,7 @@ function ConfiguracionPage() {
       ) : (
         <>
         <ConfiguracionFlujoCard />
+        <ConfiguracionHorarioCard />
         <ConfiguracionCobroCard />
         <div className="bg-white rounded-lg shadow-lg p-6">
           <h2 className="text-xl font-semibold mb-4 text-gray-800">Información de la Clínica</h2>
@@ -784,7 +786,10 @@ function ConfiguracionPage() {
                 className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
               <p className="mt-1 text-xs text-gray-500">
-                Se usa para sugerencias automáticas de horarios. Por ahora aplica globalmente.
+                Se usa para sugerencias automáticas de horarios. Por ahora aplica globalmente. De 5 a 120 minutos.
+              </p>
+              <p className="mt-1 text-xs text-indigo-700">
+                ¿Atiendes por llegada y sin turnos? Activa «Atención por orden de llegada» (arriba) en lugar de bajar la duración.
               </p>
             </div>
 
