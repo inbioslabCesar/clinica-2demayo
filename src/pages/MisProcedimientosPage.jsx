@@ -83,7 +83,8 @@ function colaEstadoBadge(value) {
 }
 
 // soloOperaciones: misma bandeja filtrada por tipo (Mis Operaciones). Sin la propiedad, solo procedimientos.
-export default function MisProcedimientosPage({ soloOperaciones = false }) {
+// todosMedicos: vista de solo lectura de las operaciones de todos los médicos (administrador / recepción con el privilegio).
+export default function MisProcedimientosPage({ soloOperaciones = false, todosMedicos = false }) {
   const etiqueta = soloOperaciones ? "operaciones" : "procedimientos";
   const Etiqueta = soloOperaciones ? "Operaciones" : "Procedimientos";
   const [items, setItems] = useState([]);
@@ -114,7 +115,7 @@ export default function MisProcedimientosPage({ soloOperaciones = false }) {
         fecha_desde: fechaDesde,
         fecha_hasta: fechaHasta,
         vista,
-        tipo_servicio: soloOperaciones ? "operacion" : "procedimiento",
+        tipo_servicio: soloOperaciones || todosMedicos ? "operacion" : "procedimiento",
       });
       const q = searchDebounced.trim();
       if (q) params.set("search", q);
@@ -133,7 +134,7 @@ export default function MisProcedimientosPage({ soloOperaciones = false }) {
     } finally {
       setLoading(false);
     }
-  }, [fechaDesde, fechaHasta, filtroEstado, filtroPago, filtroSemaforo, limit, page, searchDebounced, vista, soloOperaciones, etiqueta]);
+  }, [fechaDesde, fechaHasta, filtroEstado, filtroPago, filtroSemaforo, limit, page, searchDebounced, vista, soloOperaciones, todosMedicos, etiqueta]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -203,8 +204,8 @@ export default function MisProcedimientosPage({ soloOperaciones = false }) {
       <div className="mx-auto max-w-7xl">
         <header className="mb-5 flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-cyan-700">Panel médico</p>
-            <h1 className="mt-1 text-2xl font-bold text-slate-900">Mis {Etiqueta}</h1>
+            <p className="text-xs font-semibold uppercase tracking-wide text-cyan-700">{todosMedicos ? "Todos los médicos" : "Panel médico"}</p>
+            <h1 className="mt-1 text-2xl font-bold text-slate-900">{todosMedicos ? Etiqueta : `Mis ${Etiqueta}`}</h1>
             <p className="mt-1 text-sm text-slate-600">{soloOperaciones ? "Pacientes con operaciones cotizadas: fecha, pago y estado de atención." : "Bandeja operativa para pendientes reales y control diario de atención de procedimientos."}</p>
           </div>
           <button
@@ -380,13 +381,14 @@ export default function MisProcedimientosPage({ soloOperaciones = false }) {
                 <thead className="bg-slate-100">
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
                     <th className="px-4 py-3">Paciente</th>
+                    {todosMedicos && <th className="px-4 py-3">Médico</th>}
                     <th className="px-4 py-3">{soloOperaciones ? "Operación" : "Procedimiento"}</th>
                     <th className="px-4 py-3">Fecha</th>
                     <th className="px-4 py-3">Consulta</th>
                     <th className="px-4 py-3">Cotización</th>
                     <th className="px-4 py-3">Atención</th>
                     <th className="px-4 py-3">Pago</th>
-                    <th className="px-4 py-3 text-right">Acción</th>
+                    {!todosMedicos && <th className="px-4 py-3 text-right">Acción</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-sm text-slate-700">
@@ -397,6 +399,7 @@ export default function MisProcedimientosPage({ soloOperaciones = false }) {
                         <p className="text-xs text-slate-500">DNI: {it.dni || "No registrado"}</p>
                         <p className="text-xs text-slate-500">HC: {it.historia_clinica || "-"}</p>
                       </td>
+                      {todosMedicos && <td className="px-4 py-3 text-sm text-slate-700">{it.medico_nombre || "Sin médico"}</td>}
                       <td className="px-4 py-3">
                         <p className="font-medium text-slate-900">
                           {it.procedimiento_nombre || "Procedimiento"}
@@ -443,7 +446,7 @@ export default function MisProcedimientosPage({ soloOperaciones = false }) {
                           {String(it.cotizacion_estado || "pendiente")}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      {!todosMedicos && (<td className="px-4 py-3 text-right">
                         {String(it.estado_atencion || "pendiente").toLowerCase().trim() === "atendido" ? (
                           <button
                             type="button"
@@ -463,7 +466,7 @@ export default function MisProcedimientosPage({ soloOperaciones = false }) {
                             Marcar atendido
                           </button>
                         )}
-                      </td>
+                      </td>)}
                     </tr>
                   ))}
                 </tbody>

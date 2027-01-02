@@ -14,6 +14,7 @@ export const RECEPCION_PERMISOS = [
   { key: "ver_cotizaciones", label: "Atenciones" },
   { key: "ver_contratos", label: "Contratos" },
   { key: "ver_lista_consultas", label: "Lista de Consultas" },
+  { key: "ver_operaciones", label: "Operaciones (ver las de todos los médicos)" },
   { key: "ver_recordatorios_citas", label: "Recordatorios de Citas" },
   { key: "ver_web_servicios", label: "Web servicios" },
   { key: "ver_web_ofertas", label: "Web ofertas" },

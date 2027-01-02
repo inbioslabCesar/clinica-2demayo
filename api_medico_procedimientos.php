@@ -2,6 +2,7 @@
 require_once __DIR__ . '/init_api.php';
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/modules/CorrelativoOperativoModule.php';
+require_once __DIR__ . '/modules/PermisoOperaciones.php';
 
 function mp_table_exists(mysqli $conn, string $table): bool
 {
@@ -410,7 +411,14 @@ if (!isset($_SESSION['usuario']) && !isset($_SESSION['medico_id'])) {
     exit;
 }
 
-if (!$esSesionMedico) {
+// Bandeja de operaciones de todos los médicos (solo lectura): administrador, o recepcionista con el privilegio 'ver_operaciones'.
+$verTodasOperaciones = false;
+if (!$esSesionMedico && $method === 'GET' && strtolower(trim((string)($_GET['tipo_servicio'] ?? ''))) === 'operacion') {
+    PermisoAnulacion::refrescarSesion($conn);
+    $verTodasOperaciones = PermisoOperaciones::permitido();
+}
+
+if (!$esSesionMedico && !$verTodasOperaciones) {
     http_response_code(403);
     echo json_encode(['success' => false, 'error' => 'No autorizado']);
     exit;
@@ -614,23 +622,25 @@ if ($hasCdEstadoItem) {
 }
 $where[] = "LOWER(TRIM(COALESCE(pa.estado, 'pendiente'))) <> 'cancelado'";
 
-$whereMedicoResponsable = $medicoResponsableExpr . ' = ?';
-$params[] = $medicoSesionId;
-$types .= 'i';
-if ($canFilterByAgendaMedico) {
-    $whereAgendaEstado = $agendaHasEstadoEvento
-        ? " AND LOWER(TRIM(COALESCE(agm.estado_evento, 'pendiente'))) NOT IN ('cancelado', 'anulada', 'no_asistio')"
-        : '';
-    $whereMedicoResponsable .= " OR EXISTS (
-        SELECT 1
-        FROM agenda_servicios_cotizacion agm
-        WHERE agm.cotizacion_detalle_id = cd.id
-          AND agm.medico_id = ?{$whereAgendaEstado}
-    )";
+if (!$verTodasOperaciones) {
+    $whereMedicoResponsable = $medicoResponsableExpr . ' = ?';
     $params[] = $medicoSesionId;
     $types .= 'i';
+    if ($canFilterByAgendaMedico) {
+        $whereAgendaEstado = $agendaHasEstadoEvento
+            ? " AND LOWER(TRIM(COALESCE(agm.estado_evento, 'pendiente'))) NOT IN ('cancelado', 'anulada', 'no_asistio')"
+            : '';
+        $whereMedicoResponsable .= " OR EXISTS (
+            SELECT 1
+            FROM agenda_servicios_cotizacion agm
+            WHERE agm.cotizacion_detalle_id = cd.id
+              AND agm.medico_id = ?{$whereAgendaEstado}
+        )";
+        $params[] = $medicoSesionId;
+        $types .= 'i';
+    }
+    $where[] = '(' . $whereMedicoResponsable . ')';
 }
-$where[] = '(' . $whereMedicoResponsable . ')';
 
 switch ($estadoPanel) {
     case 'pendientes':
@@ -709,6 +719,7 @@ $fromSql = ' FROM cotizaciones_detalle cd '
     . 'LEFT JOIN procedimientos_atenciones pa ON pa.cotizacion_detalle_id = cd.id '
     . $joinConsultaListado
     . 'LEFT JOIN pacientes p ON p.id = COALESCE(c.paciente_id, ct.paciente_id)'
+    . ' LEFT JOIN medicos mres ON mres.id = (' . $medicoResponsableExpr . ')'
     . $joinAgendaProgramada;
 
 $selectSql = 'SELECT '
@@ -735,6 +746,7 @@ $selectSql = 'SELECT '
     . ($canJoinAgendaProgramada ? 'COALESCE(agp.fecha_programada_agenda, "") AS fecha_programada, ' : '"" AS fecha_programada, ')
     . ($agendaHasHoraProgramada ? 'COALESCE(agp.hora_programada_agenda, "") AS hora_programada, ' : '"" AS hora_programada, ')
     . 'COALESCE(c.estado, "") AS estado_consulta, '
+    . 'COALESCE(mres.nombre, "") AS medico_nombre, COALESCE(mres.apellido, "") AS medico_apellido, '
     . 'p.id AS paciente_id, p.nombre AS paciente_nombre, p.apellido AS paciente_apellido, p.dni, p.historia_clinica '
     . $fromSql
     . $whereSql
@@ -769,6 +781,7 @@ while ($row = $res->fetch_assoc()) {
         'subtotal' => round((float)($row['subtotal'] ?? 0), 2),
         'consulta_id' => (int)($row['consulta_id'] ?? 0),
         'medico_id' => (int)($row['medico_id'] ?? 0),
+        'medico_nombre' => trim((string)($row['medico_nombre'] ?? '') . ' ' . (string)($row['medico_apellido'] ?? '')),
         'estado_item' => (string)($row['estado_item'] ?? 'activo'),
         'estado_atencion' => mp_normalize_estado_atencion((string)($row['estado_atencion'] ?? 'pendiente')),
         'atendido_en' => (string)($row['atendido_en'] ?? ''),

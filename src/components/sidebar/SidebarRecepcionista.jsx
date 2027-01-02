@@ -9,7 +9,7 @@ import EnlacePortalPaciente from "./EnlacePortalPaciente";
 export default function SidebarRecepcionista({ onClose, usuario }) {
   const [openSection, setOpenSection] = useState("finanzas");
   const can = (permiso) => hasPermiso(usuario, permiso);
-  const showFinanzas = can("ver_contabilidad") || can("ver_gestion_tarifas") || can("ver_paquetes_perfiles") || can("ver_reabrir_caja") || can("ver_cotizaciones") || can("ver_contratos");
+  const showFinanzas = can("ver_contabilidad") || can("ver_gestion_tarifas") || can("ver_paquetes_perfiles") || can("ver_reabrir_caja") || can("ver_cotizaciones") || can("ver_contratos") || can("ver_operaciones");
   const showPacientes = can("ver_pacientes") || can("ver_lista_consultas") || can("ver_recordatorios_citas") || can("gestionar_portal_pacientes");
   const showPersonal = can("ver_medicos") || can("ver_panel_enfermeria") || can("ver_panel_laboratorio") || can("ver_modulo_quimico");
   const showInventario = can("ver_inventario_general") || can("ver_inventario_laboratorio");
@@ -76,6 +76,16 @@ export default function SidebarRecepcionista({ onClose, usuario }) {
             >
               <Icon iconName="Paste" className="text-lg text-fuchsia-600" />
               <span>Atenciones</span>
+            </Link>
+          )}
+          {can("ver_operaciones") && (
+            <Link
+              to="/operaciones"
+              className="py-2.5 px-3 rounded-lg text-fuchsia-700 hover:bg-gradient-to-r hover:from-fuchsia-50 hover:to-purple-100 font-medium flex items-center gap-3 transition-all duration-300"
+              onClick={onClose}
+            >
+              <Icon iconName="Health" className="text-lg text-fuchsia-600" />
+              <span>Operaciones</span>
             </Link>
           )}
           {can("ver_contratos") && (

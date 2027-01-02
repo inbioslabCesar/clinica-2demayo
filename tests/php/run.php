@@ -30,6 +30,7 @@ require_once $root . '/modules/OcupacionalSecretos.php';
 require_once $root . '/modules/OcupacionalSesion.php';
 require_once $root . '/modules/LimiteIntentos.php';
 require_once $root . '/modules/PermisoAnulacion.php';
+require_once $root . '/modules/PermisoOperaciones.php';
 require_once $root . '/modules/PortalPaciente.php';
 require_once $root . '/modules/RecetaProtocolos.php';
 require_once $root . '/modules/SeguimientoClinico.php';
@@ -164,6 +165,18 @@ prueba('anular/eliminar: administrador sí; recepcionista solo con el privilegio
     iguales(false, PermisoAnulacion::permitido(['rol' => 'laboratorista']));
     $_SESSION = [];
     iguales(false, PermisoAnulacion::permitido());
+});
+
+prueba('ver operaciones de todos: administrador sí; recepcionista solo con el privilegio; médico y otros no', function () {
+    $clave = PermisoOperaciones::CLAVE;
+    iguales(true, PermisoOperaciones::permitido(['rol' => 'administrador']));
+    iguales(false, PermisoOperaciones::permitido(['rol' => 'recepcionista', 'permisos' => ['ver_cotizaciones']]));
+    iguales(false, PermisoOperaciones::permitido(['rol' => 'recepcionista', 'permisos' => []]));
+    iguales(true, PermisoOperaciones::permitido(['rol' => 'recepcionista', 'permisos' => [$clave]]));
+    iguales(true, PermisoOperaciones::permitido(['rol' => 'recepcionista', 'permisos' => json_encode([$clave])]));
+    iguales(false, PermisoOperaciones::permitido(['rol' => 'medico', 'permisos' => [$clave]]));
+    $_SESSION = [];
+    iguales(false, PermisoOperaciones::permitido());
 });
 
 prueba('portal del paciente: estado de un resultado según modo, retención y deuda', function () {
