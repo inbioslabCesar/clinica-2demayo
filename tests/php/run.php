@@ -32,6 +32,7 @@ require_once $root . '/modules/LimiteIntentos.php';
 require_once $root . '/modules/PermisoAnulacion.php';
 require_once $root . '/modules/PermisoOperaciones.php';
 require_once $root . '/modules/Hospitalizacion.php';
+require_once $root . '/modules/HospitalizacionControles.php';
 require_once $root . '/modules/PortalPaciente.php';
 require_once $root . '/modules/RecetaProtocolos.php';
 require_once $root . '/modules/SeguimientoClinico.php';
@@ -340,6 +341,74 @@ prueba('hospitalizacion (BD): orden medica - indicar, cola por prioridad, asigna
         $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id IN ($p1,$p2)");
         $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTO%'");
         $mysqli->query("DELETE FROM pacientes WHERE dni IN ('$dni1','$dni2')");
+    }
+}, true);
+
+prueba('hospitalizacion: controles - validar, alertas por valores y proximo control', function () {
+    $falla = function (array $d, string $trozo) {
+        try { HospitalizacionControles::validar($d); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    $falla([], 'al menos un dato');
+    $falla(['sato2' => 20], 'fuera de rango');
+    $falla(['temperatura' => 'caliente'], 'numérico');
+    $falla(['pa_sistolica' => 120], 'sistólica y diastólica');
+    $falla(['pa_sistolica' => 80, 'pa_diastolica' => 90], 'menor');
+    $falla(['observaciones' => str_repeat('x', 501)], 'excede');
+    $v = HospitalizacionControles::validar(['pa_sistolica' => '120', 'pa_diastolica' => 80, 'temperatura' => '37.24', 'diuresis_ml' => '', 'dieta_tolera' => 1]);
+    iguales([120, 80, 37.2, null, 1], [$v['pa_sistolica'], $v['pa_diastolica'], $v['temperatura'], $v['diuresis_ml'], $v['dieta_tolera']]);
+    iguales([], HospitalizacionControles::alertas(['sato2' => 97, 'pa_sistolica' => 120, 'pa_diastolica' => 80, 'fc' => 80, 'temperatura' => 36.8]), 'normal no alerta');
+    $al = HospitalizacionControles::alertas(['sato2' => 88, 'pa_sistolica' => 170, 'pa_diastolica' => 95, 'temperatura' => 38.2, 'fc' => 135]);
+    iguales(['critico', 'alerta', 'critico', 'alerta'], array_column($al, 'nivel'), 'SatO2 crítica, presión alerta, FC crítica, temperatura alerta (orden de las reglas)');
+    $ahora = strtotime('2027-01-05 12:00:00');
+    iguales(['2027-01-05 14:00:00', false], array_values(HospitalizacionControles::estadoProximo('2027-01-05 08:00:00', 6, $ahora)), 'a las 12 aún no toca (próximo 14:00)');
+    iguales(true, HospitalizacionControles::estadoProximo('2027-01-05 04:00:00', 6, $ahora)['atrasado'], 'próximo 10:00: atrasado');
+});
+
+prueba('hospitalizacion (BD): hoja de control - registrar, balance 24 h, anular, frecuencia y dieta', function () {
+    global $mysqli;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli));
+    $dni = 'T9999955';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('HOJA', 'PHPTEST', 'HCHOSPPHP5', '$dni', 'F')");
+    $pid = (int)$mysqli->insert_id;
+    $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTK%'");
+    $falla = function (callable $f, string $trozo) {
+        try { $f(); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    try {
+        $cama = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTK1']);
+        $hid = Hospitalizacion::ingresar($mysqli, $pid, $cama, null, '', 1);
+        iguales([6, ''], [HospitalizacionControles::hoja($mysqli, $hid)['frecuencia_controles_h'], HospitalizacionControles::hoja($mysqli, $hid)['dieta_indicada']], 'por defecto cada 6 h');
+        $falla(fn () => HospitalizacionControles::indicar($mysqli, $hid, 5, ''), 'frecuencia');
+        HospitalizacionControles::indicar($mysqli, $hid, 4, 'Blanda hiposódica');
+        $c1 = HospitalizacionControles::registrar($mysqli, $hid, ['pa_sistolica' => 118, 'pa_diastolica' => 76, 'sato2' => 89, 'o2_litros' => 2, 'o2_dispositivo' => 'cánula nasal', 'ingreso_oral_ml' => 500, 'ingreso_ev_ml' => 1000, 'diuresis_ml' => 400, 'deposiciones' => 1, 'dieta' => 'Blanda', 'dieta_tolera' => 1], 1);
+        $c2 = HospitalizacionControles::registrar($mysqli, $hid, ['diuresis_ml' => 300, 'vomito_ml' => 100, 'observaciones' => 'Náusea leve'], 1);
+        $falla(fn () => HospitalizacionControles::registrar($mysqli, $hid, ['fc' => 80], 1, date('Y-m-d H:i:s', time() + 7200)), 'futura');
+        $falla(fn () => HospitalizacionControles::registrar($mysqli, $hid, ['fc' => 80], 1, date('Y-m-d H:i:s', time() - 5 * 86400)), 'no son válidas');
+        $hoja = HospitalizacionControles::hoja($mysqli, $hid);
+        iguales([4, 'Blanda hiposódica', 2], [$hoja['frecuencia_controles_h'], $hoja['dieta_indicada'], count($hoja['controles'])]);
+        iguales([1500, 800, 700, 700, 1], [$hoja['balance_24h']['ingresos_ml'], $hoja['balance_24h']['egresos_ml'], $hoja['balance_24h']['balance_ml'], $hoja['balance_24h']['diuresis_ml'], $hoja['balance_24h']['deposiciones']], 'ingresos 1500; egresos 400+300+100');
+        $conAlerta = array_values(array_filter($hoja['controles'], fn ($c) => $c['alertas']));
+        iguales('critico', $conAlerta[0]['alertas'][0]['nivel'], 'SatO2 89 es crítica');
+        iguales(false, $hoja['estado_control']['atrasado'], 'recién registrado no está atrasado');
+        HospitalizacionControles::anular($mysqli, $c2, 'Registrado en el paciente equivocado');
+        $falla(fn () => HospitalizacionControles::anular($mysqli, $c2, 'otra vez'), 'ya está anulado');
+        $falla(fn () => HospitalizacionControles::anular($mysqli, $c1, ''), 'motivo');
+        $b = HospitalizacionControles::hoja($mysqli, $hid)['balance_24h'];
+        iguales([1500, 400, 1100], [$b['ingresos_ml'], $b['egresos_ml'], $b['balance_ml']], 'el control anulado no suma');
+        $tab = null;
+        foreach (Hospitalizacion::tablero($mysqli) as $x) { if ($x['id'] === $cama) { $tab = $x; } }
+        iguales([4, false, 'Blanda hiposódica'], [$tab['hospitalizacion']['control']['frecuencia_h'], $tab['hospitalizacion']['control']['atrasado'], $tab['hospitalizacion']['dieta']], 'el tablero trae el estado del control');
+        Hospitalizacion::darAlta($mysqli, $hid, '', 1, true);
+        $falla(fn () => HospitalizacionControles::registrar($mysqli, $hid, ['fc' => 80], 1), 'no está en curso');
+    } finally {
+        $mysqli->query("DELETE FROM hospitalizacion_controles WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTK%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
     }
 }, true);
 
