@@ -10,7 +10,7 @@ const FIRMAS = { manuscrita: "Firma manuscrita", huella: "Huella digital", firma
 const hm = (v) => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : ""; };
 
 /** Consentimiento informado: el médico lo emite, se imprime y se firma a mano; aquí se registra la firma, la negativa o la revocatoria. */
-export default function ConsentimientosModal({ hospitalizacionId, paciente, onCerrar, onCambio }) {
+export default function ConsentimientosModal({ hospitalizacionId, paciente, procedimientoSugerido = "", onCerrar, onCambio }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
   const [f, setF] = useState(VACIO);
@@ -63,7 +63,7 @@ export default function ConsentimientosModal({ hospitalizacionId, paciente, onCe
         <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
           {error && <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{error}</div>}
           {!datos && !error && <div className="text-sm text-slate-500">Cargando…</div>}
-          {datos?.puede_indicar && !abierto && <button type="button" onClick={() => setAbierto(true)} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">+ Emitir consentimiento</button>}
+          {datos?.puede_indicar && !abierto && <button type="button" onClick={() => { setF((x) => ({ ...x, procedimiento: x.procedimiento || procedimientoSugerido })); setAbierto(true); }} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">+ Emitir consentimiento</button>}
           {datos?.puede_indicar && abierto && (
             <form onSubmit={emitir} className="space-y-2 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4">
               <input className={AREA} placeholder="Intervención, procedimiento o modalidad de atención *" value={f.procedimiento} onChange={set("procedimiento")} maxLength={200} required />

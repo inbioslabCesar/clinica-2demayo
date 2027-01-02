@@ -41,6 +41,7 @@ require_once $root . '/modules/HospitalizacionMedicacion.php';
 require_once $root . '/modules/HospitalizacionNotas.php';
 require_once $root . '/modules/HospitalizacionConsentimientos.php';
 require_once $root . '/modules/HospitalizacionAccesos.php';
+require_once $root . '/modules/HospitalizacionOperaciones.php';
 require_once $root . '/modules/PortalPaciente.php';
 require_once $root . '/modules/RecetaProtocolos.php';
 require_once $root . '/modules/SeguimientoClinico.php';
@@ -775,6 +776,64 @@ prueba('hospitalizacion (BD): consentimiento (estados, firma, negativa, revocato
         $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
         $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
         $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTC9%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    }
+}, true);
+
+prueba('hospitalizacion (BD): indicar la hospitalizacion desde una operacion cotizada', function () {
+    global $mysqli, $marcador;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli));
+    $dni = 'T9999961';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('OPERA', 'PHPTEST', 'HCHOSPPHPB', '$dni', 'F')");
+    $pid = (int)$mysqli->insert_id;
+    $medicoId = (int)($mysqli->query('SELECT id FROM medicos ORDER BY id LIMIT 1')->fetch_assoc()['id'] ?? 0);
+    verdadero($medicoId > 0, 'se necesita al menos un médico en la BD de pruebas');
+    $falla = function (callable $f, string $trozo) {
+        try { $f(); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTO9%'");
+    try {
+        $r = ejecutarApi('api_cotizaciones.php', 'POST', json_encode([
+            'client_request_id' => 'phptest:' . bin2hex(random_bytes(8)), 'paciente_id' => $pid, 'total' => 5000, 'observaciones' => 'Operación ' . $marcador,
+            'detalles' => [
+                ['servicio_tipo' => 'operacion', 'servicio_id' => 0, 'descripcion' => 'CESAREA PHPTEST', 'cantidad' => 1, 'precio_unitario' => 5000, 'subtotal' => 5000, 'medico_id' => $medicoId],
+            ],
+        ]));
+        verdadero(($r['success'] ?? false) === true, 'cotización: ' . json_encode($r));
+        $detId = (int)$mysqli->query('SELECT id FROM cotizaciones_detalle WHERE cotizacion_id = ' . (int)$r['cotizacion_id'] . " AND servicio_tipo = 'operacion' LIMIT 1")->fetch_assoc()['id'];
+        $otro = (int)$medicoId + 99999;
+        $falla(fn () => HospitalizacionOperaciones::indicarDesdeOperacion($mysqli, $detId, $otro, 'programada', 'general'), 'otro médico');
+        $falla(fn () => HospitalizacionOperaciones::indicarDesdeOperacion($mysqli, 0, 0, 'programada', ''), 'falta la operación');
+        $falla(fn () => HospitalizacionOperaciones::indicarDesdeOperacion($mysqli, $detId, $medicoId, 'gravisima', ''), 'prioridad');
+        $hid = HospitalizacionOperaciones::indicarDesdeOperacion($mysqli, $detId, $medicoId, 'programada', 'general');
+        $fila = $mysqli->query("SELECT estado, paciente_id, medico_id, diagnostico, operacion_detalle_id, operacion_nombre FROM hospitalizaciones WHERE id = $hid")->fetch_assoc();
+        iguales(['indicada', $pid, $medicoId, 'Operación: CESAREA PHPTEST', $detId, 'CESAREA PHPTEST'], [$fila['estado'], (int)$fila['paciente_id'], (int)$fila['medico_id'], $fila['diagnostico'], (int)$fila['operacion_detalle_id'], $fila['operacion_nombre']]);
+        $falla(fn () => HospitalizacionOperaciones::indicarDesdeOperacion($mysqli, $detId, $medicoId, 'programada', ''), 'ya tiene una hospitalización');
+        $cola = array_values(array_filter(Hospitalizacion::colaPorIngresar($mysqli), fn ($c) => $c['id'] === $hid));
+        iguales('CESAREA PHPTEST', $cola[0]['operacion'], 'la cola muestra la operación');
+        iguales('indicada', HospitalizacionOperaciones::estadoPorOperacion($mysqli, [$detId, 0, -5])[$detId]['estado']);
+        // Al ingresar y dar el alta, el enlace se conserva; cancelada libera la operación para indicar de nuevo.
+        Hospitalizacion::cancelarIndicacion($mysqli, $hid);
+        iguales([], HospitalizacionOperaciones::estadoPorOperacion($mysqli, [$detId]), 'una indicación cancelada no cuenta');
+        $hid2 = HospitalizacionOperaciones::indicarDesdeOperacion($mysqli, $detId, 0, 'urgente', '');
+        verdadero($hid2 > $hid, 'se puede volver a indicar tras cancelar (administrador, sin restricción de médico)');
+        $cama = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTO91']);
+        Hospitalizacion::asignarCama($mysqli, $hid2, $cama, 1);
+        $tab = null;
+        foreach (Hospitalizacion::tablero($mysqli) as $x) { if ($x['id'] === $cama) { $tab = $x; } }
+        iguales('CESAREA PHPTEST', $tab['hospitalizacion']['operacion'], 'la cama ocupada muestra la operación');
+        // Un detalle que no es operación se rechaza.
+        $r2 = ejecutarApi('api_cotizaciones.php', 'POST', json_encode(['client_request_id' => 'phptest:' . bin2hex(random_bytes(8)), 'paciente_id' => $pid, 'total' => 10, 'observaciones' => 'Procedimiento ' . $marcador, 'detalles' => [['servicio_tipo' => 'procedimiento', 'servicio_id' => 0, 'descripcion' => 'CURACION', 'cantidad' => 1, 'precio_unitario' => 10, 'subtotal' => 10]]]));
+        verdadero(($r2['success'] ?? false) === true);
+        $detProc = (int)$mysqli->query('SELECT id FROM cotizaciones_detalle WHERE cotizacion_id = ' . (int)$r2['cotizacion_id'] . ' LIMIT 1')->fetch_assoc()['id'];
+        $falla(fn () => HospitalizacionOperaciones::indicarDesdeOperacion($mysqli, $detProc, 0, 'programada', ''), 'no existe');
+    } finally {
+        limpiarDatosDePrueba($mysqli);
+        $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTO9%'");
         $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
     }
 }, true);
