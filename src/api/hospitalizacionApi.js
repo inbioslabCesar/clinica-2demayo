@@ -15,3 +15,4 @@ export const cargarCuenta = (id) => authFetch(`${API}?accion=cuenta&hospitalizac
 export const lineasParaCotizar = (id) => authFetch(`${API}?accion=para_cotizar&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
 export const estadoPaciente = (pacienteId) => authFetch(`${API}?accion=estado_paciente&paciente_id=${pacienteId}`, { cache: "no-store" }).then(leer);
 export const saldosAntesDelAlta = (id) => authFetch(`${API}?accion=saldos&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);
+export const cargarControles = (id) => authFetch(`${API}?accion=controles&hospitalizacion_id=${id}`, { cache: "no-store" }).then(leer);

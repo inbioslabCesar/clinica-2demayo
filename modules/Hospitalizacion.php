@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/HospitalizacionControles.php';
 // Hospitalización (módulo opcional 'hospitalizacion'): camas configurables, ingreso, traslado y alta del paciente.
 // Fase 2: solo ocupación de camas. La cuenta diaria, los consumos y la visita médica vienen en fases siguientes.
 // Tablas autocreadas y aditivas; sin el módulo activo nada de esto se usa.
@@ -59,7 +60,7 @@ final class Hospitalizacion {
             UNIQUE KEY uq_hosp_cargo_clave (hospitalizacion_id, clave),
             KEY idx_hosp_cargo_cot (hospitalizacion_id, cotizacion_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-        return $ok = ($a && $b && $c && self::migrarOrdenMedica($conn));
+        return $ok = ($a && $b && $c && self::migrarOrdenMedica($conn) && HospitalizacionControles::asegurarEsquema($conn));
     }
 
 
@@ -88,6 +89,8 @@ final class Hospitalizacion {
                 'alta_diagnostico' => 'VARCHAR(255) NULL',
                 'alta_indicaciones' => 'VARCHAR(500) NULL',
                 'alta_con_saldo' => 'TINYINT(1) NOT NULL DEFAULT 0',
+                'frecuencia_controles_h' => 'INT NOT NULL DEFAULT 6',
+                'dieta_indicada' => 'VARCHAR(80) NULL',
             ];
             foreach ($nuevas as $nombre => $def) {
                 if ($col($nombre) === null) { $conn->query("ALTER TABLE hospitalizaciones ADD COLUMN $nombre $def"); }
@@ -166,7 +169,7 @@ final class Hospitalizacion {
     /** Camas con su ocupante actual (si lo hay) y los días que lleva. */
     public static function tablero(\mysqli $conn): array {
         $sql = "SELECT c.id, c.codigo, c.nombre, c.area, c.tipo, c.precio_dia, c.activa,
-                       h.id AS hosp_id, h.estado AS hosp_estado, h.diagnostico AS hosp_diagnostico, h.alta_medica_en, h.paciente_id, h.medico_id, h.motivo, h.ingreso_en,
+                       h.id AS hosp_id, h.frecuencia_controles_h, h.dieta_indicada, (SELECT MAX(x.registrado_en) FROM hospitalizacion_controles x WHERE x.hospitalizacion_id = h.id AND x.anulado = 0) AS ult_control, h.estado AS hosp_estado, h.diagnostico AS hosp_diagnostico, h.alta_medica_en, h.paciente_id, h.medico_id, h.motivo, h.ingreso_en,
                        p.nombre AS pac_nombre, p.apellido AS pac_apellido, p.dni AS pac_dni,
                        m.nombre AS med_nombre, m.apellido AS med_apellido
                 FROM hospitalizacion_camas c
@@ -186,7 +189,7 @@ final class Hospitalizacion {
                     'id' => (int)$r['hosp_id'], 'paciente_id' => (int)$r['paciente_id'],
                     'paciente' => trim($r['pac_nombre'] . ' ' . $r['pac_apellido']), 'dni' => (string)$r['pac_dni'],
                     'medico_id' => (int)$r['medico_id'], 'medico' => trim((string)$r['med_nombre'] . ' ' . (string)$r['med_apellido']),
-                    'motivo' => $r['motivo'], 'ingreso_en' => $r['ingreso_en'], 'estado' => $r['hosp_estado'], 'diagnostico' => (string)$r['hosp_diagnostico'], 'alta_medica_en' => $r['alta_medica_en'],
+                    'motivo' => $r['motivo'], 'ingreso_en' => $r['ingreso_en'], 'estado' => $r['hosp_estado'], 'dieta' => (string)$r['dieta_indicada'], 'control' => ['frecuencia_h' => (int)$r['frecuencia_controles_h'] ?: 6, 'ultimo' => $r['ult_control']] + HospitalizacionControles::estadoProximo($r['ult_control'] ?: $r['ingreso_en'], (int)$r['frecuencia_controles_h'] ?: 6), 'diagnostico' => (string)$r['hosp_diagnostico'], 'alta_medica_en' => $r['alta_medica_en'],
                     'dias' => self::diasEstancia((string)$r['ingreso_en']),
                 ] : null,
             ];
