@@ -3405,6 +3405,8 @@ switch ($method) {
                 });
                 require_once __DIR__ . '/modules/MuestraLaboratorio.php';
                 MuestraLaboratorio::adjuntar($conn, $ordenesSalida);
+                require_once __DIR__ . '/modules/HospitalizadoMarca.php';
+                HospitalizadoMarca::adjuntar($conn, $ordenesSalida);
             }
 
             $payloadLight = [

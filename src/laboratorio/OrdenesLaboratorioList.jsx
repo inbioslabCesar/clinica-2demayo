@@ -810,9 +810,9 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
                         <td className="px-4 py-3 text-sm font-medium text-gray-900">#{orden.id}</td>
                         <td className="px-4 py-3 text-sm text-gray-900">
                           <div className="font-medium">{orden.paciente_nombre} {orden.paciente_apellido}</div>
-                          {orden.hospitalizacion_id ? (
+                          {(orden.hospitalizacion_id || orden.hospitalizado_cama !== undefined) ? (
                             <div className="mt-1 flex flex-wrap items-center gap-1">
-                              <span className="rounded-full border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-800" title="Paciente hospitalizado: llevar la muestra o tomarla en su cama">🛏 Cama {orden.hosp_cama || '—'} · Hospitalización</span>
+                              <span className="rounded-full border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-800" title="Paciente hospitalizado: llevar la muestra o tomarla en su cama">🛏 Cama {orden.hosp_cama || orden.hospitalizado_cama || '—'} · Hospitalización</span>
                               {orden.prioridad === 'urgente' && <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">URGENTE</span>}
                               {orden.diagnostico_presuntivo && <span className="text-[11px] text-gray-500">Dx presuntivo: {orden.diagnostico_presuntivo}</span>}
                             </div>
@@ -1072,7 +1072,7 @@ function OrdenesLaboratorioList({ onSeleccionarOrden }) {
                     <div>
                       <p className="text-xs text-gray-500 uppercase tracking-wide">Paciente</p>
                       <p className="font-semibold text-gray-900">{orden.paciente_nombre} {orden.paciente_apellido}</p>
-                      {orden.hospitalizacion_id ? <p className="mt-1 text-xs font-semibold text-indigo-800">🛏 Cama {orden.hosp_cama || '—'} · Hospitalización{orden.prioridad === 'urgente' ? ' · URGENTE' : ''}{orden.diagnostico_presuntivo ? ` · Dx presuntivo: ${orden.diagnostico_presuntivo}` : ''}</p> : null}
+                      {(orden.hospitalizacion_id || orden.hospitalizado_cama !== undefined) ? <p className="mt-1 text-xs font-semibold text-indigo-800">🛏 Cama {orden.hosp_cama || orden.hospitalizado_cama || '—'} · Hospitalización{orden.prioridad === 'urgente' ? ' · URGENTE' : ''}{orden.diagnostico_presuntivo ? ` · Dx presuntivo: ${orden.diagnostico_presuntivo}` : ''}</p> : null}
                     </div>
                     
                     <div>
