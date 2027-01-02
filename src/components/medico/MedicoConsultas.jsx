@@ -1,4 +1,5 @@
 import LlegadaBadge from '../LlegadaBadge';
+import HospitalizadoBadge from '../HospitalizadoBadge';
 import AvatarPaciente from "../paciente/AvatarPaciente";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -1654,6 +1655,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
                               <div className="font-semibold text-gray-900">
                                 {consulta.paciente_nombre ? `${consulta.paciente_nombre} ${consulta.paciente_apellido || ''}`.trim() : `Paciente #${consulta.paciente_id}`}
                               </div>
+                              <HospitalizadoBadge cama={consulta.hospitalizado_cama} />
                               <div className="mt-1">
                                 <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border ${tipoMeta.className}`}>
                                   {tipoMeta.icon} {tipoMeta.label}
@@ -1970,6 +1972,7 @@ function MedicoConsultas({ medicoId, onIniciarConsulta, onVerDetalle, mode = "li
                     <h3 className="font-semibold text-gray-900 truncate">
                       {consulta.paciente_nombre ? `${consulta.paciente_nombre} ${consulta.paciente_apellido || ''}`.trim() : `Paciente #${consulta.paciente_id}`}
                     </h3>
+                    <HospitalizadoBadge cama={consulta.hospitalizado_cama} />
                     <p className="text-sm text-gray-500">
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border ${tipoMeta.className}`}>
                         {tipoMeta.icon} {tipoMeta.label}
