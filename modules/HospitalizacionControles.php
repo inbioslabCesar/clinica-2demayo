@@ -7,6 +7,32 @@ final class HospitalizacionControles {
     public const FRECUENCIAS_H = [1, 2, 3, 4, 6, 8, 12, 24];
 
     public static function asegurarEsquema(\mysqli $conn): bool {
+        return self::crearTabla($conn) && self::migrar($conn);
+    }
+
+    /** Columnas agregadas después: peso, hora real de digitación, si fue tardío y quién firma (nombre, cargo, colegiatura). */
+    private static function migrar(\mysqli $conn): bool {
+        try {
+            $nuevas = [
+                'peso' => 'DECIMAL(5,1) NULL',
+                'creado_en' => 'DATETIME NULL',
+                'tardio' => 'TINYINT(1) NOT NULL DEFAULT 0',
+                'registrado_por_nombre' => 'VARCHAR(120) NULL',
+                'registrado_por_rol' => 'VARCHAR(20) NULL',
+                'registrado_por_colegiatura' => 'VARCHAR(40) NULL',
+            ];
+            foreach ($nuevas as $col => $def) {
+                $r = $conn->query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hospitalizacion_controles' AND COLUMN_NAME = '$col'");
+                if ($r && $r->num_rows === 0) { $conn->query("ALTER TABLE hospitalizacion_controles ADD COLUMN $col $def"); }
+            }
+            return true;
+        } catch (\Throwable $e) {
+            error_log('HospitalizacionControles::migrar ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    private static function crearTabla(\mysqli $conn): bool {
         return (bool)@$conn->query("CREATE TABLE IF NOT EXISTS hospitalizacion_controles (
             id INT NOT NULL AUTO_INCREMENT,
             hospitalizacion_id INT NOT NULL,
@@ -43,7 +69,7 @@ final class HospitalizacionControles {
     /** Campo => [mínimo, máximo, entero?]. Fuera de rango = casi seguro un error de digitación. */
     private const RANGOS = [
         'pa_sistolica' => [40, 300, true], 'pa_diastolica' => [20, 200, true], 'fc' => [20, 250, true], 'fr' => [4, 80, true],
-        'temperatura' => [30, 45, false], 'sato2' => [30, 100, true], 'o2_litros' => [0, 60, false], 'dolor' => [0, 10, true],
+        'temperatura' => [30, 45, false], 'peso' => [0.5, 400, false], 'sato2' => [30, 100, true], 'o2_litros' => [0, 60, false], 'dolor' => [0, 10, true],
         'glucemia' => [10, 900, true], 'ingreso_oral_ml' => [0, 10000, true], 'ingreso_ev_ml' => [0, 20000, true], 'diuresis_ml' => [0, 10000, true],
         'drenaje_ml' => [0, 10000, true], 'vomito_ml' => [0, 5000, true], 'deposiciones' => [0, 30, true],
     ];
@@ -131,7 +157,7 @@ final class HospitalizacionControles {
     }
 
     /** Registra un control. `$cuando` (opcional) permite cargar un control tardío; no puede ser futuro ni tener más de 3 días. */
-    public static function registrar(\mysqli $conn, int $hospId, array $datos, int $usuarioId, ?string $cuando = null): int {
+    public static function registrar(\mysqli $conn, int $hospId, array $datos, int $usuarioId, ?string $cuando = null, array $actor = []): int {
         $v = self::validar($datos);
         $h = $conn->query("SELECT estado FROM hospitalizaciones WHERE id = $hospId")->fetch_assoc();
         if (!$h || !in_array($h['estado'], ['ingresado', 'alta_medica'], true)) {
@@ -146,12 +172,19 @@ final class HospitalizacionControles {
             }
         }
         $fecha = date('Y-m-d H:i:s', $ts);
-        $campos = array_merge(['hospitalizacion_id' => $hospId, 'registrado_en' => $fecha, 'registrado_por' => $usuarioId], $v);
+        // Hora real de digitación aparte de la hora clínica; si difiere más de 10 minutos, el control queda marcado como tardío.
+        $tardio = $ts < $ahora - 600 ? 1 : 0;
+        $campos = array_merge([
+            'hospitalizacion_id' => $hospId, 'registrado_en' => $fecha, 'registrado_por' => $usuarioId, 'creado_en' => date('Y-m-d H:i:s', $ahora), 'tardio' => $tardio,
+            'registrado_por_nombre' => ($actor['nombre'] ?? '') !== '' ? mb_substr((string)$actor['nombre'], 0, 120) : null,
+            'registrado_por_rol' => ($actor['rol'] ?? '') !== '' ? mb_substr((string)$actor['rol'], 0, 20) : null,
+            'registrado_por_colegiatura' => ($actor['colegiatura'] ?? '') !== '' ? mb_substr((string)$actor['colegiatura'], 0, 40) : null,
+        ], $v);
         $cols = implode(',', array_keys($campos));
         $marcas = implode(',', array_fill(0, count($campos), '?'));
         $tipos = '';
         foreach ($campos as $k => $val) {
-            $tipos .= in_array($k, ['hospitalizacion_id', 'registrado_por', 'dieta_tolera'], true) || (isset(self::RANGOS[$k]) && self::RANGOS[$k][2]) ? 'i'
+            $tipos .= in_array($k, ['hospitalizacion_id', 'registrado_por', 'dieta_tolera', 'tardio'], true) || (isset(self::RANGOS[$k]) && self::RANGOS[$k][2]) ? 'i'
                 : ((isset(self::RANGOS[$k]) && !self::RANGOS[$k][2]) ? 'd' : 's');
         }
         $st = $conn->prepare("INSERT INTO hospitalizacion_controles ($cols) VALUES ($marcas)");
@@ -186,6 +219,7 @@ final class HospitalizacionControles {
         while ($c = $res->fetch_assoc()) {
             $anulado = (int)$c['anulado'] === 1;
             $c['anulado'] = $anulado;
+            $c['tardio'] = (int)($c['tardio'] ?? 0) === 1;
             $c['alertas'] = $anulado ? [] : self::alertas($c);
             if (!$anulado) {
                 if ($ult === null) { $ult = $c['registrado_en']; }
@@ -202,8 +236,51 @@ final class HospitalizacionControles {
         $frec = (int)$h['frecuencia_controles_h'] ?: 6;
         return [
             'hospitalizacion_id' => (int)$h['id'], 'estado' => $h['estado'], 'frecuencia_controles_h' => $frec, 'dieta_indicada' => (string)$h['dieta_indicada'],
-            'controles' => $controles, 'balance_24h' => $bal, 'estado_control' => self::estadoProximo($ult ?? $h['ingreso_en'], $frec),
+            'controles' => $controles, 'balance_24h' => $bal, 'balance_turnos' => array_slice(self::balancePorTurnos($controles), 0, 7), 'estado_control' => self::estadoProximo($ult ?? $h['ingreso_en'], $frec),
         ];
+    }
+
+    /**
+     * Turno de enfermería de una fecha/hora: M (07:00–13:00), T (13:00–19:00), N (19:00–07:00).
+     * El "día de enfermería" va de 07:00 a 07:00: de madrugada (antes de las 07:00) el día es el anterior.
+     * @return array{0:string,1:string} [fecha del día, turno]
+     */
+    public static function turnoDe(string $fechaHora): array {
+        $ts = strtotime($fechaHora);
+        if ($ts === false) { return [substr($fechaHora, 0, 10), 'M']; }
+        $h = (int)date('G', $ts);
+        $dia = $h < 7 ? date('Y-m-d', strtotime('-1 day', $ts)) : date('Y-m-d', $ts);
+        return [$dia, $h >= 19 || $h < 7 ? 'N' : ($h >= 13 ? 'T' : 'M')];
+    }
+
+    /**
+     * Balance hidroelectrolítico por día de enfermería y turno, con el total del día.
+     * @param array<int,array> $controles filas de hospitalizacion_controles (los anulados no cuentan)
+     * @return array<int,array{fecha:string,turnos:array,total:array}> ordenado del día más reciente al más antiguo
+     */
+    public static function balancePorTurnos(array $controles): array {
+        $dias = [];
+        foreach ($controles as $c) {
+            if (!empty($c['anulado'])) { continue; }
+            [$dia, $t] = self::turnoDe((string)$c['registrado_en']);
+            if (!isset($dias[$dia])) {
+                $dias[$dia] = ['fecha' => $dia, 'turnos' => ['M' => ['ingresos' => 0, 'egresos' => 0], 'T' => ['ingresos' => 0, 'egresos' => 0], 'N' => ['ingresos' => 0, 'egresos' => 0]], 'total' => ['ingresos' => 0, 'egresos' => 0, 'balance' => 0]];
+            }
+            $ing = (int)$c['ingreso_oral_ml'] + (int)$c['ingreso_ev_ml'];
+            $egr = (int)$c['diuresis_ml'] + (int)$c['drenaje_ml'] + (int)$c['vomito_ml'];
+            $dias[$dia]['turnos'][$t]['ingresos'] += $ing;
+            $dias[$dia]['turnos'][$t]['egresos'] += $egr;
+            $dias[$dia]['total']['ingresos'] += $ing;
+            $dias[$dia]['total']['egresos'] += $egr;
+        }
+        foreach ($dias as &$d) {
+            foreach ($d['turnos'] as &$t) { $t['balance'] = $t['ingresos'] - $t['egresos']; }
+            unset($t);
+            $d['total']['balance'] = $d['total']['ingresos'] - $d['total']['egresos'];
+        }
+        unset($d);
+        krsort($dias);
+        return array_values($dias);
     }
 
     /** Próximo control (último + frecuencia) y si ya está atrasado. */

@@ -33,6 +33,8 @@ require_once $root . '/modules/PermisoAnulacion.php';
 require_once $root . '/modules/PermisoOperaciones.php';
 require_once $root . '/modules/Hospitalizacion.php';
 require_once $root . '/modules/HospitalizacionControles.php';
+require_once $root . '/modules/HospitalizacionEvoluciones.php';
+require_once $root . '/modules/HospitalizacionActor.php';
 require_once $root . '/modules/PortalPaciente.php';
 require_once $root . '/modules/RecetaProtocolos.php';
 require_once $root . '/modules/SeguimientoClinico.php';
@@ -408,6 +410,92 @@ prueba('hospitalizacion (BD): hoja de control - registrar, balance 24 h, anular,
         $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
         $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
         $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTK%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    }
+}, true);
+
+prueba('hospitalizacion: turnos de enfermeria, balance por turno y dia, peso y validacion de la evolucion medica', function () {
+    iguales(['2027-01-05', 'M'], HospitalizacionControles::turnoDe('2027-01-05 07:00:00'));
+    iguales(['2027-01-05', 'M'], HospitalizacionControles::turnoDe('2027-01-05 12:59:00'));
+    iguales(['2027-01-05', 'T'], HospitalizacionControles::turnoDe('2027-01-05 13:00:00'));
+    iguales(['2027-01-05', 'N'], HospitalizacionControles::turnoDe('2027-01-05 19:00:00'));
+    iguales(['2027-01-05', 'N'], HospitalizacionControles::turnoDe('2027-01-06 03:30:00'), 'la madrugada pertenece al turno noche del día anterior');
+    $filas = [
+        ['registrado_en' => '2027-01-05 09:00:00', 'ingreso_oral_ml' => 300, 'ingreso_ev_ml' => 500, 'diuresis_ml' => 200, 'drenaje_ml' => 0, 'vomito_ml' => 0, 'anulado' => 0],
+        ['registrado_en' => '2027-01-05 15:00:00', 'ingreso_oral_ml' => 0, 'ingreso_ev_ml' => 1000, 'diuresis_ml' => 400, 'drenaje_ml' => 50, 'vomito_ml' => 0, 'anulado' => 0],
+        ['registrado_en' => '2027-01-06 02:00:00', 'ingreso_oral_ml' => 0, 'ingreso_ev_ml' => 0, 'diuresis_ml' => 300, 'drenaje_ml' => 0, 'vomito_ml' => 100, 'anulado' => 0],
+        ['registrado_en' => '2027-01-05 10:00:00', 'ingreso_oral_ml' => 9999, 'ingreso_ev_ml' => 0, 'diuresis_ml' => 0, 'drenaje_ml' => 0, 'vomito_ml' => 0, 'anulado' => 1],
+    ];
+    $b = HospitalizacionControles::balancePorTurnos($filas);
+    iguales(1, count($b), 'los tres controles caen en el mismo día de enfermería (07:00 a 07:00)');
+    iguales([800, 200, 600], [$b[0]['turnos']['M']['ingresos'], $b[0]['turnos']['M']['egresos'], $b[0]['turnos']['M']['balance']], 'mañana');
+    iguales([1000, 450], [$b[0]['turnos']['T']['ingresos'], $b[0]['turnos']['T']['egresos']], 'tarde');
+    iguales([0, 400], [$b[0]['turnos']['N']['ingresos'], $b[0]['turnos']['N']['egresos']], 'noche');
+    iguales([1800, 1050, 750], [$b[0]['total']['ingresos'], $b[0]['total']['egresos'], $b[0]['total']['balance']], 'total del día; el anulado no cuenta');
+    iguales(72.5, HospitalizacionControles::validar(['peso' => '72.46'])['peso']);
+    $falla = function (array $d, string $trozo) {
+        try { HospitalizacionEvoluciones::validar($d); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    $ok = ['subjetivo' => 'Refiere dolor leve', 'objetivo' => 'Abdomen blando', 'verificacion' => 'Cumple tratamiento y dieta', 'plan' => 'Continuar antibiótico'];
+    $falla(array_merge($ok, ['subjetivo' => ' ']), 'subjetiva');
+    $falla(array_merge($ok, ['plan' => '']), 'plan de trabajo');
+    $falla(array_merge($ok, ['objetivo' => str_repeat('x', 4001)]), 'demasiado largo');
+    iguales('', HospitalizacionEvoluciones::validar($ok)['indicaciones'], 'las indicaciones son opcionales');
+});
+
+prueba('hospitalizacion (BD): evolucion medica, indicaciones vigentes, autor y colegiatura, control tardio y panel del medico', function () {
+    global $mysqli;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli));
+    $dni = 'T9999956';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('EVOL', 'PHPTEST', 'HCHOSPPHP6', '$dni', 'M')");
+    $pid = (int)$mysqli->insert_id;
+    $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTE%'");
+    $falla = function (callable $f, string $trozo) {
+        try { $f(); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    try {
+        $cama = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTE1']);
+        $hid = Hospitalizacion::ingresar($mysqli, $pid, $cama, null, '', 1);
+        $tab = null;
+        foreach (Hospitalizacion::tablero($mysqli) as $x) { if ($x['id'] === $cama) { $tab = $x; } }
+        iguales(true, $tab['hospitalizacion']['sin_evolucion_hoy'], 'sin evolución hoy al ingresar');
+        iguales(null, HospitalizacionEvoluciones::indicacionesVigentes($mysqli, $hid));
+        $medico = ['id' => 7, 'nombre' => 'Dra. Prueba', 'rol' => 'medico', 'colegiatura' => 'CMP 12345', 'especialidad' => 'Cirugía'];
+        $d = ['subjetivo' => 'Dolor leve', 'objetivo' => 'Afebril', 'verificacion' => 'Cumple', 'plan' => 'Seguir igual', 'indicaciones' => 'Dieta blanda; paracetamol 500 mg VO c/8h'];
+        $e1 = HospitalizacionEvoluciones::registrar($mysqli, $hid, $d, $medico);
+        $lista = HospitalizacionEvoluciones::lista($mysqli, $hid);
+        iguales([true, 1, 'Dra. Prueba', 'CMP 12345'], [$lista['hay_evolucion_hoy'], count($lista['evoluciones']), $lista['evoluciones'][0]['autor_nombre'], $lista['evoluciones'][0]['autor_colegiatura']]);
+        iguales('Dieta blanda; paracetamol 500 mg VO c/8h', HospitalizacionEvoluciones::indicacionesVigentes($mysqli, $hid)['texto']);
+        $falla(fn () => HospitalizacionEvoluciones::registrar($mysqli, $hid, $d, $medico, date('Y-m-d H:i:s', time() + 7200)), 'no son válidas');
+        HospitalizacionEvoluciones::anular($mysqli, $e1, 'Error de paciente');
+        $falla(fn () => HospitalizacionEvoluciones::anular($mysqli, $e1, 'otra'), 'ya está anulada');
+        iguales([false, null], [HospitalizacionEvoluciones::lista($mysqli, $hid)['hay_evolucion_hoy'], HospitalizacionEvoluciones::indicacionesVigentes($mysqli, $hid)], 'la evolución anulada no cuenta ni trae indicaciones');
+        // Control: quién firma, hora real de digitación y marca de tardío.
+        $enf = ['id' => 3, 'nombre' => 'Enf. Prueba', 'rol' => 'enfermero', 'colegiatura' => 'CEP 999'];
+        $c1 = HospitalizacionControles::registrar($mysqli, $hid, ['pa_sistolica' => 110, 'pa_diastolica' => 70, 'peso' => 68.5], 3, null, $enf);
+        $c2 = HospitalizacionControles::registrar($mysqli, $hid, ['fc' => 80], 3, date('Y-m-d H:i:s', time() - 7200), $enf);
+        $f1 = $mysqli->query("SELECT peso, tardio, registrado_por_nombre, registrado_por_rol, registrado_por_colegiatura, creado_en FROM hospitalizacion_controles WHERE id = $c1")->fetch_assoc();
+        $f2 = $mysqli->query("SELECT tardio FROM hospitalizacion_controles WHERE id = $c2")->fetch_assoc();
+        iguales(['68.5', '0', 'Enf. Prueba', 'enfermero', 'CEP 999'], [$f1['peso'], (string)$f1['tardio'], $f1['registrado_por_nombre'], $f1['registrado_por_rol'], $f1['registrado_por_colegiatura']]);
+        verdadero($f1['creado_en'] !== null, 'se guarda la hora real de digitación');
+        iguales('1', (string)$f2['tardio'], 'un control de hace 2 horas queda marcado como tardío');
+        $hoja = HospitalizacionControles::hoja($mysqli, $hid);
+        iguales(true, count($hoja['balance_turnos']) >= 1, 'la hoja trae el balance por turnos');
+        // Panel del médico: solo los suyos.
+        $mysqli->query("UPDATE hospitalizaciones SET medico_id = 7 WHERE id = $hid");
+        $ids = array_column(HospitalizacionEvoluciones::misHospitalizados($mysqli, 7), 'id');
+        verdadero(in_array($hid, $ids, true), 'aparece en el panel de su médico');
+        verdadero(!in_array($hid, array_column(HospitalizacionEvoluciones::misHospitalizados($mysqli, 8), 'id'), true), 'no aparece a otro médico');
+        iguales(true, (bool)array_values(array_filter(HospitalizacionEvoluciones::misHospitalizados($mysqli, 7), fn ($x) => $x['id'] === $hid))[0]['sin_evolucion_hoy'], 'el panel avisa que falta la evolución de hoy');
+    } finally {
+        $mysqli->query("DELETE FROM hospitalizacion_evoluciones WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizacion_controles WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTE%'");
         $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
     }
 }, true);

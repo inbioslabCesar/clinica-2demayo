@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import Swal from "sweetalert2";
 import { cargarControles, enviarAccion } from "../../api/hospitalizacionApi";
+import GraficaSignos from "./GraficaSignos";
 
 const FRECUENCIAS = [1, 2, 3, 4, 6, 8, 12, 24];
-const VACIO = { pa_sistolica: "", pa_diastolica: "", fc: "", fr: "", temperatura: "", sato2: "", o2_litros: "", o2_dispositivo: "", dolor: "", glucemia: "", ingreso_oral_ml: "", ingreso_ev_ml: "", diuresis_ml: "", diuresis_obs: "", drenaje_ml: "", vomito_ml: "", deposiciones: "", deposiciones_obs: "", dieta: "", dieta_tolera: "", observaciones: "" };
+const VACIO = { peso: "", pa_sistolica: "", pa_diastolica: "", fc: "", fr: "", temperatura: "", sato2: "", o2_litros: "", o2_dispositivo: "", dolor: "", glucemia: "", ingreso_oral_ml: "", ingreso_ev_ml: "", diuresis_ml: "", diuresis_obs: "", drenaje_ml: "", vomito_ml: "", deposiciones: "", deposiciones_obs: "", dieta: "", dieta_tolera: "", observaciones: "" };
 const CAMPO = "w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm";
 
 function hora(v) { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/); return m ? `${m[3]}/${m[2]} ${m[4]}:${m[5]}` : ""; }
@@ -16,6 +17,8 @@ export default function ControlesModal({ hospitalizacionId, paciente, onCerrar, 
   const [f, setF] = useState(VACIO);
   const [abierto, setAbierto] = useState(false);
   const [guardando, setGuardando] = useState(false);
+  const [tardio, setTardio] = useState(false);
+  const [cuando, setCuando] = useState("");
 
   const cargar = useCallback(() => { cargarControles(hospitalizacionId).then((d) => { setHoja(d); setError(""); }).catch((e) => setError(e.message)); }, [hospitalizacionId]);
   useEffect(() => { cargar(); }, [cargar]);
@@ -26,8 +29,8 @@ export default function ControlesModal({ hospitalizacionId, paciente, onCerrar, 
     e.preventDefault();
     setGuardando(true);
     try {
-      await enviarAccion({ accion: "registrar_control", hospitalizacion_id: hospitalizacionId, control: { ...f, dieta_tolera: f.dieta_tolera === "" ? null : f.dieta_tolera === "si" } });
-      setF(VACIO); setAbierto(false); cargar(); onCambio?.();
+      await enviarAccion({ accion: "registrar_control", hospitalizacion_id: hospitalizacionId, registrado_en: tardio && cuando ? cuando.replace("T", " ") + ":00" : undefined, control: { ...f, dieta_tolera: f.dieta_tolera === "" ? null : f.dieta_tolera === "si" } });
+      setF(VACIO); setTardio(false); setCuando(""); setAbierto(false); cargar(); onCambio?.();
       Swal.fire({ toast: true, position: "top-end", icon: "success", title: "Control registrado", showConfirmButton: false, timer: 1500 });
     } catch (err) { Swal.fire("No se pudo registrar", err.message, "error"); }
     setGuardando(false);
@@ -79,11 +82,30 @@ export default function ControlesModal({ hospitalizacionId, paciente, onCerrar, 
                 <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold text-slate-700">Deposiciones 24 h: {bal.deposiciones}</span>
                 {hoja.puede_indicar && enCurso && <button type="button" onClick={indicar} className="ml-auto rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 font-semibold text-indigo-800 hover:bg-indigo-100">Frecuencia y dieta</button>}
               </div>
+              {hoja.indicaciones_vigentes && <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900"><b>Indicaciones médicas vigentes</b> ({hora(hoja.indicaciones_vigentes.desde)}, {hoja.indicaciones_vigentes.autor}):<div className="mt-1 whitespace-pre-wrap">{hoja.indicaciones_vigentes.texto}</div></div>}
+              <GraficaSignos controles={hoja.controles} />
+              {hoja.balance_turnos?.length > 0 && (
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="min-w-full text-xs">
+                    <thead className="bg-slate-100 text-left font-semibold uppercase text-slate-600"><tr><th className="px-2 py-2">Día (07:00 a 07:00)</th><th className="px-2 py-2">Mañana I/E</th><th className="px-2 py-2">Tarde I/E</th><th className="px-2 py-2">Noche I/E</th><th className="px-2 py-2">Total día</th></tr></thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {hoja.balance_turnos.map((d) => (
+                        <tr key={d.fecha}>
+                          <td className="px-2 py-1.5 font-semibold">{d.fecha.slice(8, 10)}/{d.fecha.slice(5, 7)}</td>
+                          {["M", "T", "N"].map((t) => <td key={t} className="px-2 py-1.5">{d.turnos[t].ingresos}/{d.turnos[t].egresos} <span className={d.turnos[t].balance < 0 ? "text-rose-700" : "text-emerald-700"}>({d.turnos[t].balance > 0 ? "+" : ""}{d.turnos[t].balance})</span></td>)}
+                          <td className="px-2 py-1.5 font-semibold">{d.total.ingresos}/{d.total.egresos} <span className={d.total.balance < 0 ? "text-rose-700" : "text-emerald-700"}>({d.total.balance > 0 ? "+" : ""}{d.total.balance} ml)</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {enCurso && !abierto && <button type="button" onClick={() => setAbierto(true)} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">+ Registrar control</button>}
               {enCurso && abierto && (
                 <form onSubmit={registrar} className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4">
                   <div className="text-xs font-bold uppercase text-slate-500">Signos vitales y oxigenación</div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+                    <Campo et="Peso kg">{num("peso", { min: 0.5, max: 400, step: "0.1" })}</Campo>
                     <Campo et="P. sistólica">{num("pa_sistolica", { min: 40, max: 300 })}</Campo>
                     <Campo et="P. diastólica">{num("pa_diastolica", { min: 20, max: 200 })}</Campo>
                     <Campo et="Frec. cardíaca">{num("fc", { min: 20, max: 250 })}</Campo>
@@ -112,6 +134,11 @@ export default function ControlesModal({ hospitalizacionId, paciente, onCerrar, 
                     <Campo et="¿La tolera?"><select className={CAMPO} value={f.dieta_tolera} onChange={set("dieta_tolera")}><option value="">—</option><option value="si">Sí</option><option value="no">No</option></select></Campo>
                   </div>
                   <textarea className={CAMPO} rows={2} maxLength={500} placeholder="Observaciones de enfermería" value={f.observaciones} onChange={set("observaciones")} />
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                    <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={tardio} onChange={(e) => setTardio(e.target.checked)} /> Registro tardío (el control se tomó antes)</label>
+                    {tardio && <input type="datetime-local" className={CAMPO} style={{ width: "auto" }} value={cuando} max={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)} onChange={(e) => setCuando(e.target.value)} />}
+                    <span className="text-slate-500">El sistema guarda siempre la hora real de digitación y quién firma.</span>
+                  </div>
                   <div className="flex gap-2">
                     <button type="submit" disabled={guardando} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{guardando ? "Guardando…" : "Guardar control"}</button>
                     <button type="button" onClick={() => setAbierto(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancelar</button>
@@ -120,14 +147,15 @@ export default function ControlesModal({ hospitalizacionId, paciente, onCerrar, 
               )}
               <div className="overflow-x-auto rounded-xl border border-slate-200">
                 <table className="min-w-full text-xs">
-                  <thead className="bg-slate-100 text-left font-semibold uppercase text-slate-600"><tr><th className="px-2 py-2">Fecha/hora</th><th className="px-2 py-2">PA</th><th className="px-2 py-2">FC</th><th className="px-2 py-2">FR</th><th className="px-2 py-2">T°</th><th className="px-2 py-2">SatO₂ (O₂)</th><th className="px-2 py-2">Ingreso</th><th className="px-2 py-2">Diuresis</th><th className="px-2 py-2">Otros egr.</th><th className="px-2 py-2">Dep.</th><th className="px-2 py-2">Dieta / notas</th><th /></tr></thead>
+                  <thead className="bg-slate-100 text-left font-semibold uppercase text-slate-600"><tr><th className="px-2 py-2">Fecha/hora</th><th className="px-2 py-2">Peso</th><th className="px-2 py-2">PA</th><th className="px-2 py-2">FC</th><th className="px-2 py-2">FR</th><th className="px-2 py-2">T°</th><th className="px-2 py-2">SatO₂ (O₂)</th><th className="px-2 py-2">Ingreso</th><th className="px-2 py-2">Diuresis</th><th className="px-2 py-2">Otros egr.</th><th className="px-2 py-2">Dep.</th><th className="px-2 py-2">Dieta / notas</th><th /></tr></thead>
                   <tbody className="divide-y divide-slate-100">
-                    {hoja.controles.length === 0 && <tr><td colSpan={12} className="px-3 py-4 text-center text-slate-500">Todavía no hay controles registrados.</td></tr>}
+                    {hoja.controles.length === 0 && <tr><td colSpan={13} className="px-3 py-4 text-center text-slate-500">Todavía no hay controles registrados.</td></tr>}
                     {hoja.controles.map((c) => {
                       const critico = c.alertas.some((a) => a.nivel === "critico");
                       return (
                         <tr key={c.id} className={c.anulado ? "bg-slate-50 text-slate-400 line-through" : critico ? "bg-red-50" : c.alertas.length ? "bg-amber-50" : ""} title={c.anulado ? `Anulado: ${c.anulado_motivo}` : c.alertas.map((a) => a.texto).join(" · ")}>
-                          <td className="px-2 py-1.5 whitespace-nowrap">{hora(c.registrado_en)}</td>
+                          <td className="px-2 py-1.5 whitespace-nowrap">{hora(c.registrado_en)}{c.tardio && <div className="text-[10px] font-semibold text-amber-700">tardío (digitado {hora(c.creado_en)})</div>}{c.registrado_por_nombre && <div className="text-[10px] text-slate-500">{c.registrado_por_nombre}{c.registrado_por_colegiatura ? ` · ${c.registrado_por_colegiatura}` : ""}</div>}</td>
+                          <td className="px-2 py-1.5">{c.peso ?? ""}</td>
                           <td className="px-2 py-1.5">{c.pa_sistolica ? `${c.pa_sistolica}/${c.pa_diastolica}` : ""}</td><td className="px-2 py-1.5">{c.fc ?? ""}</td><td className="px-2 py-1.5">{c.fr ?? ""}</td><td className="px-2 py-1.5">{c.temperatura ?? ""}</td>
                           <td className="px-2 py-1.5">{c.sato2 ? `${c.sato2}%` : ""}{c.o2_litros ? ` (${c.o2_litros} L${c.o2_dispositivo ? ` ${c.o2_dispositivo}` : ""})` : ""}</td>
                           <td className="px-2 py-1.5">{(Number(c.ingreso_oral_ml || 0) + Number(c.ingreso_ev_ml || 0)) || ""}</td>
