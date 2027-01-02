@@ -82,7 +82,10 @@ function colaEstadoBadge(value) {
   return "bg-slate-100 text-slate-600";
 }
 
-export default function MisProcedimientosPage() {
+// soloOperaciones: misma bandeja filtrada por tipo (Mis Operaciones). Sin la propiedad, solo procedimientos.
+export default function MisProcedimientosPage({ soloOperaciones = false }) {
+  const etiqueta = soloOperaciones ? "operaciones" : "procedimientos";
+  const Etiqueta = soloOperaciones ? "Operaciones" : "Procedimientos";
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -111,6 +114,7 @@ export default function MisProcedimientosPage() {
         fecha_desde: fechaDesde,
         fecha_hasta: fechaHasta,
         vista,
+        tipo_servicio: soloOperaciones ? "operacion" : "procedimiento",
       });
       const q = searchDebounced.trim();
       if (q) params.set("search", q);
@@ -118,18 +122,18 @@ export default function MisProcedimientosPage() {
       const res = await authFetch(`api_medico_procedimientos.php?${params.toString()}`);
       const data = await res.json();
       if (!data?.success) {
-        throw new Error(data?.error || "No se pudo cargar procedimientos");
+        throw new Error(data?.error || `No se pudo cargar ${etiqueta}`);
       }
       setItems(Array.isArray(data.items) ? data.items : []);
       setPagination(data.pagination || { page: 1, limit, total: 0, total_pages: 1 });
       setStats(data.stats || { pagadas: 0, no_pagadas: 0, sin_consulta_asociada: 0, pendientes: 0, atendidos: 0 });
     } catch (error) {
       setItems([]);
-      Swal.fire("Error", error.message || "No se pudo cargar la lista de procedimientos.", "error");
+      Swal.fire("Error", error.message || `No se pudo cargar la lista de ${etiqueta}.`, "error");
     } finally {
       setLoading(false);
     }
-  }, [fechaDesde, fechaHasta, filtroEstado, filtroPago, filtroSemaforo, limit, page, searchDebounced, vista]);
+  }, [fechaDesde, fechaHasta, filtroEstado, filtroPago, filtroSemaforo, limit, page, searchDebounced, vista, soloOperaciones, etiqueta]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -200,8 +204,8 @@ export default function MisProcedimientosPage() {
         <header className="mb-5 flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-cyan-700">Panel médico</p>
-            <h1 className="mt-1 text-2xl font-bold text-slate-900">Mis Procedimientos</h1>
-            <p className="mt-1 text-sm text-slate-600">Bandeja operativa para pendientes reales y control diario de atención de procedimientos y operaciones.</p>
+            <h1 className="mt-1 text-2xl font-bold text-slate-900">Mis {Etiqueta}</h1>
+            <p className="mt-1 text-sm text-slate-600">{soloOperaciones ? "Pacientes con operaciones cotizadas: fecha, pago y estado de atención." : "Bandeja operativa para pendientes reales y control diario de atención de procedimientos."}</p>
           </div>
           <button
             type="button"
@@ -258,7 +262,7 @@ export default function MisProcedimientosPage() {
                     setVista("todos");
                   }
                 }}
-                placeholder="Buscar por paciente, DNI, HC o procedimiento"
+                placeholder={`Buscar por paciente, DNI, HC o ${soloOperaciones ? "operación" : "procedimiento"}`}
                 className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none focus:border-cyan-600"
               />
             </div>
@@ -366,8 +370,8 @@ export default function MisProcedimientosPage() {
         ) : items.length === 0 ? (
           <section className="border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
             <FiScissors className="mx-auto mb-3 text-3xl text-slate-400" />
-            <h2 className="text-base font-semibold text-slate-800">Sin procedimientos para mostrar</h2>
-            <p className="mt-1 text-sm text-slate-500">No se encontraron procedimientos con los filtros actuales.</p>
+            <h2 className="text-base font-semibold text-slate-800">Sin {etiqueta} para mostrar</h2>
+            <p className="mt-1 text-sm text-slate-500">No se encontraron {etiqueta} con los filtros actuales.</p>
           </section>
         ) : (
           <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
@@ -376,7 +380,7 @@ export default function MisProcedimientosPage() {
                 <thead className="bg-slate-100">
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
                     <th className="px-4 py-3">Paciente</th>
-                    <th className="px-4 py-3">Procedimiento</th>
+                    <th className="px-4 py-3">{soloOperaciones ? "Operación" : "Procedimiento"}</th>
                     <th className="px-4 py-3">Fecha</th>
                     <th className="px-4 py-3">Consulta</th>
                     <th className="px-4 py-3">Cotización</th>

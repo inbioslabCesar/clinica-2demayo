@@ -26,6 +26,10 @@ export default function SidebarMedico({ onClose }) {
         <Icon iconName="Processing" className="text-xl" />
         Mis Procedimientos
       </Link>
+      <Link to="/mis-operaciones" className="py-2 px-3 rounded-lg hover:bg-white/70 font-medium flex items-center gap-2" style={itemStyle} onClick={onClose}>
+        <Icon iconName="Health" className="text-xl" />
+        Mis Operaciones
+      </Link>
       {tiene("ocupacional") && (
         <Link to="/mis-evaluaciones-ocupacionales" className="py-2 px-3 rounded-lg hover:bg-white/70 font-medium flex items-center gap-2" style={itemStyle} onClick={onClose}>
           <Icon iconName="ClipboardList" className="text-xl" />

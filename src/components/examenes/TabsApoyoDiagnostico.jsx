@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import ResultadosLaboratorio from "./ResultadosLaboratorio";
 import SolicitudProcedimientos from "./SolicitudProcedimientos";
+import OperacionesPacienteHC from "./OperacionesPacienteHC";
 import VisorInformeImagenologiaHC from "../imagenologia/VisorInformeImagenologiaHC";
 import CardInformeImagenologia from "../imagenologia/CardInformeImagenologia";
 import { authFetch, resolveAppUrl } from "../../utils/apiClient";
@@ -797,6 +798,10 @@ export default function TabsApoyoDiagnostico({ consultaId, pacienteId, resultado
           className={`px-2 sm:px-3 py-1 rounded-t text-xs sm:text-sm ${tab === "procedimientos" ? "bg-blue-600 text-white" : "bg-gray-200"}`}>
           🛠️ <span className="hidden sm:inline">Procedimientos</span><span className="sm:hidden">Proc</span>
         </button>
+        <button type="button" onClick={() => cambiarTab("operaciones")}
+          className={`px-2 sm:px-3 py-1 rounded-t text-xs sm:text-sm ${tab === "operaciones" ? "bg-rose-600 text-white" : "bg-gray-200"}`}>
+          🏥 <span className="hidden sm:inline">Operaciones</span><span className="sm:hidden">Op</span>
+        </button>
       </div>
       <div className="border rounded-b bg-white p-3 overflow-hidden">
         {tab === "laboratorio" && (
@@ -942,6 +947,7 @@ export default function TabsApoyoDiagnostico({ consultaId, pacienteId, resultado
         {tab === "procedimientos" && (
           <SolicitudProcedimientos consultaId={consultaId} readOnly={readOnly} onImprimir={onImprimirProcedimientos} />
         )}
+        {tab === "operaciones" && <OperacionesPacienteHC pacienteId={pacienteId} />}
       </div>
     </div>
   );

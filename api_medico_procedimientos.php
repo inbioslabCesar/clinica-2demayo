@@ -592,8 +592,23 @@ $where = [];
 $params = [];
 $types = '';
 
-$where[] = "LOWER(TRIM(COALESCE(cd.servicio_tipo, ''))) IN ('procedimiento', 'procedimientos', 'operacion', 'operaciones')";
+// tipo_servicio (opcional): 'operacion' o 'procedimiento' separa las bandejas; sin el parametro se listan ambos (comportamiento anterior).
+$tipoServicio = strtolower(trim((string)($_GET['tipo_servicio'] ?? '')));
+if ($tipoServicio === 'operacion') {
+    $where[] = "LOWER(TRIM(COALESCE(cd.servicio_tipo, ''))) IN ('operacion', 'operaciones')";
+} elseif ($tipoServicio === 'procedimiento') {
+    $where[] = "LOWER(TRIM(COALESCE(cd.servicio_tipo, ''))) IN ('procedimiento', 'procedimientos')";
+} else {
+    $where[] = "LOWER(TRIM(COALESCE(cd.servicio_tipo, ''))) IN ('procedimiento', 'procedimientos', 'operacion', 'operaciones')";
+}
 $where[] = "LOWER(TRIM(COALESCE(ct.estado, ''))) NOT IN ('anulado', 'anulada')";
+// paciente_id (opcional): solo las lineas de ese paciente (bloque de la historia clinica).
+$pacienteFiltroId = (int)($_GET['paciente_id'] ?? 0);
+if ($pacienteFiltroId > 0) {
+    $where[] = 'COALESCE(c.paciente_id, ct.paciente_id) = ?';
+    $params[] = $pacienteFiltroId;
+    $types .= 'i';
+}
 if ($hasCdEstadoItem) {
     $where[] = "LOWER(TRIM(COALESCE(cd.estado_item, 'activo'))) <> 'eliminado'";
 }
