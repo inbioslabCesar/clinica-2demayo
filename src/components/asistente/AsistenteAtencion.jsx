@@ -377,11 +377,21 @@ export default function AsistenteAtencion({
   };
   const elegirFecha = (dia) => { setFecha(dia); setHora(""); setTipoConsulta(""); setPaso("hora"); };
   const elegirHoraTurno = (h) => { setTipoConsulta("programada"); setHora(h); setPaso("confirmar"); };
+  // Sin turno: hoy y hora ya llegada (o sin hora) = espontánea; hora posterior o otro día = reservada sin turno (hora de referencia).
+  const tipoSinTurno = (f, h) => (f === hoy && (!h || h <= ahoraHm) ? "espontanea" : "reservada_sin_turno");
   const elegirSinTurno = (h) => {
     const esHoy = fecha === hoy;
-    setTipoConsulta(esHoy ? "espontanea" : "reservada_sin_turno");
-    setHora(h || (esHoy ? primeraHoraLibreDesde(ahoraHm, ordenLlegada ? [] : horarios?.ocupadas || []) : "09:00"));
+    const hh = h || (esHoy ? primeraHoraLibreDesde(ahoraHm, ordenLlegada ? [] : horarios?.ocupadas || []) : horarioDelDia(horarioClinica, fecha).inicio);
+    setTipoConsulta(tipoSinTurno(fecha, h ? hh : ""));
+    setHora(hh);
     setPaso("confirmar");
+  };
+  // Cambiar la hora desde la confirmación (atención sin turno): nunca bloquea.
+  const cambiarHoraConfirmacion = (h) => {
+    if (!/^\d{2}:\d{2}$/.test(h)) return;
+    setHora(h);
+    setTipoConsulta(tipoSinTurno(fecha, h));
+    setHoraBorrador("");
   };
 
   // Hora escrita a mano: si coincide con un turno libre se programa; si no, se atiende/reserva sin turno. Nunca bloquea.
@@ -824,7 +834,7 @@ export default function AsistenteAtencion({
             </>
           )}
           <div className="flex flex-wrap gap-2 pt-1">
-            <button type="button" onClick={() => elegirSinTurno(fecha === hoy ? "" : "09:00")} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            <button type="button" onClick={() => elegirSinTurno("")} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
               {fecha === hoy ? "Atender sin turno (ahora)" : "Reservar sin turno"}
             </button>
             {fecha === hoy && !ordenLlegada && (
@@ -895,7 +905,7 @@ export default function AsistenteAtencion({
   if (paso === "confirmar" && fila && medicoActual) {
     titulo = modoReserva ? `Reservar la cita de ${primerNombre}, ¿confirmamos?` : `Así queda la atención de ${primerNombre}, ¿confirmamos?`;
     acciones.push(modoReserva ? reservarActual : agregarConsultaActual);
-    const etiquetaTipo = { programada: "Programada (con turno)", espontanea: "Espontánea (sin turno, hoy)", reservada_sin_turno: "Reservada sin turno" }[tipoConsulta] || "";
+    const etiquetaTipo = { programada: "Programada (con turno)", espontanea: "Espontánea (sin turno, hoy)", reservada_sin_turno: "Reservada sin turno (se atiende por orden de llegada)" }[tipoConsulta] || "";
     const contrato = cubiertoPorContrato("consulta", fila.tarifa);
     contenido = (
       <div className="space-y-4">
@@ -904,7 +914,7 @@ export default function AsistenteAtencion({
             ["Paciente", nombrePaciente],
             ["Médico", medicoActual.nombre],
             ["Consulta", fila.tarifa.descripcion],
-            ["Cuándo", `${etiquetaFecha(fecha, hoy)} · ${hora}`],
+            [tipoConsulta === "reservada_sin_turno" ? "Cuándo (hora de referencia)" : "Cuándo", `${etiquetaFecha(fecha, hoy)} · ${hora}`],
             ["Tipo", etiquetaTipo],
             ["Precio", contrato ? "Sin costo (contrato)" : soles(precioDe("consulta", fila.tarifa))],
           ].map(([k, v]) => (
@@ -914,6 +924,30 @@ export default function AsistenteAtencion({
             </div>
           ))}
         </dl>
+        {tipoConsulta !== "programada" && (
+          <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+            <div className="font-semibold text-slate-700">¿Otra hora? <span className="font-normal text-slate-500">Atención sin turno: la hora nunca bloquea.</span></div>
+            <div className="flex flex-wrap gap-2">
+              {[["Ahora", ahoraHm], ["+1 h", sumarMinutosHm(ahoraHm, 60)], ["15:00", "15:00"], ["17:00", "17:00"]]
+                .filter(([et, h]) => fecha !== hoy ? /^\d/.test(et) : (et === "Ahora" || h > ahoraHm))
+                .map(([et, h]) => (
+                  <button key={et} type="button" onClick={() => cambiarHoraConfirmacion(h)} className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100">{et === "Ahora" ? `Ahora · ${h}` : et === "+1 h" ? `+1 h · ${h}` : et}</button>
+                ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2">Otra hora:
+                <input
+                  type="time"
+                  value={horaBorrador}
+                  onChange={(e) => setHoraBorrador(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && /^\d{2}:\d{2}$/.test(horaBorrador)) { e.preventDefault(); e.stopPropagation(); cambiarHoraConfirmacion(horaBorrador); } }}
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5"
+                />
+              </label>
+              <button type="button" onClick={() => cambiarHoraConfirmacion(horaBorrador)} disabled={!/^\d{2}:\d{2}$/.test(horaBorrador)} className="rounded-lg px-3 py-1.5 font-semibold text-white disabled:opacity-40" style={{ backgroundColor: "var(--color-primary)" }}>Usar esta hora</button>
+            </div>
+          </div>
+        )}
         {modoReserva && (
           <div className="space-y-2">
             <div className="text-sm font-semibold text-slate-700">¿Por qué canal llegó la cita?</div>
