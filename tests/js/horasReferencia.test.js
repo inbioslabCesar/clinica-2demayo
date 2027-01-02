@@ -17,3 +17,9 @@ test("rangoBloqueDefecto usa la apertura y no pasa del cierre", () => {
   assert.deepEqual(rangoBloqueDefecto({ inicio: "07:00", fin: "20:00" }), { inicio: "07:00", fin: "11:00" });
   assert.deepEqual(rangoBloqueDefecto({ inicio: "07:00", fin: "09:00" }), { inicio: "07:00", fin: "09:00" });
 });
+
+import { agruparPorHora } from "../../src/utils/horasServicios.js";
+test("agruparPorHora agrupa por hora y ordena sin repetir", () => {
+  const g = agruparPorHora(["08:05", "07:55", "08:00", "08:05"]);
+  assert.deepEqual(g, [{ hora: "07", minutos: ["07:55"] }, { hora: "08", minutos: ["08:00", "08:05"] }]);
+});
