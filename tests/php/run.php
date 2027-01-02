@@ -43,6 +43,7 @@ require_once $root . '/modules/HospitalizacionConsentimientos.php';
 require_once $root . '/modules/HospitalizacionAccesos.php';
 require_once $root . '/modules/HospitalizacionLaboratorio.php';
 require_once $root . '/modules/HospitalizacionOperaciones.php';
+require_once $root . '/modules/HospitalizadoMarca.php';
 require_once $root . '/modules/PortalPaciente.php';
 require_once $root . '/modules/RecetaProtocolos.php';
 require_once $root . '/modules/SeguimientoClinico.php';
@@ -778,6 +779,35 @@ prueba('hospitalizacion (BD): consentimiento (estados, firma, negativa, revocato
         $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
         $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTC9%'");
         $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    }
+}, true);
+
+prueba('hospitalizacion (BD): los listados marcan al paciente hospitalizado con su cama', function () {
+    global $mysqli;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli));
+    $dni = 'T9999963';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('MARCA', 'PHPTEST', 'HCHOSPPHP9', '$dni', 'F')");
+    $pid = (int)$mysqli->insert_id;
+    $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTM%'");
+    try {
+        $cama = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTM1', 'precio_dia' => 100]);
+        $mysqli->query("INSERT INTO hospitalizaciones (paciente_id, cama_id, estado, motivo, ingreso_en) VALUES ($pid, $cama, 'ingresado', 'prueba', NOW())");
+        $hid = (int)$mysqli->insert_id;
+        $filas = [['id' => 1, 'paciente_id' => $pid], ['id' => 2, 'paciente_id' => $pid + 100000], ['id' => 3]];
+        HospitalizadoMarca::adjuntar($mysqli, $filas);
+        if (ModulosInstalacion::habilitado($mysqli, 'hospitalizacion')) {
+            iguales('TSTM1', $filas[0]['hospitalizado_cama'] ?? null, 'el paciente hospitalizado lleva su cama');
+            $mysqli->query("UPDATE hospitalizaciones SET estado = 'alta' WHERE id = $hid");
+            $f2 = [['paciente_id' => $pid]];
+            HospitalizadoMarca::adjuntar($mysqli, $f2);
+            verdadero(!isset($f2[0]['hospitalizado_cama']), 'con alta ya no se marca');
+        }
+        verdadero(!isset($filas[1]['hospitalizado_cama']) && !isset($filas[2]['hospitalizado_cama']), 'los demás pacientes quedan sin marca');
+    } finally {
+        $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTM%'");
+        $mysqli->query("DELETE FROM pacientes WHERE id = $pid");
     }
 }, true);
 

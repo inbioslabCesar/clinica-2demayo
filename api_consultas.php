@@ -3279,6 +3279,8 @@ switch ($method) {
         unset($row);
 
         // Hora de llegada del paciente A ESTA consulta (la marca recepcion; el medico ve cuanto lleva esperando)
+        require_once __DIR__ . '/modules/HospitalizadoMarca.php';
+        HospitalizadoMarca::adjuntar($conn, $rows);
         LlegadasPaciente::adjuntar($conn, $rows, fn($f) => LlegadasPaciente::claveConsulta($f['id'] ?? 0));
 
         $totalFiltrado = intval($statsRow['total'] ?? count($rows));

@@ -8378,6 +8378,8 @@ switch ($method) {
             unset($cotizacion);
             SeguimientoClinico::marcarFilasExoneradas($conn, $cotizaciones, 'id', 'estado');
 
+            require_once __DIR__ . '/modules/HospitalizadoMarca.php';
+            HospitalizadoMarca::adjuntar($conn, $cotizaciones);
             respond(['success' => true, 'cotizaciones' => $cotizaciones]);
         }
 
@@ -9564,6 +9566,9 @@ switch ($method) {
         $stmtCount->execute();
         $total = (int)$stmtCount->get_result()->fetch_assoc()['total'];
         atenciones_debug_log('listado_cotizaciones_total', ['total' => $total, 'page' => $page, 'limit' => $limit]);
+
+        require_once __DIR__ . '/modules/HospitalizadoMarca.php';
+        HospitalizadoMarca::adjuntar($conn, $cotizaciones);
 
         respond([
             'success' => true,

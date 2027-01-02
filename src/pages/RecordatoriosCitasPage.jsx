@@ -1,4 +1,5 @@
 ﻿import LlegadaBadge from "../components/LlegadaBadge";
+import HospitalizadoBadge from "../components/HospitalizadoBadge";
 import { fetchConfigSingleton, getCachedOrdenLlegada } from "../config/config";
 import AvatarMedico from "../components/medico/AvatarMedico";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -3761,6 +3762,7 @@ export default function RecordatoriosCitasPage() {
                         </td>
                         <td className="p-3">
                           <div className="font-semibold text-slate-800">{item.paciente_nombre} {item.paciente_apellido}</div>
+                          <HospitalizadoBadge cama={item.hospitalizado_cama} className="mb-0.5" />
                           <div className="text-xs text-slate-600">DNI: {item.paciente_dni || "-"}</div>
                           <div className="text-xs text-slate-600">Tel: {item.paciente_telefono || "Sin telefono"}</div>
                           <div className="mt-1">
