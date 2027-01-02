@@ -37,6 +37,8 @@ require_once $root . '/modules/HospitalizacionEvoluciones.php';
 require_once $root . '/modules/HospitalizacionActor.php';
 require_once $root . '/modules/HospitalizacionEgreso.php';
 require_once $root . '/modules/HospitalizacionDocumentos.php';
+require_once $root . '/modules/HospitalizacionMedicacion.php';
+require_once $root . '/modules/HospitalizacionNotas.php';
 require_once $root . '/modules/PortalPaciente.php';
 require_once $root . '/modules/RecetaProtocolos.php';
 require_once $root . '/modules/SeguimientoClinico.php';
@@ -592,6 +594,99 @@ prueba('hospitalizacion (BD): tipos de egreso, epicrisis con versiones, fuga y P
         $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id IN ($p1,$p2)");
         $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTG%'");
         $mysqli->query("DELETE FROM pacientes WHERE dni IN ('$dni','$dni2')");
+    }
+}, true);
+
+prueba('hospitalizacion: indicacion de medicamentos - validar y calcular horarios de administracion', function () {
+    $ahora = strtotime('2027-01-05 12:00:00');
+    $falla = function (array $d, string $trozo) use ($ahora) {
+        try { HospitalizacionMedicacion::validar($d, $ahora); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    $ok = ['medicamento' => 'Ceftriaxona', 'dosis' => '1 g', 'via' => 'endovenosa', 'frecuencia_h' => 12];
+    $falla(array_merge($ok, ['medicamento' => ' ']), 'medicamento');
+    $falla(array_merge($ok, ['dosis' => '']), 'dosis');
+    $falla(array_merge($ok, ['via' => 'nasal']), 'vía');
+    $falla(array_merge($ok, ['frecuencia_h' => 5]), 'frecuencia');
+    $falla(array_merge($ok, ['inicio_en' => '2027-01-01 08:00:00']), 'inicio');
+    $falla(array_merge($ok, ['inicio_en' => '2027-01-05 12:00:00', 'fin_en' => '2027-01-05 10:00:00']), 'fin');
+    $v = HospitalizacionMedicacion::validar(array_merge($ok, ['via' => 'Endovenosa']), $ahora);
+    iguales(['endovenosa', 12, '2027-01-05 12:00:00'], [$v['via'], $v['frecuencia_h'], $v['inicio_en']], 'sin fecha de inicio = ahora');
+    $h = fn ($ini, $f, $fin, $sus, $d, $hh) => array_map(fn ($t) => date('H:i', $t), HospitalizacionMedicacion::horarios($ini, $f, $fin, $sus, strtotime($d), strtotime($hh)));
+    iguales(['08:00', '16:00', '00:00', '08:00'], $h('2027-01-05 08:00:00', 8, null, null, '2027-01-05 07:00:00', '2027-01-06 08:00:00'), 'cada 8 h desde las 08:00');
+    iguales(['16:00', '00:00'], $h('2027-01-05 08:00:00', 8, null, null, '2027-01-05 12:00:00', '2027-01-06 01:00:00'), 'la ventana recorta los horarios');
+    iguales(['08:00'], $h('2027-01-05 08:00:00', 0, null, null, '2027-01-05 00:00:00', '2027-01-06 00:00:00'), 'dosis única');
+    iguales(['08:00', '16:00'], $h('2027-01-05 08:00:00', 8, null, '2027-01-05 20:00:00', '2027-01-05 00:00:00', '2027-01-06 23:00:00'), 'después de suspender no hay horarios');
+    iguales(['08:00', '16:00'], $h('2027-01-05 08:00:00', 8, '2027-01-05 18:00:00', null, '2027-01-05 00:00:00', '2027-01-06 23:00:00'), 'respeta el fin programado');
+    iguales(['14:00', '14:00'], array_map(fn ($t) => date('H:i', $t), array_merge(HospitalizacionMedicacion::horarios('2027-01-05 14:00:00', 24, null, null, strtotime('2027-01-05 14:00:00'), strtotime('2027-01-05 14:00:00')), HospitalizacionMedicacion::horarios('2027-01-04 14:00:00', 24, null, null, strtotime('2027-01-05 14:00:00'), strtotime('2027-01-05 14:00:00')))), 'un horario exacto cae en su ventana de un instante');
+    iguales([], HospitalizacionMedicacion::horarios('2027-01-05 14:00:00', 24, null, null, strtotime('2027-01-05 15:00:00'), strtotime('2027-01-05 15:00:00')), 'un instante que no es un horario no devuelve nada');
+});
+
+prueba('hospitalizacion (BD): hoja de medicamentos (dosis pendientes, atrasadas, administradas) y notas de enfermeria', function () {
+    global $mysqli;
+    verdadero(Hospitalizacion::asegurarEsquema($mysqli));
+    $dni = 'T9999959';
+    $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
+    $mysqli->query("INSERT INTO pacientes (nombre, apellido, historia_clinica, dni, sexo) VALUES ('MEDIC', 'PHPTEST', 'HCHOSPPHP9', '$dni', 'F')");
+    $pid = (int)$mysqli->insert_id;
+    $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTM%'");
+    $falla = function (callable $f, string $trozo) {
+        try { $f(); } catch (InvalidArgumentException $e) { verdadero(stripos($e->getMessage(), $trozo) !== false, 'mensaje: ' . $e->getMessage()); return; }
+        throw new RuntimeException('debía fallar: ' . $trozo);
+    };
+    try {
+        $cama = Hospitalizacion::guardarCama($mysqli, ['codigo' => 'TSTM1']);
+        $hid = Hospitalizacion::ingresar($mysqli, $pid, $cama, null, '', 1);
+        $medico = ['id' => 7, 'nombre' => 'Dr. Prueba', 'rol' => 'medico', 'colegiatura' => 'CMP 1'];
+        $enf = ['id' => 3, 'nombre' => 'Enf. Prueba', 'rol' => 'enfermero', 'colegiatura' => 'CEP 9'];
+        $ahora = time();
+        // Cada 4 horas, iniciado hace 5 horas: dosis de hace 5 h y 1 h (atrasadas si no se registran), y las próximas.
+        $inicio = date('Y-m-d H:i:s', $ahora - 5 * 3600);
+        $m1 = HospitalizacionMedicacion::indicar($mysqli, $hid, ['medicamento' => 'Paracetamol', 'presentacion' => 'Tableta 500 mg', 'dosis' => '500 mg', 'via' => 'oral', 'frecuencia_h' => 4, 'inicio_en' => $inicio], $medico);
+        $hoja = HospitalizacionMedicacion::hoja($mysqli, $hid, $ahora);
+        $estados = array_column($hoja['medicamentos'][0]['dosis'], 'estado');
+        iguales(true, in_array('atrasada', $estados, true) && in_array('pendiente', $estados, true), 'hay dosis atrasadas y pendientes');
+        $atras = $hoja['atrasadas'];
+        verdadero($atras >= 1, 'cuenta dosis atrasadas');
+        $primera = null;
+        foreach ($hoja['medicamentos'][0]['dosis'] as $d) { if ($d['estado'] === 'atrasada') { $primera = $d['programada_en']; } }
+        $falla(fn () => HospitalizacionMedicacion::registrarAdministracion($mysqli, $m1, date('Y-m-d H:i:s', strtotime($inicio) + 1800), 'administrada', '', $enf, $ahora), 'no corresponde');
+        $falla(fn () => HospitalizacionMedicacion::registrarAdministracion($mysqli, $m1, $primera, 'omitida', '', $enf, $ahora), 'por qué');
+        $falla(fn () => HospitalizacionMedicacion::registrarAdministracion($mysqli, $m1, date('Y-m-d H:i:s', strtotime($inicio) + 8 * 4 * 3600), 'administrada', '', $enf, $ahora), 'más de 1 hora');
+        HospitalizacionMedicacion::registrarAdministracion($mysqli, $m1, $primera, 'administrada', '', $enf, $ahora);
+        $falla(fn () => HospitalizacionMedicacion::registrarAdministracion($mysqli, $m1, $primera, 'administrada', '', $enf, $ahora), 'ya fue registrada');
+        $hoja2 = HospitalizacionMedicacion::hoja($mysqli, $hid, $ahora);
+        iguales($atras - 1, $hoja2['atrasadas'], 'la dosis administrada deja de estar atrasada');
+        $reg = array_values(array_filter($hoja2['medicamentos'][0]['dosis'], fn ($d) => $d['programada_en'] === $primera))[0];
+        iguales(['administrada', 'Enf. Prueba · CEP 9'], [$reg['estado'], $reg['por']], 'queda la firma de la enfermera');
+        HospitalizacionMedicacion::suspender($mysqli, $m1, 'Alergia');
+        $falla(fn () => HospitalizacionMedicacion::suspender($mysqli, $m1, 'otra'), 'ya está suspendido');
+        iguales(0, HospitalizacionMedicacion::hoja($mysqli, $hid, $ahora + 86400 * 3)['atrasadas'] > 0 ? 1 : 0, 'suspendido no genera más dosis atrasadas en el futuro');
+        $falla(fn () => HospitalizacionMedicacion::registrarAdministracion($mysqli, $m1, date('Y-m-d H:i:s', strtotime($inicio) + 8 * 4 * 3600), 'administrada', '', $enf, $ahora), 'suspendido');
+        // Notas de enfermería
+        $falla(fn () => HospitalizacionNotas::registrar($mysqli, $hid, 'ingreso', 'Ingresa tranquila', '', $enf), 'forma');
+        $falla(fn () => HospitalizacionNotas::registrar($mysqli, $hid, 'otra', 'x', '', $enf), 'tipo de nota');
+        $falla(fn () => HospitalizacionNotas::registrar($mysqli, $hid, 'evolucion', '  ', '', $enf), 'Escriba');
+        $n1 = HospitalizacionNotas::registrar($mysqli, $hid, 'ingreso', 'Ingresa despierta, orientada; FR 18, FC 80', 'Silla de ruedas', $enf);
+        $n2 = HospitalizacionNotas::registrar($mysqli, $hid, 'evolucion', 'Duerme por momentos', '', $enf, date('Y-m-d H:i:s', time() - 7200));
+        $l = HospitalizacionNotas::lista($mysqli, $hid);
+        iguales([true, 2, true, 'Enf. Prueba'], [$l['hay_nota_ingreso'], count($l['notas']), $l['notas'][0]['tardia'] || $l['notas'][1]['tardia'], $l['notas'][0]['autor_nombre']]);
+        HospitalizacionNotas::anular($mysqli, $n1, 'Paciente equivocado');
+        iguales(false, HospitalizacionNotas::lista($mysqli, $hid)['hay_nota_ingreso'], 'la nota anulada no cuenta');
+        $falla(fn () => HospitalizacionNotas::anular($mysqli, $n1, 'otra'), 'ya está anulada');
+        // Tablero: medicación atrasada visible.
+        $m2 = HospitalizacionMedicacion::indicar($mysqli, $hid, ['medicamento' => 'Omeprazol', 'dosis' => '40 mg', 'via' => 'endovenosa', 'frecuencia_h' => 24, 'inicio_en' => date('Y-m-d H:i:s', time() - 3600)], $medico);
+        $tab = null;
+        foreach (Hospitalizacion::tablero($mysqli) as $x) { if ($x['id'] === $cama) { $tab = $x; } }
+        iguales(true, $tab['hospitalizacion']['meds_atrasadas'] >= 1, 'el tablero avisa de la dosis atrasada');
+    } finally {
+        $mysqli->query("DELETE FROM hospitalizacion_administraciones WHERE medicamento_id IN (SELECT id FROM hospitalizacion_medicamentos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid))");
+        $mysqli->query("DELETE FROM hospitalizacion_medicamentos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizacion_notas_enfermeria WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizacion_cargos WHERE hospitalizacion_id IN (SELECT id FROM hospitalizaciones WHERE paciente_id = $pid)");
+        $mysqli->query("DELETE FROM hospitalizaciones WHERE paciente_id = $pid");
+        $mysqli->query("DELETE FROM hospitalizacion_camas WHERE codigo LIKE 'TSTM%'");
+        $mysqli->query("DELETE FROM pacientes WHERE dni = '$dni'");
     }
 }, true);
 
