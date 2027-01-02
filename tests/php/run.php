@@ -2171,6 +2171,7 @@ require_once $root . '/modules/MedicamentoImagen.php';
 require_once $root . '/modules/FotoPerfil.php';
 require_once $root . '/modules/PreferenciasUsuario.php';
 require_once $root . '/modules/ConfiguracionHorario.php';
+require_once $root . '/modules/MedicosDeTurno.php';
 
 function imagenPrueba(string $formato, int $w, int $h, bool $transparente = false): string {
     $im = imagecreatetruecolor($w, $h);
@@ -5263,6 +5264,27 @@ prueba('orden de llegada: la hora de registro lleva segundos solo si es el minut
     iguales('18:30:00', ConfiguracionFlujo::horaDeRegistro('18:30', '16:14:37'), 'otra hora se respeta con :00');
     iguales('18:30:00', ConfiguracionFlujo::horaDeRegistro('18:30:00', '16:14:37'));
 });
+
+prueba('medicos de turno (BD): los que tienen horario cargado en la fecha, con sus bloques ordenados', function () {
+    global $mysqli;
+    iguales(false, MedicosDeTurno::fechaValida('2027-13-40x'));
+    iguales([], MedicosDeTurno::porFecha($mysqli, 'no-es-fecha'));
+    $m = $mysqli->query('SELECT id FROM medicos ORDER BY id LIMIT 2');
+    $ids = [];
+    while ($r = $m->fetch_assoc()) { $ids[] = (int)$r['id']; }
+    if (count($ids) < 2) { return; }
+    $fecha = '2031-07-15';
+    $mysqli->query("DELETE FROM disponibilidad_medicos WHERE fecha = '$fecha' AND medico_id IN ({$ids[0]}, {$ids[1]})");
+    try {
+        $dia = 'martes';
+        $mysqli->query("INSERT INTO disponibilidad_medicos (medico_id, fecha, dia_semana, hora_inicio, hora_fin) VALUES ({$ids[0]}, '$fecha', '$dia', '16:00:00', '20:00:00'), ({$ids[0]}, '$fecha', '$dia', '08:00:00', '12:00:00')");
+        $r = MedicosDeTurno::porFecha($mysqli, $fecha);
+        iguales([['inicio' => '08:00', 'fin' => '12:00'], ['inicio' => '16:00', 'fin' => '20:00']], $r[$ids[0]] ?? null, 'bloques ordenados por hora');
+        verdadero(!isset($r[$ids[1]]), 'el que no tiene horario ese dia no esta de turno');
+    } finally {
+        $mysqli->query("DELETE FROM disponibilidad_medicos WHERE fecha = '$fecha' AND medico_id IN ({$ids[0]}, {$ids[1]})");
+    }
+}, true);
 
 prueba('horario de atencion: por defecto lunes a viernes 07:00-20:00; normaliza sin lanzar errores y da el horario de cada fecha', function () {
     $def = ConfiguracionHorario::porDefecto();

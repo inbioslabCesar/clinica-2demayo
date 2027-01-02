@@ -7,6 +7,7 @@ import { getLimaDate, getLimaTime, normalizeHourHm } from "../../utils/dateTime"
 import { primeraHoraLibreDesde, sumarMinutosHm } from "../../utils/horaRapida";
 import { opcionesHoraServicios } from "../../utils/horasServicios";
 import { esTarifaGeneral, filaConMedico, medicosElegiblesParaServicio } from "../../utils/medicoServicio";
+import { coincideEspecialidad, especialidadesDeMedicos, ordenarPorTurno, resumenTurno } from "../../utils/medicosDeTurno";
 import { getPackageServiceBadges } from "../../utils/paquetesCotizacion";
 import AvatarMedico from "../medico/AvatarMedico";
 import AvatarPaciente from "../paciente/AvatarPaciente";
@@ -123,6 +124,8 @@ export default function AsistenteAtencion({
   const [busquedaServicio, setBusquedaServicio] = useState("");
   const [seleccionServ, setSeleccionServ] = useState({}); // { [clave]: fila }
   const [ranking, setRanking] = useState({});
+  const [deTurno, setDeTurno] = useState({}); // médicos con horario cargado para la fecha: { [id]: bloques[] }
+  const [espFiltro, setEspFiltro] = useState(""); // ficha de especialidad elegida en la lista de médicos
   const [porServicio, setPorServicio] = useState({}); // médicos más usados por tipo de servicio
   const [medicoServ, setMedicoServ] = useState({}); // { [clave del servicio]: id del médico elegido (tarifa general) }
   const [verTodosMedicos, setVerTodosMedicos] = useState({});
@@ -170,6 +173,17 @@ export default function AsistenteAtencion({
     return () => { cancelado = true; };
   }, [pacienteId]);
 
+  // Médicos de turno (con horario cargado) para el día de la atención: hoy, o el día con el que se abrió el asistente.
+  const fechaTurno = inicio?.fecha && inicio.fecha >= hoy ? inicio.fecha : hoy;
+  useEffect(() => {
+    let cancelado = false;
+    authFetch(`${BASE_URL}api_medicos_de_turno.php?fecha=${encodeURIComponent(fechaTurno)}`, { credentials: "include", cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => { if (!cancelado && d?.success) setDeTurno(d.medicos || {}); })
+      .catch(() => {});
+    return () => { cancelado = true; };
+  }, [fechaTurno]);
+
   const consultarHorarios = useCallback(async (mid, dia) => {
     const clave = `${mid}|${dia}`;
     if (horariosCacheRef.current.has(clave)) return horariosCacheRef.current.get(clave);
@@ -199,7 +213,9 @@ export default function AsistenteAtencion({
     }
     return Array.from(mapa.values());
   }, [consultas, medicoDe]);
-  const medicosOrdenados = useMemo(() => ordenarMedicos(medicos, ranking, atendidoAntes), [medicos, ranking, atendidoAntes]);
+  // Orden: los de turno primero; dentro de cada grupo, con quien ya se atendió el paciente, los más solicitados y por nombre.
+  const medicosOrdenados = useMemo(() => ordenarPorTurno(ordenarMedicos(medicos, ranking, atendidoAntes), deTurno).lista, [medicos, ranking, atendidoAntes, deTurno]);
+  const hayMedicosDeTurno = useMemo(() => medicosOrdenados.some((m) => (deTurno[m.id] || []).length > 0), [medicosOrdenados, deTurno]);
   const medicoActual = medicos.find((m) => m.id === Number(medicoId)) || null;
 
   // Camino de un clic: el médico principal con una sola consulta y su próxima hora de hoy.
@@ -624,13 +640,38 @@ export default function AsistenteAtencion({
 
   if (paso === "medico") {
     titulo = "¿Con qué médico desea atenderse?";
-    const lista = medicosOrdenados.filter((m) => {
-      const q = norm(busquedaMedico);
-      return !q || norm(`${m.nombre} ${m.especialidad}`).includes(q) || m.filas.some((f) => norm(f.tarifa.descripcion).includes(q));
-    });
-    const hayRapido = Boolean(rapido) && !busquedaMedico && !modoReserva;
+    const especialidades = especialidadesDeMedicos(medicosOrdenados);
+    const lista = medicosOrdenados
+      .filter((m) => coincideEspecialidad(m, espFiltro))
+      .filter((m) => {
+        const q = norm(busquedaMedico);
+        return !q || norm(`${m.nombre} ${m.especialidad}`).includes(q) || m.filas.some((f) => norm(f.tarifa.descripcion).includes(q));
+      });
+    const enTurno = (m) => (deTurno[m.id] || []).length > 0;
+    const listaTurno = lista.filter(enTurno);
+    const listaOtros = lista.filter((m) => !enTurno(m));
+    const etiquetaDiaTurno = fechaTurno === hoy ? "hoy" : etiquetaFecha(fechaTurno, hoy);
+    const hayRapido = Boolean(rapido) && !busquedaMedico && !modoReserva && !espFiltro;
     if (hayRapido) acciones.push(agregarRapido);
     lista.forEach((m) => acciones.push(() => elegirMedico(m)));
+    const tarjeta = (m, i) => {
+      const numero = (hayRapido ? 2 : 1) + i;
+      const esAntes = atendidoAntes.includes(m.id);
+      const esTop = Number(ranking?.[m.id] || 0) > 0 && i < 3 && !busquedaMedico && !hayMedicosDeTurno;
+      const turno = resumenTurno(deTurno[m.id], ahoraHm);
+      const marcaTurno = turno.ahora ? " · Atiende ahora" : (turno.texto ? ` · De turno ${turno.texto}` : "");
+      return (
+        <Opcion
+          key={m.id}
+          numero={numero <= 9 ? String(numero) : ""}
+          icono={avatarDe(m.id, m.nombre, 44)}
+          titulo={m.nombre}
+          detalle={`${m.especialidad || "Medicina"}${marcaTurno}${esAntes ? " · Atendido antes" : esTop ? " · Más solicitado" : ""}`}
+          onClick={() => elegirMedico(m)}
+        />
+      );
+    };
+    const encabezado = (texto) => <div className="pt-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{texto}</div>;
     contenido = (
       <div className="space-y-3">
         {hayRapido && (
@@ -655,23 +696,22 @@ export default function AsistenteAtencion({
             autoFocus
           />
         )}
-        <div className="grid gap-2 sm:grid-cols-2">
-          {lista.map((m, i) => {
-            const numero = (hayRapido ? 2 : 1) + i;
-            const esAntes = atendidoAntes.includes(m.id);
-            const esTop = Number(ranking?.[m.id] || 0) > 0 && i < 3 && !busquedaMedico;
-            return (
-              <Opcion
-                key={m.id}
-                numero={numero <= 9 ? String(numero) : ""}
-                icono={avatarDe(m.id, m.nombre, 44)}
-                titulo={m.nombre}
-                detalle={`${m.especialidad || "Medicina"}${esAntes ? " · Atendido antes" : esTop ? " · Más solicitado" : ""}`}
-                onClick={() => elegirMedico(m)}
-              />
-            );
-          })}
-        </div>
+        {especialidades.length > 1 && (
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Especialidad">
+            {[{ clave: "", etiqueta: "Todas" }, ...especialidades].map((e) => {
+              const activa = espFiltro === e.clave;
+              return (
+                <button key={e.clave || "todas"} type="button" role="tab" aria-selected={activa} onClick={() => setEspFiltro(e.clave)} className={`rounded-full border px-3 py-1 text-xs font-semibold ${activa ? "border-transparent text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`} style={activa ? { backgroundColor: "var(--color-primary)" } : undefined}>
+                  {e.etiqueta}{e.cantidad ? <span className={`ml-1 ${activa ? "text-white/80" : "text-slate-400"}`}>{e.cantidad}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {hayMedicosDeTurno && listaTurno.length > 0 && encabezado(`De turno ${etiquetaDiaTurno}`)}
+        <div className="grid gap-2 sm:grid-cols-2">{listaTurno.map((m, i) => tarjeta(m, i))}</div>
+        {hayMedicosDeTurno && listaTurno.length > 0 && listaOtros.length > 0 && encabezado("Otros médicos")}
+        <div className="grid gap-2 sm:grid-cols-2">{listaOtros.map((m, i) => tarjeta(m, listaTurno.length + i))}</div>
         {lista.length === 0 && <div className="py-6 text-center text-sm text-slate-500">No hay médicos con consulta que coincidan.</div>}
       </div>
     );
@@ -938,7 +978,7 @@ export default function AsistenteAtencion({
             {elegidas.map((f) => {
               const general = esTarifaGeneral(f.tarifa);
               const elegido = Number(medicoServ[f.clave] || 0);
-              const elegibles = general ? medicosElegiblesParaServicio(f.tarifa, medicosLista, porServicio[f.tipo] || {}) : [];
+              const elegibles = general ? ordenarPorTurno(medicosElegiblesParaServicio(f.tarifa, medicosLista, porServicio[f.tipo] || {}), deTurno).lista : [];
               const ver = Boolean(verTodosMedicos[f.clave]);
               const q = norm(buscarMedicoServ);
               const visibles = ver ? elegibles.filter((m) => !q || norm(`${m.nombre} ${m.apellido} ${m.especialidad}`).includes(q)) : elegibles.slice(0, 6);
@@ -957,6 +997,7 @@ export default function AsistenteAtencion({
                         {visibles.map((m) => (
                           <button key={m.id} type="button" onClick={() => elegirMedicoDeServicio(f.clave, m.id)} className={`inline-flex items-center gap-1.5 rounded-full border py-1 pl-1 pr-3 text-xs font-semibold ${elegido === Number(m.id) ? "border-transparent text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`} style={elegido === Number(m.id) ? { backgroundColor: "var(--color-primary)" } : undefined}>
                             <AvatarMedico medico={medicosPorId[Number(m.id)] || m} tamano={22} />
+                            {(deTurno[m.id] || []).length > 0 && <span className="text-emerald-500" title="De turno">●</span>}
                             {nombreCorto(m)}
                           </button>
                         ))}
